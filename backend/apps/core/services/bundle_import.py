@@ -138,7 +138,10 @@ def _close(record, config, result, started, name) -> None:
 def escalate(*, now_ms: int | None = None) -> list[int]:
     """Alice, daily: each bundle still in defects action_delay days after it was loaded, and not
     yet escalated, becomes one Action to the system administrator. Returns the bundle ids."""
+    from django.db import transaction
     from apps.core.services import system_admin
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
     from apps.sync.models.bundle import Bundle
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
     unresolved = (Bundle.objects.filter(purpose=PURPOSE, status='defects')
@@ -154,36 +157,28 @@ def escalate(*, now_ms: int | None = None) -> list[int]:
         dt_processed__lte=now_ms - admin['action_delay'] * 86_400_000).order_by('id')
     done = []
     for record in stale:
-        action = _tell(record, admin)
-        record.config = {**(record.config or {}), 'escalated_action': action.pk}
-        record.save(update_fields=['config', 'dt_modified', 'version'])
+        with transaction.atomic():
+            action = _tell(record, admin)
+            save_record(Actor.system(source='alice'), {'id': record.pk, 'config.escalated_action': action.pk},
+                        model_key='bundle')
         done.append(record.pk)
     return done
 
 
 def _tell(record, admin: dict):
-    from apps.core.models import Action
-    from apps.core.services import select_lists
+    from apps.core.services import alice_action
     name = record.model_name.removeprefix('bundle_')
     defects = (record.response or {}).get('defects') or []
     path = (record.config or {}).get('payload_path')
-    if select_lists.unlisted('action', {'purpose': DEFECTS_PURPOSE}):
-        select_lists.add_value('action', 'purpose', DEFECTS_PURPOSE, label='Bundle defects')
     shown = '\n'.join(f'- {d}' for d in defects[:SHOWN])
     more = f'\n… and {len(defects) - SHOWN} more on the bundle record.' if len(defects) > SHOWN else ''
-    action = Action(
-        purpose=DEFECTS_PURPOSE,
-        action={'en': f'Resolve {len(defects)} defect(s) in the {name} bundle import (#{record.pk})'},
-        description={'en': (
+    return alice_action.tell(
+        DEFECTS_PURPOSE, 'Bundle defects', to=admin['id'],
+        title=f'Resolve {len(defects)} defect(s) in the {name} bundle import (#{record.pk})',
+        body=(
             f'Bundle #{record.pk} ({name}) loaded {admin["action_delay"]}+ days ago with {len(defects)} '
             f'record(s) refused, still unresolved. The file '
             f'is in WORK_DIR/{path or "bundles"}; the full list is the bundle record\'s response.'
             f'\n\n{shown}{more}\n\nWhen they are resolved, load it again: '
-            f'python manage.py import_bundle --rerun {record.pk}')},
-        status='open',
-        priority=3,
-        assigned_to=[{'id': admin['id']}],
-        refs={'alice': {'source': PURPOSE, 'bundle_id': record.pk}},
-    )
-    action.save()
-    return action
+            f'python manage.py import_bundle --rerun {record.pk}'),
+        facts={'source': PURPOSE, 'bundle_id': record.pk})

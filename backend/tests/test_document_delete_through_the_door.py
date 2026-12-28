@@ -23,7 +23,7 @@ def _client(role, **extra):
 
 
 def _delete(client, doc):
-    return client.delete(f'/wcapi/document/{doc.pk}/delete/')
+    return client.delete(f'/wcapi/document/{doc.pk}/')
 
 
 def test_an_admin_without_the_staff_flag_deletes():

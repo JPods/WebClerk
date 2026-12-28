@@ -153,18 +153,17 @@ class Command(BaseCommand):
         return doc.pk
 
     def _remove(self, admin, apply: bool):
-        from rest_framework.test import APIRequestFactory, force_authenticate
+        from apps.core.services.delete import delete_record
+        from apps.core.services.door import Actor, Refused
         from apps.docs.models import Document
-        from apps.docs.views.upload_view import DocumentDeleteView
         docs = list(Document.objects.filter(purpose=PURPOSE).order_by('pk'))
         if not apply:
             self.stdout.write(f'Would remove {len(docs)} demo document(s). Run with --remove --apply.')
             return
         for doc in docs:
-            request = APIRequestFactory().delete(f'/wcapi/document/{doc.pk}/delete/')
-            force_authenticate(request, user=admin)
-            response = DocumentDeleteView.as_view()(request, document_id=doc.pk)
-            if response.status_code >= 300:
-                self.stderr.write(f'Not removed: document {doc.pk}: {getattr(response, "data", response.status_code)}')
+            try:
+                delete_record(Actor(user=admin, kind='user', source='command'), 'document', doc.pk)
+            except Refused as refused:
+                self.stderr.write(f'Not removed: document {doc.pk}: {refused.message}')
         left = Document.objects.filter(purpose=PURPOSE).count()
         self.stdout.write(f'Removed {len(docs) - left} demo document(s)' + (f'; {left} could not be.' if left else '.'))

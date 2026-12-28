@@ -29,13 +29,6 @@ def counts() -> dict:
     return dict(sorted(out.items()))
 
 
-def _open_action():
-    from apps.core.models import Action
-    from apps.core.services.access import PORTAL_CLOSED_ACTION_STATUSES
-    return (Action.objects.filter(purpose=PURPOSE).exclude(status__in=PORTAL_CLOSED_ACTION_STATUSES)
-            .order_by('-id').first())
-
-
 def _text(found: dict) -> tuple[str, str]:
     total = sum(found.values())
     lines = '\n'.join(f'- {model}: {n}' for model, n in found.items())
@@ -47,27 +40,17 @@ def _text(found: dict) -> tuple[str, str]:
 
 def tell_admin() -> Optional[int]:
     """Alice's daily look: the one open Action made, updated or closed. Returns its id, or None."""
-    from apps.core.models import Action
-    from apps.core.services import select_lists, system_admin
+    from apps.core.services import alice_action, system_admin
     found = counts()
-    action = _open_action()
+    action = alice_action.open_one(PURPOSE)
     if not found:
         if action is not None:
-            action.status = 'complete'
-            action.save()
+            alice_action.close(action)
         return None
     admin = system_admin.current()
     if admin is None:
         logger.warning('flagged_delete: %d record(s) flagged and no system administrator', sum(found.values()))
         return None
-    if select_lists.unlisted('action', {'purpose': PURPOSE}):
-        select_lists.add_value('action', 'purpose', PURPOSE, label='Records flagged delete')
     title, body = _text(found)
-    if action is None:
-        action = Action(purpose=PURPOSE, status='open', priority=3, assigned_to=[{'id': admin['id']}],
-                        refs={'alice': {'source': PURPOSE}})
-    action.action = {'en': title}
-    action.description = {'en': body}
-    action.refs = {**(action.refs or {}), 'alice': {'source': PURPOSE, 'counts': found}}
-    action.save()
-    return action.pk
+    return alice_action.tell(PURPOSE, 'Records flagged delete', to=admin['id'], title=title, body=body,
+                             facts={'source': PURPOSE, 'counts': found}, action=action).pk

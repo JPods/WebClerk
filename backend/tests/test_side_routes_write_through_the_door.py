@@ -43,7 +43,7 @@ def test_an_upload_makes_its_document_at_the_door(saves, settings, tmp_path):
     answer = client.post('/wcapi/upload/', {'file': SimpleUploadedFile('note.txt', b'hello', 'text/plain')})
     assert answer.status_code == 201, answer.content
     doc = Document.objects.get(pk=answer.json().get('document_id') or answer.json()['data']['document_id'])
-    assert saves == [('system', 'document')] * 2
+    assert saves == [('system', 'document')] * 3
     assert doc.path['storage'] == 'quarantine' and doc.path['url'] == f'/wcapi/document/{doc.pk}/'
     assert doc.config['upload']['contact_id'] == person.pk and doc.config['quarantine']['uploaded_by'] == person.pk
     assert not doc.downloadable

@@ -1004,10 +1004,10 @@ _ACTION_DISPATCH = {
     "run_admin_tool": _run_admin_tool,
     # ── Support Q&A (search → ask → answer → score → escalate) ──
     "search_support_qa": lambda p: __import__('apps.ai_assistant.services.support_qa', fromlist=['search_qa']).search_qa(p),
-    "ask_support_qa": lambda p: __import__('apps.ai_assistant.services.support_qa', fromlist=['ask_qa']).ask_qa(p),
-    "answer_support_qa": lambda p: __import__('apps.ai_assistant.services.support_qa', fromlist=['answer_qa']).answer_qa(p),
-    "score_support_qa": lambda p: __import__('apps.ai_assistant.services.support_qa', fromlist=['score_qa']).score_qa(p),
-    "escalate_support_qa": lambda p: __import__('apps.ai_assistant.services.support_qa', fromlist=['escalate_qa']).escalate_qa(p),
+    "ask_support_qa": lambda p: __import__('apps.ai_assistant.services.support_qa', fromlist=['ask_qa']).ask_qa(_acting_actor(p), p),
+    "answer_support_qa": lambda p: __import__('apps.ai_assistant.services.support_qa', fromlist=['answer_qa']).answer_qa(_acting_actor(p), p),
+    "score_support_qa": lambda p: __import__('apps.ai_assistant.services.support_qa', fromlist=['score_qa']).score_qa(_acting_actor(p), p),
+    "escalate_support_qa": lambda p: __import__('apps.ai_assistant.services.support_qa', fromlist=['escalate_qa']).escalate_qa(_acting_actor(p), p),
     "post_qa_to_wchq": lambda p: __import__('apps.ai_assistant.services.support_qa', fromlist=['post_qa_to_wchq']).post_qa_to_wchq(p),
     # ── Frontend Cache Flush ──
     "flush_frontend": _flush_frontend,

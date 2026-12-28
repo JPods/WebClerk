@@ -22,11 +22,14 @@ Usage:
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from django.apps import apps
-from django.db.models import Avg, Count, F, Max, Min, Q, Sum
+from django.db import transaction
+from django.db.models import DecimalField, Q, Sum
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Cast
 from datetime import timezone as dt_timezone   # django.utils.timezone.utc was removed in Django 5
 from django.utils import timezone
 
@@ -163,10 +166,12 @@ class RelationshipIntelligence:
             'triggers_fired': {},
         }
 
-        for contact in customers:
-            profile = self._build_customer_profile(contact)
+        profiles = [(contact, self._build_customer_profile(contact)) for contact in customers]
+        top_fifth = self._top_fifth(profile['total_revenue'] for _, profile in profiles)
+
+        for contact, profile in profiles:
             lifecycle = self._determine_lifecycle(profile)
-            triggers = self._check_customer_triggers(contact, profile, lifecycle)
+            triggers = self._check_customer_triggers(contact, profile, lifecycle, top_fifth)
 
             # Update metadata.health with relationship signals
             self._update_relationship_health(contact, profile, lifecycle)
@@ -181,7 +186,7 @@ class RelationshipIntelligence:
                     AliceObservation.objects.create(
                         category=trigger['category'],
                         priority=trigger['priority'],
-                        message=f"{trigger['name']}: {contact.name}",
+                        message=f"{trigger['name']}: {contact.display_name}",
                         detail=trigger['desc'],
                         target_model='contact',
                         record_id=contact.pk,
@@ -216,7 +221,6 @@ class RelationshipIntelligence:
             'order_count_90d': 0,
             'order_count_180d': 0,
             'total_revenue': 0,
-            'avg_order_value': 0,
             'avg_order_interval_days': None,
             'has_open_issues': False,
             'small_stings_count': 0,
@@ -224,62 +228,35 @@ class RelationshipIntelligence:
 
         # Days since creation
         if hasattr(contact, 'dt_created') and contact.dt_created:
-            from datetime import datetime
             if isinstance(contact.dt_created, (int, float)) and contact.dt_created > 0:
                 created_dt = datetime.fromtimestamp(contact.dt_created / 1000, tz=dt_timezone.utc)
                 profile['created_days_ago'] = (now - created_dt).days
 
-        # Order history
-        try:
-            orders = Order.objects.filter(
-                contact=contact, is_active=True
-            ).order_by('-dt_created')
+        # Order history. A query the database refuses ends the run: a revenue of zero read as "no revenue".
+        orders = Order.objects.filter(contact=contact, is_active=True).order_by('-dt_created')
+        profile['order_count'] = orders.count()
 
-            profile['order_count'] = orders.count()
+        if profile['order_count'] > 0:
+            latest = orders.first()
+            if latest.dt_created:
+                last_dt = datetime.fromtimestamp(latest.dt_created / 1000, tz=dt_timezone.utc)
+                profile['last_order_days_ago'] = (now - last_dt).days
 
-            if profile['order_count'] > 0:
-                latest = orders.first()
-                if latest and latest.dt_created:
-                    from datetime import datetime
-                    if isinstance(latest.dt_created, (int, float)) and latest.dt_created > 0:
-                        last_dt = datetime.fromtimestamp(latest.dt_created / 1000, tz=dt_timezone.utc)
-                        profile['last_order_days_ago'] = (now - last_dt).days
+            # Count recent orders using dt_modified as proxy
+            for days in (90, 180):
+                cutoff = int((now - timedelta(days=days)).timestamp() * 1000)
+                profile[f'order_count_{days}d'] = orders.filter(dt_modified__gte=cutoff).count()
 
-                cutoff_90 = now - timedelta(days=90)
-                cutoff_180 = now - timedelta(days=180)
+            # Average interval between orders
+            dates = [d for d in orders.values_list('dt_created', flat=True)[:20] if d and d > 0]
+            intervals = [(a - b) / (1000 * 86400) for a, b in zip(dates, dates[1:]) if a > b]   # ms to days
+            if intervals:
+                profile['avg_order_interval_days'] = sum(intervals) / len(intervals)
 
-                # Count recent orders using dt_modified as proxy
-                profile['order_count_90d'] = orders.filter(
-                    dt_modified__gte=int(cutoff_90.timestamp() * 1000)
-                ).count()
-                profile['order_count_180d'] = orders.filter(
-                    dt_modified__gte=int(cutoff_180.timestamp() * 1000)
-                ).count()
-
-                # Revenue from invoices
-                agg = Invoice.objects.filter(
-                    contact=contact, is_active=True
-                ).aggregate(
-                    total=Sum('totals__total'),
-                    avg=Avg('totals__total'),
-                )
-                profile['total_revenue'] = float(agg['total'] or 0)
-                profile['avg_order_value'] = float(agg['avg'] or 0)
-
-                # Average interval between orders
-                if profile['order_count'] >= 2:
-                    dates = list(orders.values_list('dt_created', flat=True)[:20])
-                    dates = [d for d in dates if d and d > 0]
-                    if len(dates) >= 2:
-                        intervals = []
-                        for i in range(len(dates) - 1):
-                            diff = abs(dates[i] - dates[i + 1]) / (1000 * 86400)  # ms to days
-                            if diff > 0:
-                                intervals.append(diff)
-                        if intervals:
-                            profile['avg_order_interval_days'] = sum(intervals) / len(intervals)
-        except Exception as e:
-            logger.debug("Order history lookup failed for contact %s: %s", contact.pk, e)
+        # Revenue from invoices
+        total = Invoice.objects.filter(contact=contact, is_active=True).aggregate(
+            total=Sum(Cast(KeyTextTransform('total', 'totals'), DecimalField(max_digits=20, decimal_places=6))))['total']
+        profile['total_revenue'] = float(total or 0)
 
         # Small-Stings from metadata
         if hasattr(contact, 'metadata') and isinstance(contact.metadata, dict):
@@ -328,7 +305,13 @@ class RelationshipIntelligence:
 
         return 'stable'
 
-    def _check_customer_triggers(self, contact, profile: dict, lifecycle: str) -> list[dict]:
+    @staticmethod
+    def _top_fifth(revenues) -> float | None:
+        """The least revenue that is among the top fifth of the customers who have any; None when none has."""
+        paid = sorted((r for r in revenues if r > 0), reverse=True)
+        return paid[max(len(paid) // 5, 1) - 1] if paid else None
+
+    def _check_customer_triggers(self, contact, profile: dict, lifecycle: str, top_fifth: float | None) -> list[dict]:
         """Check which outreach triggers fire for this customer."""
         triggers = []
 
@@ -352,22 +335,30 @@ class RelationshipIntelligence:
                 triggers.append(CUSTOMER_TRIGGERS[3])  # new_customer_checkin
 
         # High-value inactive
-        if profile['total_revenue'] > 0 and last_order and last_order > 90:
+        if top_fifth and profile['total_revenue'] >= top_fifth and last_order and last_order > 90:
             triggers.append(CUSTOMER_TRIGGERS[5])  # high_value_inactive
 
         return triggers
 
     def _update_relationship_health(self, contact, profile: dict, lifecycle: str):
-        """Update contact.metadata.health with relationship signals."""
-        if not hasattr(contact, 'metadata') or not isinstance(contact.metadata, dict):
-            return
+        """Write the scan's own keys of contact.metadata.health, from the row as it stands now.
 
-        health = contact.metadata.get('health', {})
+        The row is locked while it is read and written, so a save made since the scan read the contact is
+        kept. The contact is not saved: a figure Alice works out is no edit, so version, dt_modified and
+        the hooks stay a person's (the way common.tasks refreshes keywords)."""
+        with transaction.atomic():
+            row = type(contact).objects.select_for_update(of=('self',)).filter(pk=contact.pk).values('metadata').first()
+            if row is None or not isinstance(row['metadata'], dict):
+                return
+            metadata = row['metadata']
+            metadata['health'] = self._relationship_health(metadata.get('health') or {}, profile, lifecycle)
+            type(contact).objects.filter(pk=contact.pk).update(metadata=metadata)
+
+    def _relationship_health(self, health: dict, profile: dict, lifecycle: str) -> dict:
         prev_rating = health.get('rating', 0)
 
         # Compute relationship score (separate from data health)
         score = 0
-        max_score = 100
 
         # Recency (30 pts)
         last_order = profile.get('last_order_days_ago')
@@ -407,23 +398,17 @@ class RelationshipIntelligence:
         elif profile['small_stings_count'] <= 2:
             score += 5
 
-        # Update metadata
-        contact.metadata['health'] = {
-            **health,
+        # The counts and the revenue are read from the orders and invoices when they are wanted.
+        kept = {k: v for k, v in health.items() if k not in ('order_count', 'total_revenue')}
+        return {
+            **kept,
             'rating': score,
             'prev_rating': prev_rating,
             'lifecycle': lifecycle,
             'last_order_days': last_order,
-            'order_count': profile['order_count'],
             'avg_interval_days': profile.get('avg_order_interval_days'),
-            'total_revenue': profile['total_revenue'],
             'scored_at': self._now.isoformat(),
         }
-
-        try:
-            type(contact).objects.filter(pk=contact.pk).update(metadata=contact.metadata)
-        except Exception as e:
-            logger.debug("Failed to update health for contact %s: %s", contact.pk, e)
 
     # ── Vendor Scanning ──────────────────────────────────────────────
 
@@ -465,7 +450,7 @@ class RelationshipIntelligence:
                     AliceObservation.objects.create(
                         category=trigger['category'],
                         priority=trigger['priority'],
-                        message=f"{trigger['name']}: {vendor.name}",
+                        message=f"{trigger['name']}: {vendor.display_name}",
                         detail=trigger['desc'],
                         target_model='contact',
                         record_id=vendor.pk,
@@ -495,7 +480,6 @@ class RelationshipIntelligence:
             verified = history.get('verified', {})
             verified_dt = verified.get('dt', 0)
             if verified_dt:
-                from datetime import datetime
                 try:
                     last_verified = datetime.fromtimestamp(verified_dt / 1000, tz=dt_timezone.utc)
                     days_since = (self._now - last_verified).days

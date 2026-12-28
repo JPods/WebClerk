@@ -199,7 +199,7 @@ def test_a_link_stops_when_its_maker_is_deleted(admin, doc):
 
 def test_deleting_the_document_ends_its_links(admin, doc):
     token = _token(admin, doc)
-    assert admin.delete(f'/wcapi/document/{doc.pk}/delete/').status_code == 200
+    assert admin.delete(f'/wcapi/document/{doc.pk}/').status_code == 200
     assert not ShareLink.objects.exists() and _is_gone(_open(token))
 
 

@@ -8,7 +8,7 @@ Usage:
     from apps.ai_assistant.services.health_scorer import HealthScorer
 
     scorer = HealthScorer()
-    result = scorer.score_all(limit=500, apply=True)    # nightly bulk run; apply=False only counts
+    result = scorer.score_all(apply=True)       # nightly bulk run: every active record; apply=False only counts
     result = scorer.score_record(obj)           # single record
     result = scorer.score_model('contact', limit=200, apply=False)
 """
@@ -19,7 +19,6 @@ from datetime import timedelta
 from typing import Any
 
 from django.apps import apps
-from datetime import timezone as dt_timezone   # django.utils.timezone.utc was removed in Django 5
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -28,15 +27,16 @@ logger = logging.getLogger(__name__)
 # ── Per-model scoring rules ────────────────────────────────────────────
 # Each rule: (field_or_check, points, description)
 # Checks can be:
-#   - "field:name"          → field is truthy
+#   - "field:name"          → field or property is truthy
 #   - "json_key:field.path" → dotted path into a JSONField is truthy
 #   - "related:accessor"    → related manager has ≥1 row
 #   - "recency:days"        → modified within N days
-#   - callable(obj) → bool
+# A rule that names something its model does not have stops the run (rules_for): it scored as
+# "not earned" in silence, so no contact could pass 80 and no order or invoice 65 (L7b-102).
 
 SCORING_RULES: dict[str, list[tuple[str, int, str]]] = {
     "contact": [
-        ("field:name",                     10, "Has name"),
+        ("field:display_name",             10, "Has name"),
         ("related:emails",                 10, "Has email"),
         ("related:phones",                 10, "Has phone"),
         ("related:addresses",              15, "Has address"),
@@ -44,27 +44,24 @@ SCORING_RULES: dict[str, list[tuple[str, int, str]]] = {
         ("json_key:refs.links",             5, "Has linked records"),
         ("json_key:metadata.history.verified.dt", 15, "Has been verified"),
         ("recency:180",                    20, "Active in last 6 months"),
-        ("field:description",              10, "Has description"),
     ],
     "customer": [
-        ("field:name",                     10, "Has name"),
+        ("field:display_name",             10, "Has name"),
         ("field:contact_id",               10, "Linked to contact"),
         ("json_key:refs.keywords",          5, "Keywords populated"),
         ("json_key:refs.links",             5, "Has linked records"),
         ("json_key:metadata.history.verified.dt", 10, "Has been verified"),
-        ("related:orders",                 15, "Has orders"),
+        ("related:order_as_customer",      15, "Has orders"),
         ("recency:365",                    15, "Active in last year"),
-        ("field:description",              10, "Has description"),
         ("json_key:prefs",                  5, "Preferences set"),
         ("field:terms",                    15, "Terms assigned"),
     ],
     "vendor": [
-        ("field:name",                     10, "Has name"),
+        ("field:display_name",             10, "Has name"),
         ("field:contact_id",               10, "Linked to contact"),
         ("json_key:refs.keywords",          5, "Keywords populated"),
-        ("related:purchases",              15, "Has purchases"),
+        ("related:purchase_as_vendor",     15, "Has purchases"),
         ("recency:365",                    15, "Active in last year"),
-        ("field:description",              10, "Has description"),
         ("field:terms",                    15, "Terms assigned"),
         ("json_key:metadata.history.verified.dt", 10, "Has been verified"),
         ("json_key:refs.links",             5, "Has linked records"),
@@ -75,7 +72,7 @@ SCORING_RULES: dict[str, list[tuple[str, int, str]]] = {
         ("field:sku",                      10, "Has SKU"),
         ("field:description",              10, "Has description"),
         ("json_key:price.base",            15, "Base price set"),
-        ("json_key:cost.average",          15, "Average cost set"),
+        ("json_key:cost.avg",              15, "Average cost set"),
         ("json_key:quantity.on_hand",      10, "On-hand tracked"),
         ("json_key:refs.keywords",          5, "Keywords populated"),
         ("field:uom",                       5, "UOM specified"),
@@ -85,26 +82,22 @@ SCORING_RULES: dict[str, list[tuple[str, int, str]]] = {
     "order": [
         ("field:ida",                      10, "Has document ID"),
         ("field:contact_id",               10, "Has contact"),
-        ("field:org_id",                   10, "Has organization"),
+        ("field:customer_id",              10, "Has customer"),
         ("json_key:totals.total",          15, "Totals calculated"),
-        ("related:order_lines",            20, "Has line items"),
+        ("related:lines",                  20, "Has line items"),
         ("json_key:refs.links",             5, "Has linked records"),
         ("field:terms",                    10, "Terms assigned"),
         ("field:rep_id",                   10, "Rep assigned"),
-        ("field:description",               5, "Has description"),
-        ("json_key:metadata.flow",          5, "Flow context set"),
     ],
     "invoice": [
         ("field:ida",                      10, "Has document ID"),
         ("field:contact_id",               10, "Has contact"),
-        ("field:org_id",                   10, "Has organization"),
+        ("field:customer_id",              10, "Has customer"),
         ("json_key:totals.total",          15, "Totals calculated"),
-        ("related:invoice_lines",          20, "Has line items"),
+        ("related:lines",                  20, "Has line items"),
         ("field:parent_id",               10, "Linked to source order"),
         ("field:terms",                    10, "Terms assigned"),
         ("field:rep_id",                    5, "Rep assigned"),
-        ("field:description",               5, "Has description"),
-        ("json_key:metadata.flow",          5, "Flow context set"),
     ],
     "address": [
         ("field:address1",                 15, "Has street address"),
@@ -118,7 +111,7 @@ SCORING_RULES: dict[str, list[tuple[str, int, str]]] = {
     ],
 }
 
-# Fallback rules for models not explicitly configured
+# The rules of a model with none of its own: those of these that name something the model has.
 DEFAULT_RULES: list[tuple[str, int, str]] = [
     ("field:name",                     15, "Has name"),
     ("json_key:refs.keywords",         10, "Keywords populated"),
@@ -128,6 +121,30 @@ DEFAULT_RULES: list[tuple[str, int, str]] = [
     ("field:description",              15, "Has description"),
     ("field:is_active",                15, "Record is active"),
 ]
+
+
+def _missing(model_cls, check: str) -> str:
+    """What this check names that the model does not have, or ''."""
+    kind, _, rest = check.partition(":")
+    if kind == "recency":
+        return ""
+    if kind not in ("field", "json_key", "related"):
+        raise ValueError(f"health check {check!r} is not one of field, json_key, related, recency")
+    name = rest.split(".", 1)[0]
+    return "" if hasattr(model_cls, name) else name
+
+
+def rules_for(model_cls) -> list[tuple[str, int, str]]:
+    """The model's own rules, every one of which must resolve; else the fallback rules it can answer."""
+    model_name = model_cls.__name__.lower()
+    own = SCORING_RULES.get(model_name)
+    if own is None:
+        return [r for r in DEFAULT_RULES if not _missing(model_cls, r[0])]
+    missing = [r[0] for r in own if _missing(model_cls, r[0])]
+    if missing:
+        raise ValueError(f"health rules of {model_name} read what {model_cls.__name__} does not have: "
+                         f"{', '.join(missing)}. Correct SCORING_RULES in health_scorer.py.")
+    return own
 
 
 class HealthScorer:
@@ -163,7 +180,7 @@ class HealthScorer:
             }
         """
         model_name = obj.__class__.__name__.lower()
-        rules = rules or SCORING_RULES.get(model_name, DEFAULT_RULES)
+        rules = rules or rules_for(type(obj))
 
         total_possible = sum(r[1] for r in rules)
         earned = 0
@@ -191,71 +208,22 @@ class HealthScorer:
         }
 
     def _evaluate_check(self, obj, check: str) -> bool:
-        """Evaluate a single check against an object."""
-        try:
-            if check.startswith("field:"):
-                field_name = check[6:]
-                val = getattr(obj, field_name, None)
-                return bool(val)
-
-            elif check.startswith("json_key:"):
-                path = check[9:]
-                parts = path.split(".", 1)
-                field_name = parts[0]
-                json_path = parts[1] if len(parts) > 1 else None
-
-                data = getattr(obj, field_name, None)
-                if not isinstance(data, dict):
-                    return False
-                if json_path is None:
-                    return bool(data)
-
-                # Walk dotted path
-                cur = data
-                for key in json_path.split("."):
-                    if not isinstance(cur, dict):
-                        return False
-                    cur = cur.get(key)
-                    if cur is None:
-                        return False
-                # Non-empty value
-                if isinstance(cur, (list, dict)):
-                    return len(cur) > 0
-                return bool(cur)
-
-            elif check.startswith("related:"):
-                accessor = check[8:]
-                manager = getattr(obj, accessor, None)
-                if manager is None:
-                    return False
-                return manager.exists()
-
-            elif check.startswith("recency:"):
-                days = int(check[8:])
-                cutoff = timezone.now() - timedelta(days=days)
-                # Check metadata modified timestamp
-                if hasattr(obj, "metadata") and isinstance(obj.metadata, dict):
-                    mod_ms = (obj.metadata.get("history", {})
-                              .get("modified", {})
-                              .get("dt", 0))
-                    if mod_ms:
-                        from datetime import datetime
-                        mod_dt = datetime.fromtimestamp(mod_ms / 1000, tz=dt_timezone.utc)
-                        return mod_dt >= cutoff
-                # Fallback to Django auto-field
-                dt_modified = getattr(obj, "dt_modified", None) or getattr(obj, "modified_at", None)
-                if dt_modified:
-                    return dt_modified >= cutoff
-                return False
-
-            elif callable(check):
-                return bool(check(obj))
-
-        except Exception as e:
-            logger.debug("Health check %s failed for %s: %s", check, obj, e)
-            return False
-
-        return False
+        """Evaluate a single check against an object. One that cannot be read raises."""
+        kind, _, rest = check.partition(":")
+        if kind == "field":
+            return bool(getattr(obj, rest))
+        if kind == "related":
+            return getattr(obj, rest).exists()
+        if kind == "recency":
+            cutoff = timezone.now() - timedelta(days=int(rest))
+            return (obj.dt_modified or 0) >= int(cutoff.timestamp() * 1000)
+        if kind != "json_key":
+            raise ValueError(f"health check {check!r} is not one of field, json_key, related, recency")
+        field_name, *path = rest.split(".")
+        cur = getattr(obj, field_name)
+        for key in path:
+            cur = cur.get(key) if isinstance(cur, dict) else None
+        return bool(cur)
 
     # ── LLM-enhanced scoring (sampled) ──────────────────────────────────
 
@@ -299,9 +267,13 @@ class HealthScorer:
 
     # ── Bulk scoring ───────────────────────────────────────────────────
 
-    def score_model(self, model_name: str, limit: int = 500, *, apply: bool) -> dict[str, Any]:
-        """Score all records of a specific model type. health_rating is written only with apply;
-        'updated' counts the ratings that changed, or would.
+    def score_model(self, model_name: str, limit: int | None = None, *, apply: bool) -> dict[str, Any]:
+        """Score every active record of a specific model type (the first ``limit`` when one is given).
+        health_rating is written only with apply; 'updated' counts the ratings that changed, or would.
+
+        Writes health_rating and nothing else, straight to its column: a figure the server works out is
+        no edit, so version, dt_modified (which the recency rule reads), the hooks and the lock stay a
+        person's. score_all leaves one Log row a run that writes.
 
         Returns:
             {
@@ -326,8 +298,15 @@ class HealthScorer:
         if not hasattr(model_cls, "health_rating"):
             return {"model": model_name, "error": f"Model '{model_name}' does not have HealthMixin"}
 
-        rules = SCORING_RULES.get(model_name.lower(), DEFAULT_RULES)
-        qs = model_cls.objects.filter(is_active=True).order_by("pk")[:limit]
+        rules = rules_for(model_cls)
+        qs = model_cls.objects.filter(is_active=True)
+        if not model_cls._meta.proxy:
+            # A customer is scored as a customer, once: the orgbase pass came after it and wrote the
+            # fallback rules' score over every customer's and vendor's own.
+            for proxy in apps.get_models():
+                if proxy._meta.proxy and proxy._meta.concrete_model is model_cls:
+                    qs = qs.exclude(pk__in=proxy.objects.values("pk"))
+        qs = qs.order_by("pk")[:limit]
 
         processed = 0
         updated = 0
@@ -374,8 +353,8 @@ class HealthScorer:
             "distribution": distribution,
         }
 
-    def score_all(self, limit: int = 500, *, apply: bool) -> dict[str, Any]:
-        """Score all models that have HealthMixin.
+    def score_all(self, limit: int | None = None, *, apply: bool) -> dict[str, Any]:
+        """Score every active record of all models that have HealthMixin.
 
         Returns summary with per-model results.
         """
@@ -395,6 +374,12 @@ class HealthScorer:
 
         total_processed = sum(r.get("processed", 0) for r in results.values())
         total_updated = sum(r.get("updated", 0) for r in results.values())
+
+        if apply:
+            from apps.core.models import Log
+            Log.write("alice", "health_check", name="Health ratings scored", details={
+                "processed": total_processed, "updated": total_updated,
+                "updated_by_model": {name: r["updated"] for name, r in results.items() if r.get("updated")}})
 
         return {
             "models_scored": len(results),

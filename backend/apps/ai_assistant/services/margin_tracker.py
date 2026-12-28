@@ -275,37 +275,6 @@ class MarginTracker:
             pass
         return None
 
-    # ── Update ItemUsage with velocity metrics ─────────────────────────
-
-    def update_usage_velocity(self, limit: int = 500) -> dict[str, Any]:
-        """Write velocity metrics back into ItemUsage records."""
-        from apps.products.models.item import Item
-        from apps.products.models.usage import ItemUsage
-
-        now = timezone.now()
-        updated = 0
-
-        velocity_report = self.compute_velocity(limit=limit)
-        for v in velocity_report.get("top_velocity", []) + velocity_report.get("bottom_velocity", []):
-            # Find or create current month ItemUsage
-            usage, created = ItemUsage.objects.get_or_create(
-                item_id=v["pk"],
-                year=now.year,
-                month=now.month,
-                defaults={"metrics": {}}
-            )
-            metrics = usage.metrics if isinstance(usage.metrics, dict) else {}
-            metrics["velocity.margin_per_day"] = v["velocity"]
-            metrics["velocity.carrying_days"] = v["days_of_supply"]
-            metrics["velocity.rank"] = 0  # Will be set after sorting
-            metrics["velocity.investment"] = v["inventory_investment"]
-            metrics["velocity.dt_computed"] = int(now.timestamp() * 1000)
-
-            ItemUsage.objects.filter(pk=usage.pk).update(metrics=metrics)
-            updated += 1
-
-        return {"updated": updated}
-
     # ── LLM-enhanced analysis ─────────────────────────────────────────
 
     def llm_margin_analysis(self, margin_report: dict[str, Any]) -> str:

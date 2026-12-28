@@ -32,7 +32,7 @@ const HeldDocuments: React.FC = () => {
   const remove = async (r: Row) => {
     if (!window.confirm(`Delete ${r.name}? The record and its held file are removed.`)) return;
     try {
-      await apiClient.delete(`/wcapi/document/${r.id}/delete/`);
+      await apiClient.delete(`/wcapi/document/${r.id}/`);
       setMessage({ text: `${r.name} deleted.`, kind: 'ok' });
       load();
     } catch (e) {

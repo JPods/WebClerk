@@ -15,7 +15,7 @@ Usage:
     python manage.py ai_intelligence --task layout --undismiss contact:cnf_password:phantom_field
     python manage.py ai_intelligence --task layout --history  # View correction history
     python manage.py ai_intelligence --llm               # Enable Ollama analysis
-    python manage.py ai_intelligence --apply --backup <file>    # Write: ratings, JSON compaction, cleanup proposals
+    python manage.py ai_intelligence --apply --backup <file>    # Write: ratings, cleanup proposals
     python manage.py ai_intelligence --limit 1000        # Process more records
     python manage.py ai_intelligence --report            # Generate markdown report
 """
@@ -108,7 +108,7 @@ class Command(BaseCommand):
         self.stdout.write(self.style.NOTICE(
             f"\n{'='*60}\n"
             f"  AI Intelligence — Phase 5\n"
-            f"  Task: {task} | Limit: {limit} | LLM: {use_llm} | Apply: {apply}\n"
+            f"  Task: {task} | Limit: {limit} | LLM: {use_llm}\n"
             f"  {timezone.now():%Y-%m-%d %H:%M:%S}\n"
             f"{'='*60}\n"
         ))
@@ -125,7 +125,7 @@ class Command(BaseCommand):
             results["cleanup"] = self._run_cleanup(apply)
 
         if task in ("all", "optimize"):
-            results["optimize"] = self._run_optimize(limit, apply, report)
+            results["optimize"] = self._run_optimize(limit, report)
 
         if task in ("all", "margins"):
             results["margins"] = self._run_margins(limit, use_llm, report)
@@ -210,22 +210,13 @@ class Command(BaseCommand):
         self.stdout.write(f"  {result}")
         return result
 
-    def _run_optimize(self, limit, apply, report):
+    def _run_optimize(self, limit, report):
         self.stdout.write(self.style.HTTP_INFO("\n▶ 5B: JSON Envelope Optimization"))
 
         from apps.ai_assistant.services.json_optimizer import JSONOptimizer
         optimizer = JSONOptimizer()
 
         analysis = optimizer.analyze_all(limit=limit)
-
-        compact_result = None
-        if apply:
-            compact_result = optimizer.compact_all(limit=limit, dry_run=False)
-            self.stdout.write(
-                f"  Compacted: {compact_result.get('compacted', 0)} / {compact_result.get('processed', 0)}"
-            )
-        else:
-            self.stdout.write("  (Dry run — use --apply to compact)")
 
         self.stdout.write(
             f"  Models: {analysis.get('models_analyzed', 0)} | "
@@ -235,7 +226,7 @@ class Command(BaseCommand):
         if report:
             self.stdout.write(optimizer.format_report(analysis))
 
-        return {"analysis": analysis, "compact": compact_result}
+        return {"analysis": analysis}
 
     def _run_margins(self, limit, use_llm, report):
         self.stdout.write(self.style.HTTP_INFO("\n▶ 5F: Margin Tracking"))

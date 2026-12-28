@@ -15,6 +15,8 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
+from django.db import transaction
+
 logger = logging.getLogger(__name__)
 
 
@@ -57,36 +59,58 @@ def search_qa(params: dict[str, Any]) -> dict[str, Any]:
     return {'results': results, 'count': len(results), 'query': query}
 
 
-def ask_qa(params: dict[str, Any]) -> dict[str, Any]:
-    """Create a new Q&A question. Status=draft until answered."""
+def _who(actor) -> str:
+    """The person who signed in, never a name the request carries (L7b-042)."""
+    return actor.user.display_name or actor.user.email or f'contact {actor.user_id}'
+
+
+def _question(params: dict[str, Any]):
+    """The support question this request names, its row locked until the change is written."""
+    from apps.core.services.door import Refused
     from apps.docs.models.document import Document
+
+    doc_id = params.get('document_id')
+    if not doc_id:
+        raise ValueError('document_id is required')
+    doc = Document.objects.select_for_update().filter(pk=doc_id).first()
+    if doc is None:
+        raise Refused(404, 'not_found', f'There is no support question {doc_id}.', {'document_id': doc_id})
+    if doc.purpose != 'support-qa':
+        raise ValueError('Document is not a support Q&A record')
+    return doc
+
+
+def ask_qa(actor, params: dict[str, Any]) -> dict[str, Any]:
+    """Create a new Q&A question, as the person asking. Status=draft until answered."""
+    from apps.core.services.door import Actor
+    from apps.core.services.role_filter import can_create
+    from apps.core.services.save import save_record
 
     question = params.get('question', '').strip()
     if not question:
         raise ValueError('question is required')
 
-    asked_by = params.get('asked_by', 'user')
+    # Every staff login may ask (manage_view STAFF_SCREEN_ACTIONS). One whose role makes no documents, a
+    # rep's, asks all the same: the server writes the question and config.asked_by says whose it is.
+    writer = actor if can_create(actor, 'document') else Actor.system(source='support_qa')
     context = params.get('context', '')
-    now = datetime.now(timezone.utc).isoformat()
-
-    doc = Document.objects.create(
-        name=question,
-        description=context[:255] if context else '',
-        status='draft',
-        purpose='support-qa',
-        config={
-            'source': 'user',
-            'asked_by': asked_by,
-            'dt_asked': now,
-            'dt_answered': None,
-            'answered_by': None,
-            'score_count': 0,
-            'score_sum': 0,
-            'score_avg': 0,
-            'escalation_chain': [],
-        },
-        refs={'tags': ['support', 'qa'], 'keywords': []},
-    )
+    doc = save_record(writer, {
+        'name': question,
+        'description': context[:255] if context else '',
+        'purpose': 'support-qa',
+        'status': 'draft',
+        'refs': {'tags': ['support', 'qa'], 'keywords': []},
+    }, model_key='document', server_set={'config': {
+        'source': 'user',
+        'asked_by': _who(actor),
+        'dt_asked': datetime.now(timezone.utc).isoformat(),
+        'dt_answered': None,
+        'answered_by': None,
+        'score_count': 0,
+        'score_sum': 0,
+        'score_avg': 0,
+        'escalation_chain': [],
+    }}).obj
 
     return {
         'id': doc.id,
@@ -97,109 +121,82 @@ def ask_qa(params: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def answer_qa(params: dict[str, Any]) -> dict[str, Any]:
-    """Answer an existing Q&A question. Sets status=published."""
-    from apps.docs.models.document import Document
+@transaction.atomic
+def answer_qa(actor, params: dict[str, Any]) -> dict[str, Any]:
+    """Answer an existing Q&A question, as the person answering. Sets status=published."""
+    from apps.core.services.save import save_record
 
-    doc_id = params.get('document_id')
     answer = params.get('answer', '').strip()
-    answered_by = params.get('answered_by', 'unknown')
-
-    if not doc_id or not answer:
+    if not params.get('document_id') or not answer:
         raise ValueError('document_id and answer are required')
 
-    doc = Document.objects.get(pk=doc_id)
-    cfg = doc.config or {}
-    if doc.purpose != 'support-qa':
-        raise ValueError('Document is not a support Q&A record')
-
-    doc.body = answer
-    doc.status = 'published'
-    cfg['dt_answered'] = datetime.now(timezone.utc).isoformat()
-    cfg['answered_by'] = answered_by
-    doc.config = cfg
-    doc.save()
+    doc = _question(params)
+    answered_by = _who(actor)
+    doc = save_record(actor, {'id': doc.pk, 'body': answer, 'status': 'published'}, model_key='document', server_set={
+        'config': {'dt_answered': datetime.now(timezone.utc).isoformat(), 'answered_by': answered_by}}).obj
 
     return {
         'id': doc.id,
         'ida': doc.ida,
-        'status': 'published',
+        'status': doc.status,
         'answered_by': answered_by,
     }
 
 
-def score_qa(params: dict[str, Any]) -> dict[str, Any]:
+@transaction.atomic
+def score_qa(actor, params: dict[str, Any]) -> dict[str, Any]:
     """Score an answered Q&A. Accumulates running average."""
-    from apps.docs.models.document import Document
+    from apps.core.services.save import save_record
 
-    doc_id = params.get('document_id')
     score = int(params.get('score', 0))
-
-    if not doc_id or score < 1 or score > 5:
+    if not params.get('document_id') or score < 1 or score > 5:
         raise ValueError('document_id and score (1-5) are required')
 
-    doc = Document.objects.get(pk=doc_id)
+    doc = _question(params)
     cfg = doc.config or {}
-    if doc.purpose != 'support-qa':
-        raise ValueError('Document is not a support Q&A record')
+    count, total = cfg.get('score_count', 0) + 1, cfg.get('score_sum', 0) + score
+    average = round(total / count, 2)
 
-    cfg['score_count'] = cfg.get('score_count', 0) + 1
-    cfg['score_sum'] = cfg.get('score_sum', 0) + score
-    cfg['score_avg'] = round(cfg['score_sum'] / cfg['score_count'], 2)
-
+    data: dict[str, Any] = {'id': doc.pk}
     # If score drops below 2.0 after 3+ ratings, flag for review
-    if cfg['score_avg'] < 2.0 and cfg['score_count'] >= 3:
-        doc.status = 'needs-review'
-
-    doc.config = cfg
-    doc.save()
+    if average < 2.0 and count >= 3:
+        data['status'] = 'needs-review'
+    doc = save_record(actor, data, model_key='document', server_set={
+        'config': {'score_count': count, 'score_sum': total, 'score_avg': average}}).obj
 
     return {
         'id': doc.id,
-        'score_avg': cfg['score_avg'],
-        'score_count': cfg['score_count'],
+        'score_avg': average,
+        'score_count': count,
         'status': doc.status,
     }
 
 
-def escalate_qa(params: dict[str, Any]) -> dict[str, Any]:
+def escalate_qa(actor, params: dict[str, Any]) -> dict[str, Any]:
     """Escalate a question — Alice/Claude couldn't answer, needs Bill."""
-    from apps.docs.models.document import Document
+    from apps.core.services.save import save_record
 
-    doc_id = params.get('document_id')
-    escalated_by = params.get('escalated_by', 'unknown')
-    reason = params.get('reason', '')
-
-    if not doc_id:
-        raise ValueError('document_id is required')
-
-    doc = Document.objects.get(pk=doc_id)
-    cfg = doc.config or {}
-    if doc.purpose != 'support-qa':
-        raise ValueError('Document is not a support Q&A record')
-
-    chain = cfg.get('escalation_chain', [])
-    chain.append({
-        'agent': escalated_by,
-        'reason': reason,
-        'dt': datetime.now(timezone.utc).isoformat(),
-    })
-    cfg['escalation_chain'] = chain
-    doc.config = cfg
-    doc.save()
+    # The chain goes to WCHQ with the question, so it names the login by id: no name or address leaves here.
+    escalated_by = f'contact {actor.user_id}'
+    with transaction.atomic():
+        doc = _question(params)
+        chain = [*((doc.config or {}).get('escalation_chain') or []), {
+            'agent': escalated_by,
+            'reason': params.get('reason', ''),
+            'dt': datetime.now(timezone.utc).isoformat(),
+        }]
+        save_record(actor, {'id': doc.pk}, model_key='document', server_set={'config': {'escalation_chain': chain}})
 
     # Auto-post to WCHQ so the whole team can see and answer
     try:
-        wchq_result = post_qa_to_wchq({'document_id': doc.id})
+        wchq_result = post_qa_to_wchq({'document_id': doc.pk})
         chain[-1]['wchq_posted'] = wchq_result.get('ok', False)
-        cfg['escalation_chain'] = chain
-        doc.config = cfg
-        doc.save()
+        save_record(actor, {'id': doc.pk}, model_key='document', server_set={'config': {'escalation_chain': chain}})
     except Exception as e:
         logger.warning('Failed to post escalated Q&A to WCHQ: %s', e)
 
     return {
-        'id': doc.id,
+        'id': doc.pk,
         'escalation_chain': chain,
         'message': f'Escalated by {escalated_by}. Posted to WCHQ for team answer.',
     }

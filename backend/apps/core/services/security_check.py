@@ -368,13 +368,6 @@ def run(sections: tuple = SECTIONS, scan: bool = True) -> dict:
 
 # ── Alice's follow-up ────────────────────────────────────────────────────
 
-def _open_action():
-    from apps.core.models import Action
-    from apps.core.services.access import PORTAL_CLOSED_ACTION_STATUSES
-    return (Action.objects.filter(purpose=PURPOSE).exclude(status__in=PORTAL_CLOSED_ACTION_STATUSES)
-            .order_by('-id').first())
-
-
 def _text(result: dict) -> tuple:
     failing = [f for f in result['findings'] if f['severity'] in FAILING]
     lines = []
@@ -388,29 +381,18 @@ def _text(result: dict) -> tuple:
 def tell_admin(result: Optional[dict] = None) -> Optional[int]:
     """One open Action to the system administrator while the check fails; closed when it passes.
     Returns the Action's id, or None."""
-    from apps.core.models import Action
-    from apps.core.services import select_lists, system_admin
+    from apps.core.services import alice_action, system_admin
     result = result or run()
-    action = _open_action()
+    action = alice_action.open_one(PURPOSE)
     if result['verdict'] == 'pass':
         if action is not None:
-            action.status = 'complete'
-            action.save()
+            alice_action.close(action)
         return None
     admin = system_admin.current()
     if admin is None:
         logger.warning('security_check: the check failed and there is no system administrator to tell')
         return None
-    if select_lists.unlisted('action', {'purpose': PURPOSE}):
-        select_lists.add_value('action', 'purpose', PURPOSE, label='Security check')
     title, body = _text(result)
-    if action is None:
-        action = Action(purpose=PURPOSE, status='open', priority=1, assigned_to=[{'id': admin['id']}],
-                        refs={'alice': {'source': PURPOSE}})
-    action.action = {'en': title}
-    action.description = {'en': body}
-    action.refs = {**(action.refs or {}), 'alice': {
+    return alice_action.tell(PURPOSE, 'Security check', to=admin['id'], title=title, body=body, priority=1, action=action, facts={
         'source': PURPOSE, 'checked_by': 'athena', 'dt': result['dt'], 'digest': result['digest'],
-        'codes': [f['code'] for f in result['findings'] if f['severity'] in FAILING]}}
-    action.save()
-    return action.pk
+        'codes': [f['code'] for f in result['findings'] if f['severity'] in FAILING]}).pk

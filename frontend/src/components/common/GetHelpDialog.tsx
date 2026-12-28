@@ -535,7 +535,6 @@ function RequestWchqHelp({ elementText }: { elementText: string }) {
         const asked = await manageAction('ask_support_qa', {
           question: question,
           context: elementText.slice(0, 500),
-          asked_by: 'user',
         });
         documentId = asked.id as number;
         setAskedId(documentId);

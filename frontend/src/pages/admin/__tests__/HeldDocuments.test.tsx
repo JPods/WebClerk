@@ -32,6 +32,6 @@ describe('HeldDocuments', () => {
     expect(screen.getByText('Waiting for review')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /clear/i })).toBeNull();
     fireEvent.click(screen.getByLabelText('Delete broken.png'));
-    await waitFor(() => expect(del).toHaveBeenCalledWith('/wcapi/document/3/delete/'));
+    await waitFor(() => expect(del).toHaveBeenCalledWith('/wcapi/document/3/'));
   });
 });

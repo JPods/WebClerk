@@ -79,6 +79,21 @@ def _kept(model):
     return q
 
 
+def kept_rows(model):
+    """The rows of a model no sweep writes: the documents ``_kept`` names, and the lines of those documents.
+    None when the lock covers neither."""
+    own = _kept(model)
+    if own is not None:
+        return model._base_manager.filter(own)
+    for f in model._meta.concrete_fields:
+        if f.many_to_one and model._meta.model_name == f'{f.related_model._meta.model_name}line':
+            header = _kept(f.related_model)
+            if header is not None:
+                return model._base_manager.filter(
+                    **{f'{f.name}__in': f.related_model._base_manager.filter(header).values('pk')})
+    return None
+
+
 def _models_with_defaults() -> Dict[str, Dict[str, Any]]:
     """{model_key: fields block} for every definition that holds one."""
     from apps.core.models import Setting

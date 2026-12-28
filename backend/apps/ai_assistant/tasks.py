@@ -74,12 +74,12 @@ def alice_schema_watch_task() -> dict:
 # ─── 5E: Health Scoring ───────────────────────────────────────────────
 
 @shared_task
-def health_scoring_task(limit: int = 500, use_llm: bool = False) -> dict:
+def health_scoring_task(limit: int | None = None, use_llm: bool = False) -> dict:
     """Nightly task: score data health for all HealthMixin models.
 
-    Updates health_rating (0-100) on each record.
+    Updates health_rating (0-100) on every active record, or on the first ``limit`` of each model.
     """
-    logger.info("Starting health scoring task (limit=%d, use_llm=%s)", limit, use_llm)
+    logger.info("Starting health scoring task (limit=%s, use_llm=%s)", limit, use_llm)
     started = timezone.now()
 
     from apps.ai_assistant.services.health_scorer import HealthScorer
@@ -140,40 +140,23 @@ def data_cleanup_task() -> dict:
 # ─── 5B: JSON Envelope Optimization ───────────────────────────────────
 
 @shared_task
-def json_optimize_task(limit: int = 500, dry_run: bool = True) -> dict:
-    """Nightly task: analyze and optionally compact JSON envelopes.
-
-    Set dry_run=False to actually apply auto-fixable optimizations.
-    """
-    logger.info("Starting JSON optimization task (limit=%d, dry_run=%s)", limit, dry_run)
+def json_optimize_task(limit: int = 500) -> dict:
+    """Nightly task: count what the JSON envelopes carry that nothing reads. It changes no record."""
+    logger.info("Starting JSON envelope analysis (limit=%d)", limit)
     started = timezone.now()
 
     from apps.ai_assistant.services.json_optimizer import JSONOptimizer
 
-    optimizer = JSONOptimizer()
-
-    # Analyze first
-    analysis = optimizer.analyze_all(limit=limit)
-
-    # Compact if not dry run
-    compact_result = None
-    if not dry_run:
-        compact_result = optimizer.compact_all(limit=limit, dry_run=False)
+    analysis = JSONOptimizer().analyze_all(limit=limit)
 
     duration = (timezone.now() - started).total_seconds()
-    result = {
-        "analysis": analysis,
-        "compact": compact_result,
-        "dry_run": dry_run,
-        "duration_seconds": duration,
-    }
     logger.info(
-        "JSON optimization complete: %d models, %d records with issues in %.1fs",
+        "JSON envelope analysis complete: %d models, %d records with issues in %.1fs",
         analysis.get("models_analyzed", 0),
         analysis.get("total_records_with_issues", 0),
         duration,
     )
-    return result
+    return {"analysis": analysis, "duration_seconds": duration}
 
 
 # ─── 5F: Margin Tracking ──────────────────────────────────────────────
@@ -218,7 +201,9 @@ def margin_tracking_task(limit: int = 500, use_llm: bool = False) -> dict:
 def velocity_task(limit: int = 500, use_llm: bool = False) -> dict:
     """Weekly task: compute inventory velocity and investment efficiency.
 
-    Measures margin earned per unit of time capital is tied up.
+    Measures margin earned per unit of time capital is tied up. It is worked out when asked and
+    stored nowhere: a month's ItemUsage row belongs to what was used, and the stock bounds count
+    each one as a month of demand.
     """
     logger.info("Starting velocity task (limit=%d)", limit)
     started = timezone.now()
@@ -228,9 +213,6 @@ def velocity_task(limit: int = 500, use_llm: bool = False) -> dict:
     tracker = MarginTracker(use_llm=use_llm)
     velocity_report = tracker.compute_velocity(limit=limit)
 
-    # Update ItemUsage records with velocity metrics
-    update_result = tracker.update_usage_velocity(limit=limit)
-
     llm_analysis = ""
     if use_llm:
         llm_analysis = tracker.llm_velocity_analysis(velocity_report)
@@ -238,7 +220,6 @@ def velocity_task(limit: int = 500, use_llm: bool = False) -> dict:
     duration = (timezone.now() - started).total_seconds()
     result = {
         "velocity": velocity_report,
-        "usage_updated": update_result.get("updated", 0),
         "llm_analysis": llm_analysis,
         "duration_seconds": duration,
     }
@@ -319,20 +300,20 @@ def relationship_scan_task(customer_limit: int = 500, vendor_limit: int = 200) -
 # ─── Combined: Full Intelligence Run ──────────────────────────────────
 
 @shared_task
-def full_intelligence_run(limit: int = 500, use_llm: bool = False, dry_run: bool = True) -> dict:
+def full_intelligence_run(limit: int = 500, use_llm: bool = False) -> dict:
     """Run all Phase 5 tasks in sequence. Suitable for a nightly mega-task.
 
     Returns combined results from all sub-tasks.
     """
-    logger.info("Starting full intelligence run (limit=%d, use_llm=%s, dry_run=%s)", limit, use_llm, dry_run)
+    logger.info("Starting full intelligence run (limit=%d, use_llm=%s)", limit, use_llm)
     started = timezone.now()
 
     results = {}
 
-    results["health"] = health_scoring_task(limit=limit, use_llm=use_llm)
+    results["health"] = health_scoring_task(use_llm=use_llm)
     results["schema_drift"] = schema_drift_task(use_llm=use_llm)
     results["data_cleanup"] = data_cleanup_task()
-    results["json_optimization"] = json_optimize_task(limit=limit, dry_run=dry_run)
+    results["json_optimization"] = json_optimize_task(limit=limit)
     results["margins"] = margin_tracking_task(limit=limit, use_llm=use_llm)
     results["velocity"] = velocity_task(limit=limit, use_llm=use_llm)
     results["layout_drift"] = layout_drift_task(use_llm=use_llm)
@@ -352,50 +333,19 @@ def full_intelligence_run(limit: int = 500, use_llm: bool = False, dry_run: bool
 # ─── Duplicate Detection ────────────────────────────────────────────────
 
 @shared_task
-def dedup_scan_task(limit_per_model: int = 500, auto_extract: bool = False) -> dict:
-    """Nightly task: scan all models for duplicate records.
+def dedup_scan_task() -> dict:
+    """Weekly: find records that look like duplicates and flag each group for a person.
 
-    Alice identifies duplicates, serializes them to sync/dedup/pending/,
-    creates Bundle records referencing the retained record, and deactivates
-    duplicates in the database.
-
-    Set auto_extract=True to automatically extract found duplicates.
-    Default is scan-only (creates AliceObservation records for review).
-
-    Args:
-        limit_per_model: max records to scan per model
-        auto_extract: if True, extract high-confidence duplicates automatically
+    Reads every active org, contact and item; makes one AliceObservation per group (an open one
+    for the same records is not made again). Nothing is merged, changed or deleted: Alice flags,
+    a person decides (Bill). The rules and why they changed: services/dedup.py.
     """
-    logger.info("Starting dedup scan (limit=%d, auto_extract=%s)", limit_per_model, auto_extract)
+    from apps.ai_assistant.services.dedup import scan_all
     started = timezone.now()
-
-    from apps.ai_assistant.services.dedup import DedupService
-
-    svc = DedupService()
-    scan_results = svc.scan_all(limit_per_model=limit_per_model)
-
-    extracted = 0
-    if auto_extract:
-        for model_name in scan_results:
-            groups = svc.scan_model(model_name, limit=limit_per_model)
-            for group in groups:
-                if group['confidence'] == 'high':
-                    result = svc.extract_duplicates(group)
-                    if not result.get('error'):
-                        extracted += 1
-
-    scan_results['auto_extracted'] = extracted
-
-    duration = (timezone.now() - started).total_seconds()
-    scan_results['duration_seconds'] = duration
-
-    total_groups = sum(v.get('groups_found', 0) for v in scan_results.values() if isinstance(v, dict))
-    total_dups = sum(v.get('total_duplicates', 0) for v in scan_results.values() if isinstance(v, dict))
-    logger.info(
-        "Dedup scan complete: %d groups, %d duplicates, %d auto-extracted in %.1fs",
-        total_groups, total_dups, extracted, duration,
-    )
-    return scan_results
+    results = scan_all()
+    results['duration_seconds'] = (timezone.now() - started).total_seconds()
+    logger.info("Dedup scan complete: %s", results)
+    return results
 
 
 # ─── Alice Inbox (real-time bus processing) ──────────────────────────

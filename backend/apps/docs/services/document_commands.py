@@ -44,7 +44,7 @@ def clear(ctx) -> Dict[str, Any]:
     from apps.docs.services.document_sanitizer import athena_clear_document, check_stored
     _refuse_unless_athena(ctx, 'clear')
     doc = ctx.obj
-    from apps.docs.services import document_stamp
+    from apps.docs.services import document_stamp, quarantine_state
     q = (doc.config or {}).get('quarantine') or {}
     if q.get('status') == 'cleared' and q.get('athena_cleared') and document_stamp.verify(doc)[0]:
         return {'document_id': doc.pk, 'review_state': doc.review_state, 'already': True}
@@ -66,16 +66,14 @@ def clear(ctx) -> Dict[str, Any]:
         raise Refused(409, 'check_not_run', 'Athena did not clear it: no check for this type of file could run ('
                       + '; '.join(findings) + '). It stays held, and she tries again on her next pass.',
                       {'review_state': doc.review_state})
+    checked = {'sha256': doc.checksum, 'size': doc.size_bytes}     # of the bytes just checked
     if not (q.get('status') == 'cleared' and q.get('athena_cleared')):
         athena_clear_document(doc, reviewer_id=ctx.actor.user_id or 0)
     # Her stamp on the bytes as they now lie (after the move to permanent storage): no stamp, no file.
     stamp = document_stamp.sign(doc, ctx.actor.user_id)
-    config = dict(doc.config or {})
-    quarantine = {k: v for k, v in config['quarantine'].items() if k != 'stamp_failed'}
-    config['quarantine'] = {**quarantine, 'athena_checks': result.checks, 'cleared_from': CLEARED_FROM_LOCAL,
-                            'stamp': stamp, 'reason': ''}
-    type(doc).objects.filter(pk=doc.pk).update(config=config, checksum=doc.checksum, size_bytes=doc.size_bytes)
-    doc.config = config
+    quarantine = {k: v for k, v in doc.config['quarantine'].items() if k != 'stamp_failed'}
+    quarantine_state.keep(doc, {**quarantine, 'athena_checks': result.checks, 'cleared_from': CLEARED_FROM_LOCAL,
+                                'stamp': stamp, 'reason': ''}, checksum=checked['sha256'], size_bytes=checked['size'])
     return {'document_id': doc.pk, 'review_state': doc.review_state, 'checks': result.checks}
 
 
@@ -90,13 +88,11 @@ def reject(ctx) -> Dict[str, Any]:
     if not reason:
         raise Refused(400, 'reason_required', 'Say why the document is rejected: "reason".')
     doc = ctx.obj
-    config = dict(doc.config or {})
-    q = dict(config.get('quarantine') or {})
+    from apps.docs.services import quarantine_state
+    q = dict((doc.config or {}).get('quarantine') or {})
     q.update(status='rejected', reason=reason, athena_cleared=False, rejected_by=ctx.actor.user_id,
              rejected_at=int(time.time() * 1000), cleared_from=CLEARED_FROM_LOCAL)
-    config['quarantine'] = q
-    type(doc).objects.filter(pk=doc.pk).update(config=config)
-    doc.config = config
+    quarantine_state.keep(doc, q)
     return {'document_id': doc.pk, 'review_state': doc.review_state, 'reason': reason}
 
 

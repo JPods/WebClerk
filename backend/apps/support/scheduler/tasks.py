@@ -196,22 +196,17 @@ def task_recompute_basic_stats(self, limit=5000, batch_size=500):
 # -----------------------------------------------------------------------------
 
 @shared_task(bind=True, max_retries=1, default_retry_delay=120)
-def task_ensure_model_defaults(self, app=None, model=None):
+def task_ensure_model_defaults(self, model=None):
     """
-    Ensure all JSONB envelope fields have proper default structures.
-    
-    Run daily to catch any drift. Safe to run multiple times.
-    Uses deep merge - never overwrites existing data.
+    Add the JSON keys stored records lack (manage.py ensure_model_defaults --apply).
+
+    Run daily to catch any drift. Safe to run again. It adds keys only, and leaves a locked, posted or
+    finished document and its lines as they are.
     """
     try:
-        logger.info(f"Starting ensure_model_defaults (app={app}, model={model})")
+        logger.info(f"Starting ensure_model_defaults (model={model})")
         out = StringIO()
-        kwargs = {}
-        if app:
-            kwargs['app'] = app
-        if model:
-            kwargs['model'] = model
-        call_command('ensure_model_defaults', stdout=out, **kwargs)
+        call_command('ensure_model_defaults', apply=True, model=model, stdout=out)
         output = out.getvalue()
         logger.info(f"ensure_model_defaults complete:\n{output}")
         result = {'success': True, 'output': output}

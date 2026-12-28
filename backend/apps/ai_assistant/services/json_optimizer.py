@@ -1,9 +1,9 @@
 """
-5B. JSON Envelope Optimization — Analyze and compact .refs, .prefs, .metadata.
+5B. JSON Envelope Analysis — what .refs, .prefs and .metadata carry. It writes no record.
 
 Scans denormalized JSON fields for bloat: orphaned links, duplicate keywords,
-stale flags, and unused prefs keys. Generates optimization reports and
-optionally auto-compacts with AtomicJSONMixin.
+stale flags, and unused prefs keys, and reports them. Keywords are rebuilt by
+common.tasks.refresh_keywords_task and missing keys by ensure_model_defaults.
 
 Usage:
     from apps.ai_assistant.services.json_optimizer import JSONOptimizer
@@ -11,7 +11,6 @@ Usage:
     optimizer = JSONOptimizer()
     report = optimizer.analyze_all(limit=500)
     print(optimizer.format_report(report))
-    optimizer.compact_all(limit=500, dry_run=True)
 """
 from __future__ import annotations
 
@@ -40,7 +39,7 @@ HISTORY_RETENTION_DAYS = 365 * 2  # 2 years
 
 
 class JSONOptimizer:
-    """Analyze and compact denormalized JSON fields."""
+    """Analyze denormalized JSON fields."""
 
     def __init__(self, use_llm: bool = False):
         self.use_llm = use_llm
@@ -74,7 +73,6 @@ class JSONOptimizer:
                 "type": "duplicate_keywords",
                 "detail": f"{len(dupes)} duplicate keywords: {dupes[:5]}",
                 "severity": "low",
-                "auto_fix": True,
             })
 
         # 2. Empty keywords
@@ -84,7 +82,6 @@ class JSONOptimizer:
                 "type": "empty_keywords",
                 "detail": f"{len(empty_kw)} empty/whitespace-only keywords",
                 "severity": "low",
-                "auto_fix": True,
             })
 
         # 3. Orphaned links (reference IDs to deleted records)
@@ -98,7 +95,6 @@ class JSONOptimizer:
                             "type": "empty_link_list",
                             "detail": f"refs.links.{model_key} is empty list",
                             "severity": "low",
-                            "auto_fix": True,
                         })
                     # Check for None/null entries
                     nulls = [i for i, v in enumerate(ids_or_dicts) if v is None]
@@ -107,7 +103,6 @@ class JSONOptimizer:
                             "type": "null_link_entries",
                             "detail": f"refs.links.{model_key} has {len(nulls)} null entries",
                             "severity": "medium",
-                            "auto_fix": True,
                         })
 
         # 4. Oversized refs (> 32KB)
@@ -116,7 +111,6 @@ class JSONOptimizer:
                 "type": "oversized_refs",
                 "detail": f"refs is {byte_size:,} bytes (> 32KB threshold)",
                 "severity": "high",
-                "auto_fix": False,
             })
 
         return {"issues": issues, "bytes": byte_size}
@@ -140,7 +134,6 @@ class JSONOptimizer:
                 "type": "unknown_prefs_keys",
                 "detail": f"Prefs keys not recognized by r25: {sorted(unknown_keys)}",
                 "severity": "low",
-                "auto_fix": False,  # Needs review — might be used by vue2020
             })
 
         # Empty prefs values
@@ -150,7 +143,6 @@ class JSONOptimizer:
                 "type": "empty_prefs_values",
                 "detail": f"Empty prefs values: {empty_vals}",
                 "severity": "low",
-                "auto_fix": True,
             })
 
         return {"issues": issues, "bytes": byte_size}
@@ -176,7 +168,6 @@ class JSONOptimizer:
                     "type": "stale_flags",
                     "detail": f"Metadata flags not in active set: {sorted(unknown_flags)}",
                     "severity": "low",
-                    "auto_fix": False,
                 })
 
         # 2. Missing required structure
@@ -186,7 +177,6 @@ class JSONOptimizer:
                     "type": "missing_metadata_key",
                     "detail": f"metadata.{required} is missing",
                     "severity": "medium",
-                    "auto_fix": True,
                 })
 
         # 3. Oversized metadata
@@ -195,88 +185,9 @@ class JSONOptimizer:
                 "type": "oversized_metadata",
                 "detail": f"metadata is {byte_size:,} bytes (> 64KB threshold)",
                 "severity": "high",
-                "auto_fix": False,
             })
 
         return {"issues": issues, "bytes": byte_size}
-
-    # ── Auto-fix / compact ─────────────────────────────────────────────
-
-    def compact_record(self, obj, dry_run: bool = True) -> dict[str, Any]:
-        """Apply auto-fixable optimizations to a single record.
-
-        Returns dict of changes made (or that would be made if dry_run).
-        """
-        changes = {}
-
-        # Compact refs
-        if hasattr(obj, "refs") and isinstance(obj.refs, dict):
-            refs = obj.refs
-
-            # Deduplicate keywords
-            kw = refs.get("keywords", [])
-            if isinstance(kw, list):
-                seen = set()
-                deduped = []
-                for k in kw:
-                    lower = k.lower() if isinstance(k, str) else k
-                    if lower and lower not in seen:
-                        seen.add(lower)
-                        deduped.append(lower)
-                if deduped != kw:
-                    changes["refs.keywords"] = {"from": len(kw), "to": len(deduped)}
-                    if not dry_run:
-                        refs["keywords"] = deduped
-
-            # Remove empty link lists and null entries
-            links = refs.get("links", {})
-            if isinstance(links, dict):
-                cleaned_links = {}
-                for model_key, entries in links.items():
-                    if isinstance(entries, list):
-                        filtered = [e for e in entries if e is not None]
-                        if filtered:  # Only keep non-empty
-                            cleaned_links[model_key] = filtered
-                        else:
-                            changes[f"refs.links.{model_key}"] = "removed_empty"
-                    else:
-                        cleaned_links[model_key] = entries
-                if cleaned_links != links:
-                    if not dry_run:
-                        refs["links"] = cleaned_links
-
-        # Compact prefs — remove empty values
-        if hasattr(obj, "prefs") and isinstance(obj.prefs, dict):
-            prefs = obj.prefs
-            empty_keys = [k for k, v in prefs.items() if v is None or v == {} or v == [] or v == ""]
-            if empty_keys:
-                changes["prefs.removed_empty"] = empty_keys
-                if not dry_run:
-                    for k in empty_keys:
-                        del prefs[k]
-
-        # Ensure metadata structure
-        if hasattr(obj, "metadata") and isinstance(obj.metadata, dict):
-            metadata = obj.metadata
-            for required in ("history", "flags", "versioning"):
-                if required not in metadata:
-                    changes[f"metadata.{required}"] = "added_empty"
-                    if not dry_run:
-                        metadata[required] = {}
-
-        if changes and not dry_run:
-            # Save only the JSON fields to avoid side effects
-            update_fields = {}
-            if hasattr(obj, "refs"):
-                update_fields["refs"] = obj.refs
-            if hasattr(obj, "prefs"):
-                update_fields["prefs"] = obj.prefs
-            if hasattr(obj, "metadata"):
-                update_fields["metadata"] = obj.metadata
-            if update_fields:
-                obj.__class__.objects.filter(pk=obj.pk).update(**update_fields)
-
-        return {"pk": obj.pk, "changes": changes, "compacted": bool(changes)}
 
     # ── Bulk operations ────────────────────────────────────────────────
 
@@ -357,29 +268,6 @@ class JSONOptimizer:
             "models_analyzed": len(results),
             "total_records_with_issues": total_issues,
             "per_model": results,
-        }
-
-    def compact_all(self, limit: int = 500, dry_run: bool = True) -> dict[str, Any]:
-        """Compact all BaseModel records, fixing auto-fixable issues."""
-        from common.models import BaseModel
-
-        total_compacted = 0
-        total_processed = 0
-
-        for model_cls in apps.get_models():
-            if not issubclass(model_cls, BaseModel) or model_cls is BaseModel:
-                continue
-            qs = model_cls.objects.filter(is_active=True).order_by("pk")[:limit]
-            for obj in qs.iterator(chunk_size=200):
-                total_processed += 1
-                result = self.compact_record(obj, dry_run=dry_run)
-                if result.get("compacted"):
-                    total_compacted += 1
-
-        return {
-            "processed": total_processed,
-            "compacted": total_compacted,
-            "dry_run": dry_run,
         }
 
     # ── Report ─────────────────────────────────────────────────────────

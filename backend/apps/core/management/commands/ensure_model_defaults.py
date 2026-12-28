@@ -1,74 +1,49 @@
 """
-Ensure all database records have required default structures for JSONB fields.
+Give stored records the JSON keys their model now expects and they lack.
 
-This command loops through all models inheriting from BaseModel and ensures
-that JSON envelope fields have their required structure using the
-JSON_DEFAULT_FACTORIES pattern defined on each model class.
+For every model on BaseModel, each JSON field with a factory (JSON_DEFAULT_FACTORIES, collected through the
+class hierarchy) gets the keys that are missing. It only ADDS keys. A value already there stays, and one of
+the wrong type (text where a group belongs) is reported for a person, never replaced.
 
-The command collects factories from the entire class hierarchy (via MRO),
-so transaction models get their transaction-specific defaults automatically.
-
-IMPORTANT: This command only ADDS missing keys - it never overwrites existing data.
+A document that is locked, journalized, released, complete, canceled, paid or voided is not touched, and
+neither are its lines (defaults_sweep.kept_rows; L7b-030). Each row is locked and read again before it is
+written, so a save made meanwhile is kept, and version and dt_modified move, so a form open on the record
+meets the version check. A run that wrote leaves one Log row.
 
 Usage:
-    python manage.py ensure_model_defaults
-    python manage.py ensure_model_defaults --dry-run
+    python manage.py ensure_model_defaults                  # report only
+    python manage.py ensure_model_defaults --apply          # write
     python manage.py ensure_model_defaults --model=order
+    python manage.py ensure_model_defaults --limit=100      # at most 100 records written per model
     python manage.py ensure_model_defaults --verbose
-    python manage.py ensure_model_defaults --batch-size=500
 
-See: readmes/topics/models/json-default-factories.md
 """
-from django.core.management.base import BaseCommand
+import time
+
 from django.apps import apps
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
+from django.db.models import F
 
 from common.models import BaseModel
 
 
-def deep_merge_defaults(existing: dict | list | None, defaults: dict | list) -> tuple[dict | list, bool]:
-    """
-    Recursively merge defaults into existing data, only adding missing keys.
-    Returns (merged_data, was_modified).
-    
-    - If existing is None or wrong type, return defaults (modified=True)
-    - If existing is a dict, add missing keys from defaults recursively
-    - If existing is a list, return as-is (don't modify lists)
-    - Never overwrite existing values
-    """
+def add_missing(existing, defaults: dict, path: str) -> tuple:
+    """(value with the missing keys added, whether any was, the paths whose value has the wrong type)."""
     if existing is None:
-        return defaults, True
-    
-    # If defaults is a list, existing should be a list - don't modify lists
-    if isinstance(defaults, list):
-        if not isinstance(existing, list):
-            return defaults, True
-        return existing, False
-    
-    # If defaults is a dict
-    if isinstance(defaults, dict):
-        if not isinstance(existing, dict):
-            return defaults, True
-        
-        modified = False
-        result = dict(existing)  # shallow copy
-        
-        for key, default_value in defaults.items():
-            if key not in result:
-                # Key missing entirely - add it
-                result[key] = default_value
-                modified = True
-            elif isinstance(default_value, dict):
-                # Recursively merge nested dicts
-                merged, was_mod = deep_merge_defaults(result[key], default_value)
-                if was_mod:
-                    result[key] = merged
-                    modified = True
-            # If key exists and default is not a dict, leave existing value alone
-        
-        return result, modified
-    
-    # For other types, return existing unchanged
-    return existing, False
+        return defaults, True, []
+    if not isinstance(defaults, dict):
+        return existing, False, [] if isinstance(existing, type(defaults)) else [path]
+    if not isinstance(existing, dict):
+        return existing, False, [path]
+    result, added, wrong = dict(existing), False, []
+    for key, default in defaults.items():
+        if key not in result:
+            result[key], added = default, True
+        elif isinstance(default, dict) and result[key] is not None:
+            result[key], more, bad = add_missing(result[key], default, f'{path}.{key}')
+            added, wrong = added or more, wrong + bad
+    return result, added, wrong
 
 
 def collect_json_factories_for_model(model_class):
@@ -88,138 +63,85 @@ def collect_json_factories_for_model(model_class):
 
 
 class Command(BaseCommand):
-    help = "Ensure all database records have required default structures for JSONB fields"
+    help = "Add the missing JSON keys to stored records. Reports only; --apply writes."
 
     def add_arguments(self, parser):
-        parser.add_argument(
-            '--dry-run',
-            action='store_true',
-            help='Show what would be changed without making changes',
-        )
-        parser.add_argument(
-            '--model',
-            type=str,
-            help='Only process a specific model (e.g., order, invoice)',
-        )
-        parser.add_argument(
-            '--verbose',
-            action='store_true',
-            help='Show detailed information about each record',
-        )
-        parser.add_argument(
-            '--limit',
-            type=int,
-            default=0,
-            help='Limit number of records to process per model (0 = no limit)',
-        )
-        parser.add_argument(
-            '--batch-size',
-            type=int,
-            default=1000,
-            help='Number of records to process before committing (default: 1000)',
-        )
+        parser.add_argument('--apply', action='store_true', help='Write. Without it, nothing is changed.')
+        parser.add_argument('--model', type=str, help='Only this model (e.g. order, invoice)')
+        parser.add_argument('--limit', type=int, default=0, help='At most this many records written per model (0: all)')
+        parser.add_argument('--verbose', action='store_true', help='Name each record')
 
     def handle(self, *args, **options):
-        dry_run = options['dry_run']
-        target_model = options.get('model', '').lower() if options.get('model') else None
-        verbose = options['verbose']
-        limit = options['limit']
-        batch_size = options['batch_size']
+        from apps.core.models.log import Log
+        apply, limit = options['apply'], options['limit']
+        wanted = (options.get('model') or '').lower()
+        models = [m for m in apps.get_models() if issubclass(m, BaseModel) and wanted in ('', m._meta.model_name)]
+        if wanted and not models:
+            raise CommandError(f'{wanted} is not a model this command keeps.')
+        filled, kept, wrong = {}, {}, {}
+        for model in models:
+            names = {f.name for f in model._meta.concrete_fields}
+            factories = {k: v for k, v in collect_json_factories_for_model(model).items() if k in names}
+            if factories:
+                self._model(model, factories, apply, limit, options['verbose'], filled, kept, wrong)
+        for label, count in filled.items():
+            self.stdout.write(f"{label}: {count} {'filled' if apply else 'would be filled'}")
+        for label, count in kept.items():
+            self.stdout.write(f'{label}: {count} left as they are (a locked, posted or finished document, or its line)')
+        for where, ids in wrong.items():
+            self.stdout.write(self.style.WARNING(f'{where}: wrong type on {len(ids)} record(s), not changed: {ids[:20]}'))
+        if apply and filled:
+            Log.write('alice', 'model_defaults', changes={
+                'filled': filled, 'kept': kept, 'wrong_type': {k: {'count': len(v), 'ids': v[:20]} for k, v in wrong.items()}})
+        self.stdout.write(f"{'COMPLETE' if apply else 'REPORT ONLY (add --apply to write)'}: {sum(filled.values())} record(s)")
 
-        if dry_run:
-            self.stdout.write(self.style.WARNING("DRY RUN - No changes will be made"))
-
-        # Get all models that inherit from BaseModel
-        all_models = apps.get_models()
-        basemodel_models = [m for m in all_models if issubclass(m, BaseModel) and not m._meta.abstract]
-
-        self.stdout.write(f"Found {len(basemodel_models)} concrete models inheriting from BaseModel")
-
-        total_updated = 0
-        total_skipped = 0
-
-        for model in basemodel_models:
-            model_name = model.__name__.lower()
-            
-            # Filter by target model if specified
-            if target_model and model_name != target_model:
+    def _model(self, model, factories, apply, limit, verbose, filled, kept, wrong):
+        from apps.core.services.defaults_sweep import kept_rows
+        label = model._meta.model_name
+        done = 0
+        finished = kept_rows(model)
+        finished = set(finished.values_list('pk', flat=True)) if finished is not None else set()
+        for obj in model._base_manager.only('pk', *factories).order_by('pk').iterator(chunk_size=500):
+            values, bad = self._missing(obj, factories)
+            for path in bad:
+                wrong.setdefault(f'{label}.{path}', []).append(obj.pk)
+            if not values:
                 continue
-
-            # Collect JSON_DEFAULT_FACTORIES from MRO
-            json_factories = collect_json_factories_for_model(model)
-            
-            # Filter to only fields that exist on this model
-            field_names = {f.name for f in model._meta.fields}
-            json_factories = {k: v for k, v in json_factories.items() if k in field_names}
-
-            if not json_factories:
-                if verbose:
-                    self.stdout.write(f"Skipping {model._meta.label} - no JSON factories")
+            if obj.pk in finished:
+                kept[label] = kept.get(label, 0) + 1
                 continue
+            if limit and done >= limit:
+                break
+            if apply and not self._write(model, obj.pk, factories):
+                continue
+            done += 1
+            filled[label] = filled.get(label, 0) + 1
+            if verbose:
+                self.stdout.write(f"  {label} {obj.pk}: {', '.join(sorted(values))}")
 
-            self.stdout.write(f"\nProcessing {model._meta.label}...")
-            self.stdout.write(f"  Fields: {', '.join(sorted(json_factories.keys()))}")
+    @staticmethod
+    def _missing(obj, factories) -> tuple:
+        values, wrong = {}, []
+        for name, factory in factories.items():
+            value, added, bad = add_missing(getattr(obj, name), factory(), name)
+            wrong += bad
+            if added:
+                values[name] = value
+        return values, wrong
 
-            # Process records
-            queryset = model.objects.all()
-            if limit > 0:
-                queryset = queryset[:limit]
-            
-            model_updated = 0
-            model_skipped = 0
-            batch_updates = []
-
-            for obj in queryset.iterator():
-                record_modified = False
-                changes = []
-                update_data = {}
-
-                for field_name, factory in json_factories.items():
-                    current_value = getattr(obj, field_name, None)
-                    defaults = factory()
-                    
-                    merged, was_modified = deep_merge_defaults(current_value, defaults)
-                    
-                    if was_modified:
-                        update_data[field_name] = merged
-                        record_modified = True
-                        changes.append(field_name)
-
-                if record_modified:
-                    model_updated += 1
-                    if verbose:
-                        self.stdout.write(f"  Will update {model_name}#{obj.pk}: {', '.join(changes)}")
-                    
-                    if not dry_run:
-                        # Batch the updates for efficiency
-                        batch_updates.append((obj.pk, update_data))
-                        
-                        # Commit batch
-                        if len(batch_updates) >= batch_size:
-                            self._apply_batch(model, batch_updates)
-                            batch_updates = []
-                else:
-                    model_skipped += 1
-
-            # Apply remaining batch
-            if batch_updates and not dry_run:
-                self._apply_batch(model, batch_updates)
-
-            total_updated += model_updated
-            total_skipped += model_skipped
-            
-            if model_updated > 0:
-                self.stdout.write(self.style.SUCCESS(f"  Updated: {model_updated}, Skipped: {model_skipped}"))
-            else:
-                self.stdout.write(f"  Updated: {model_updated}, Skipped: {model_skipped}")
-
-        self.stdout.write("")
-        if dry_run:
-            self.stdout.write(self.style.WARNING(f"DRY RUN COMPLETE - Would update {total_updated} records, {total_skipped} already OK"))
-        else:
-            self.stdout.write(self.style.SUCCESS(f"COMPLETE - Updated {total_updated} records, {total_skipped} already OK"))
-
-    def _apply_batch(self, model, batch_updates):
-        """Apply a batch of updates using individual update() calls to avoid save() hooks."""
-        for pk, update_data in batch_updates:
-            model.objects.filter(pk=pk).update(**update_data)
+    def _write(self, model, pk, factories) -> bool:
+        """Read the row again under its lock and add what it still lacks; False when nothing is left to add,
+        it is gone, or it was locked, posted or finished meanwhile."""
+        from apps.core.services.defaults_sweep import kept_rows
+        with transaction.atomic():
+            obj = model._base_manager.select_for_update(of=('self',)).filter(pk=pk).first()
+            if obj is None:
+                return False
+            finished = kept_rows(model)
+            if finished is not None and finished.filter(pk=pk).exists():
+                return False
+            values, _ = self._missing(obj, factories)
+            if values:
+                model._base_manager.filter(pk=pk).update(
+                    version=F('version') + 1, dt_modified=int(time.time() * 1000), **values)
+            return bool(values)

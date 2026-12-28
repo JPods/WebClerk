@@ -74,6 +74,8 @@ def current() -> Optional[dict]:
 def _name_first_admin(profile_pk: int, before) -> Optional[dict]:
     from apps.core.models import Setting
     from apps.core.models.log import Log
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
     first = admins().first()
     if first is None:
         logger.warning('system_admin: no active admin login to name')
@@ -85,11 +87,10 @@ def _name_first_admin(profile_pk: int, before) -> Optional[dict]:
     chosen = entry(first, delay)
     with transaction.atomic():
         profile = Setting.objects.select_for_update().get(pk=profile_pk)
-        config = dict(profile.config or {})
-        if config.get('system_admin') != before:          # someone named one meanwhile
-            return config.get('system_admin')
-        config['system_admin'] = chosen
-        Setting.objects.filter(pk=profile_pk).update(config=config)
+        named = (profile.config or {}).get('system_admin')
+        if named != before:                                # someone named one meanwhile
+            return named
+        save_record(Actor.system(source='alice'), {'id': profile_pk, 'config.system_admin': chosen}, model_key='setting')
         Log.write('audit', 'system_admin_named', model_name='setting', record_id=profile_pk,
                   name='company_profile.system_admin',
                   changes={'system_admin': {'old': before, 'new': chosen}},
@@ -110,23 +111,16 @@ def human_admins():
 
 def _ask_admins(chosen: dict, before) -> None:
     """One Action per human admin: Alice named the system administrator; confirm or change it."""
-    from apps.core.models import Action
-    from apps.core.services import select_lists
-    if select_lists.unlisted('action', {'purpose': ACTION_PURPOSE}):
-        select_lists.add_value('action', 'purpose', ACTION_PURPOSE, label='System administrator')
+    from apps.core.services import alice_action
     why = ('There was none.' if not before else
            f'{before.get("name") or before.get("id")} is no longer an active admin.')
     for admin in human_admins():
-        Action(
-            purpose=ACTION_PURPOSE,
-            action={'en': f'Confirm the system administrator: {chosen["name"]}'},
-            description={'en': (
+        alice_action.tell(
+            ACTION_PURPOSE, 'System administrator', to=admin.id, priority=2,
+            title=f'Confirm the system administrator: {chosen["name"]}',
+            body=(
                 f'{why} Alice named {chosen["name"]} (contact {chosen["id"]}), the first admin '
                 'login, as system administrator: bundle import defects and other installation '
                 'problems go to them. To name someone else, edit config.system_admin '
-                '{"name", "id"} on the Company Profile setting. Close this when settled.')},
-            status='open',
-            priority=2,
-            assigned_to=[{'id': admin.id}],
-            refs={'alice': {'source': ACTION_PURPOSE, 'named': chosen}},
-        ).save()
+                '{"name", "id"} on the Company Profile setting. Close this when settled.'),
+            facts={'source': ACTION_PURPOSE, 'named': chosen})

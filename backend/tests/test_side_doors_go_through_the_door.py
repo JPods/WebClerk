@@ -258,12 +258,12 @@ def test_polling_a_partner_for_status_is_admin_only(role):
     """It calls the vendor over the Connection and writes the purchase: a sending act."""
     po, _conn, _ = _purchase_and_connection()
     with mock.patch('apps.sync.services.po_status_poll.poll_bundle_status') as poll:
-        response = _client(role).get(f'/wcapi/sync/po-status/{po.pk}/b-uuid-1/')
+        response = _client(role).post(f'/wcapi/sync/po-status/{po.pk}/b-uuid-1/', {}, format='json')
     assert response.status_code == 403 and not poll.called, response.content
 
 
 def test_an_admin_polls_a_partner_for_status():
     po, _conn, _ = _purchase_and_connection()
     with mock.patch('apps.sync.services.po_status_poll.poll_bundle_status', return_value={'status': 'released'}) as poll:
-        response = _client('admin').get(f'/wcapi/sync/po-status/{po.pk}/b-uuid-1/')
+        response = _client('admin').post(f'/wcapi/sync/po-status/{po.pk}/b-uuid-1/', {}, format='json')
     assert response.status_code == 200 and poll.called, response.content

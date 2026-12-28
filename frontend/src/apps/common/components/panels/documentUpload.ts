@@ -348,7 +348,7 @@ export async function uploadDocuments(
  */
 export async function deleteDocument(documentId: number): Promise<boolean> {
   try {
-    await apiClient.delete(`/wcapi/document/${documentId}/delete/`);
+    await apiClient.delete(`/wcapi/document/${documentId}/`);
     return true;
   } catch (err) {
     console.error('Failed to delete document:', err);

@@ -291,6 +291,7 @@ def release(doc) -> str:
 def sanitize_document(doc, file_path: str | None = None) -> dict:
     """Check a quarantined document; release it if it passes and no Athena clearance is
     owed. Safe to run again on a document that is still waiting. Returns the quarantine dict."""
+    from apps.docs.services import quarantine_state
     config = doc.config if isinstance(doc.config, dict) else {}
     q = {**default_quarantine(), **(config.get("quarantine") or {})}
     q["athena_required"] = True
@@ -337,17 +338,14 @@ def sanitize_document(doc, file_path: str | None = None) -> dict:
             q.update(status="cleared", released_at=now_ms)
 
     meta = doc.metadata if isinstance(doc.metadata, dict) else {}
-    meta["virus"] = {**(meta.get("virus") or {}),
-                     "status": {"clean": "clean", "infected": "infected"}.get(scan, "skipped"),
-                     "scanner": "clamav" if scan != "not_run" else "",
-                     "scanned_at": now_ms if scan != "not_run" else 0,
-                     "threat": findings[0] if scan == "infected" else None,
-                     "quarantined": q["status"] != "cleared"}
-    doc.metadata = meta
-    config["quarantine"] = q
-    doc.config = config
-    doc.save(update_fields=["config", "metadata", "path", "checksum", "size_bytes"])
-    return q
+    virus = {**(meta.get("virus") or {}),
+             "status": {"clean": "clean", "infected": "infected"}.get(scan, "skipped"),
+             "scanner": "clamav" if scan != "not_run" else "",
+             "scanned_at": now_ms if scan != "not_run" else 0,
+             "threat": findings[0] if scan == "infected" else None,
+             "quarantined": q["status"] != "cleared"}
+    return quarantine_state.keep(doc, q, path=doc.path, checksum=doc.checksum, size_bytes=doc.size_bytes,
+                                 **{"metadata.virus": virus})
 
 
 def athena_clear_document(doc, reviewer_id: int = 0) -> dict:
@@ -355,6 +353,7 @@ def athena_clear_document(doc, reviewer_id: int = 0) -> dict:
 
     Called by Athena's review process.
     """
+    from apps.docs.services import quarantine_state
     config = doc.config if isinstance(doc.config, dict) else {}
     q = config.get("quarantine") or default_quarantine()
 
@@ -368,32 +367,6 @@ def athena_clear_document(doc, reviewer_id: int = 0) -> dict:
     q["released_at"] = now_ms
     q["athena_reviewer"] = reviewer_id
     release(doc)
-    meta = doc.metadata if isinstance(doc.metadata, dict) else {}
-    if isinstance(meta.get("virus"), dict):
-        meta["virus"]["quarantined"] = False
-        doc.metadata = meta
-
-    config["quarantine"] = q
-    doc.config = config
-    doc.save(update_fields=["config", "metadata", "path"])
-    return q
-
-
-def alice_review_document(doc, findings: list[str] | None = None) -> dict:
-    """Record Alice's review of a document.
-
-    Alice's review is informational — flags patterns but doesn't gate.
-    """
-    config = doc.config if isinstance(doc.config, dict) else {}
-    q = config.get("quarantine") or default_quarantine()
-
-    now_ms = int(timezone.now().timestamp() * 1000)
-    q["alice_cleared"] = True
-    q["alice_cleared_at"] = now_ms
-    if findings:
-        q.setdefault("alice_findings", []).extend(findings)
-
-    config["quarantine"] = q
-    doc.config = config
-    doc.save(update_fields=["config"])
-    return q
+    virus = (doc.metadata or {}).get("virus")
+    fields = {"metadata.virus": {**virus, "quarantined": False}} if isinstance(virus, dict) else {}
+    return quarantine_state.keep(doc, q, path=doc.path, **fields)
