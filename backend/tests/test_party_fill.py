@@ -204,3 +204,38 @@ def test_a_role_with_all_writes_an_orgs_defaults_and_source_through_the_door(adm
     assert west.source_name == 'referral'
     assert west.config['defaults']['fields'] == {'ship_via': 'ups'}, "stored in the lists' spelling"
     assert saved.record['config']['defaults']['fields'] == {'ship_via': 'ups'} and saved.record['source_name'] == 'referral'
+
+
+# ── the last customer's sales tax never stays (L2a-022) ───────────────
+
+@pytest.fixture
+def taxed(admin, company):
+    """A quote carrying a customer's rate, with no company default jurisdiction to fall back on."""
+    from apps.accounts.models.tax_jurisdiction import TaxJurisdiction
+    company.config = {**company.config, 'tax': {**(company.config.get('tax') or {}), 'default_jurisdiction_id': 0}}
+    company.save()
+    place = TaxJurisdiction.objects.create(tax_jurisdiction='Taxville', tax_name='Taxville', tax_rate_sales=8.25,
+                                           tax_rate_on_shipping=3, tax_rate_cost=2, is_active=True)
+    payer = Customer.objects.create(company='Tax Payer', tax_jurisdiction_id=place.pk)
+    q = _pick(admin, _quote(admin), 'quote', 'customer', payer)
+    assert (q.finance['sales_tax_rate'], q.finance['sales_tax_id']) == (8.25, place.pk)
+    return q
+
+
+def test_a_customer_with_no_rate_clears_the_last_ones_and_the_person_is_told(admin, taxed):
+    nowhere = Customer.objects.create(company='Nowhere Ltd', addresses={'bill_to': {
+        **BILL, 'company': 'Nowhere Ltd', 'full_address': '1 High St, Leeds, England'}})
+    result = save_record(_as(admin), {'id': taxed.pk, 'version': taxed.version, 'customer_id': nowhere.pk},
+                         model_key='quote')
+    taxed.refresh_from_db()
+    assert {k: taxed.finance[k] for k in ('sales_tax_rate', 'sales_tax_name', 'sales_tax_id', 'cost_tax_rate',
+                                          'tax_on_shipping_rate')} == {
+        'sales_tax_rate': None, 'sales_tax_name': '', 'sales_tax_id': 0, 'cost_tax_rate': None,
+        'tax_on_shipping_rate': None}
+    assert any('No sales tax rate was found for Nowhere Ltd' in m for m in result.messages), result.messages
+
+
+def test_an_exempt_customer_keeps_no_part_of_the_last_ones_tax(admin, taxed):
+    church = Customer.objects.create(company='Second Church', tax_exempt_code='501c3')
+    q = _pick(admin, taxed, 'quote', 'customer', church)
+    assert (q.finance['sales_tax_rate'], q.finance['sales_tax_id'], q.finance['tax_on_shipping_rate']) == (0, 0, None)

@@ -42,7 +42,7 @@ def take_party(ctx) -> None:
     names = {f.name for f in obj._meta.concrete_fields}
     for party in ('customer', 'vendor'):
         if party in names and party in ctx.changed and getattr(obj, f'{party}_id', None):
-            _take(obj, getattr(obj, party), party, ctx.model_key, ctx.data, names)
+            _take(ctx, getattr(obj, party), party, names)
 
 
 #: What a party block may be taken from (the ship-to search's tick box picks which is searched;
@@ -107,7 +107,7 @@ def take_party_from(ctx) -> None:
     _write_block(obj, names, role, block)
     if (role == 'ship_to' and 'customer' in names and getattr(obj, 'customer_id', None)
             and 'finance' in names and 'finance' not in ctx.data):
-        _tax(obj, obj.customer, block['addresses'].get('full_address') or '')
+        _tax(ctx, obj.customer, block['addresses'].get('full_address') or '')
     who = block['addresses'].get('company') or block['addresses'].get('attention') or f'{model} #{pk}'
     ctx.messages.append(f'{label} set from {model} {who}.')
 
@@ -147,8 +147,9 @@ def _write_block(obj, names: set, role: str, block: Dict[str, Dict]) -> None:
             setattr(obj, aspect, current)
 
 
-def _take(obj, org, party: str, model_key: str, data: Dict[str, Any], names: set) -> None:
+def _take(ctx, org, party: str, names: set) -> None:
     from apps.core.services.defaults import model_defaults, named_term
+    obj, model_key, data = ctx.obj, ctx.model_key, ctx.data
     company = model_defaults(model_key)
     for field in SCALARS[party]:
         if field not in names or field in data:
@@ -186,7 +187,7 @@ def _take(obj, org, party: str, model_key: str, data: Dict[str, Any], names: set
         if value not in (None, ''):
             setattr(obj, field, value)
     if party == 'customer' and 'finance' in names and 'finance' not in data:
-        _tax(obj, org, blocks.get('ship_to', party_block)['addresses'].get('full_address', ''))
+        _tax(ctx, org, blocks.get('ship_to', party_block)['addresses'].get('full_address', ''))
 
 
 def _listed(model_key: str, field: str, value: Any) -> Optional[str]:
@@ -224,19 +225,30 @@ def _block(org, role: str, snapshot: Dict[str, Any], fallback: Optional[Dict[str
     }
 
 
-def _tax(obj, org, ship_address: str) -> None:
+#: What the tax lookup writes on a sale's finance, and what each is when there is no rate.
+NO_TAX = {'sales_tax_id': 0, 'sales_tax_name': '', 'sales_tax_rate': None, 'cost_tax_rate': None,
+          'tax_on_shipping_rate': None}
+
+
+def _tax(ctx, org, ship_address: str) -> None:
     """Sales tax from the customer: exempt, else the jurisdiction it names, else the ship-to ZIP
-    (one lookup for every case, tax_resolve); the previous customer's jurisdiction never wins."""
+    (one lookup for every case, tax_resolve). The previous customer's tax never stays: when no rate
+    is found the document holds none, and a person whose document loses its rate is told."""
     from apps.transactions.services.pricing.tax_resolve import apply_tax_to_finance
-    finance = dict(obj.finance or {})
+    obj = ctx.obj
+    tax: Dict[str, Any] = dict(NO_TAX)
     code = getattr(org, 'tax_exempt_code', '') or ''
     if code and code != 'DoTax':
-        finance.update({'sales_tax_rate': 0, 'sales_tax_name': 'Exempt', 'sales_tax_id': 0})
+        tax.update(sales_tax_rate=0, sales_tax_name='Exempt')
     else:
-        probe: Dict[str, Any] = {'sales_tax_id': getattr(org, 'tax_jurisdiction_id', None) or 0}
+        tax['sales_tax_id'] = getattr(org, 'tax_jurisdiction_id', None) or 0
         match = _ZIP.search(ship_address or '')
-        apply_tax_to_finance(probe, zip_code=match.group(1) if match else '', force=True)
-        if probe.get('sales_tax_rate') is None:
-            return                                   # nothing found: the finance stays as it was
-        finance.update(probe)
-    obj.finance = finance
+        apply_tax_to_finance(tax, zip_code=match.group(1) if match else '', force=True)
+        if tax['sales_tax_rate'] is None:
+            tax = dict(NO_TAX)
+            if (obj.finance or {}).get('sales_tax_rate'):       # a company that charges no tax is not told each time
+                ctx.messages.append(
+                    f'No sales tax rate was found for {org.company or "this customer"}, so the last rate was taken '
+                    f'off. Give the customer a tax jurisdiction, end the ship-to address with a ZIP code, or type '
+                    f'the rate.')
+    obj.finance = {**(obj.finance or {}), **tax}
