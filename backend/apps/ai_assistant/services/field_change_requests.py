@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import time
 from django.apps import apps as dj_apps
+from django.db import transaction
 from apps.core.services.door import Actor
 from apps.core.services.save import save_record
 
@@ -28,6 +29,7 @@ def _now_ms():
 
 
 def request_field_change(
+    actor: Actor,
     model: str,
     field: str,
     change_type: str,
@@ -39,13 +41,15 @@ def request_field_change(
     setting_name: str = '',
     reason: str = '',
     field_label: str = '',
-    contact_id: int = None,
 ) -> dict:
     """Process a field change request from a user.
 
     Creates:
       1. AliceObservation with full request details
       2. Action record for administrator review
+
+    ``actor`` is who asks: the signed-in person, never a name the caller sends (S2-111). The request is
+    filed whole or not at all.
 
     Does NOT change the field — that requires admin approval.
 
@@ -61,7 +65,7 @@ def request_field_change(
         'change_type': change_type,
         'values_source': values_source,
         'reason': reason,
-        'requested_by': contact_id,
+        'requested_by': actor.user_id,
         'dt_requested': now,
     }
 
@@ -99,72 +103,57 @@ def request_field_change(
     if reason:
         desc += f'. Reason: {reason}'
 
-    # 1. Create AliceObservation
-    observation_id = None
-    try:
+    with transaction.atomic():
+        # 1. Alice's observation
         AliceObservation = dj_apps.get_model('ai_assistant', 'AliceObservation')
-        obs = AliceObservation.objects.create(
+        observation_id = AliceObservation.objects.create(
             category='field-change-request',
             source='power-user',
             priority=1,
             message=desc,
             detail=json.dumps(request_detail),
             target_model=model,
-            contact_id=contact_id,
+            contact_id=actor.user_id,
             dedup_key=f'field_change:{model}:{field}:{change_type}',
-        )
-        observation_id = obs.pk
-    except Exception:
-        # AliceObservation model may not exist yet — create via raw SQL
-        pass
+        ).pk
 
-    # 2. Create Action record for admin review
-    Action = dj_apps.get_model('core', 'Action')
-    # The owner is the person asking, else whoever is acting; with no one it is refused,
-    # never given a made-up contact (core.models audit V-3, 2026-10-29).
-    from apps.core.models.log import Log
-    owner, _refs = Log.responsible(contact_id, None)
-    if not owner:
-        raise ValueError('A field change request needs the person asking (contact_id).')
-    action = save_record(Actor.system(source='field_change'), dict(
-        ida=f'FCR-{model}-{field}'[:40],
-        project_name='Field Change Requests',
-        status='open',
-        kanban_column='Backlog',
-        priority=2,
-        difficulty=1,
-        action={'en': f'Field change: {model}.{field} → {change_type}'},
-        description={'en': desc},
-        contact_id=owner,
-        metadata={
+        # 2. The Action an administrator reviews
+        action = save_record(actor, dict(
+            ida=f'FCR-{model}-{field}'[:40],
+            project_name='Field Change Requests',
+            status='open',
+            kanban_column='Backlog',
+            priority=2,
+            difficulty=1,
+            action={'en': f'Field change: {model}.{field} → {change_type}'},
+            description={'en': desc},
+            contact_id=actor.user_id,
+        ), model_key='action', server_set={'metadata': {     # what the approval reads: the server's words, not a role's
             'field_change_request': request_detail,
             'observation_id': observation_id,
             'requires_approval': True,
             'approved': False,
             'approved_by': None,
             'dt_approved': None,
-        },
-    ), model_key='action').obj
+        }}).obj
 
-    # 3. Send agent message to Alice
-    try:
-        from apps.core.services.agent_bus import send_to_bus
-        send_to_bus(
-            'user', 'alice',
-            f'Field change request: {model}.{field}',
-            body=desc,
-            priority=1,
-            category='field-change-request',
-            context=request_detail,
-        )
-    except Exception:
-        pass
+    # 3. A message to Alice, once the request is filed. The bus is another database: it may be down.
+    from apps.core.services.agent_bus import send_to_bus
+    sent = send_to_bus(
+        actor.user.email, 'alice',
+        f'Field change request: {model}.{field}',
+        body=desc,
+        priority=1,
+        category='field-change-request',
+        context=request_detail,
+    )
+    told = '' if sent.get('success') else ' Alice was not messaged: her message bus did not answer.'
 
     return {
         'observation_id': observation_id,
         'action_id': action.pk,
         'action_ida': action.ida,
-        'message': f'Request submitted. Action {action.ida} created for admin review.',
+        'message': f'Request submitted. Action {action.ida} created for admin review.{told}',
         'description': desc,
     }
 
