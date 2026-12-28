@@ -234,11 +234,15 @@ def filled_cost(line_obj, actor=None):
     purchase~to_receipt writes it) costs what that purchase line does: the price agreed with the
     vendor, which becomes the stock layer. It was filled at the item's cost (final review 6: a
     purchase line at 30 was received at the item's 45). The purchase line must be of the same
-    item and one the caller could read by the read door. Every other line: the item's own
-    (resolve_cost)."""
+    item and one the caller could read by the read door. Stock a count or adjustment found: the
+    item's average (WorkOrderLine.found_cost; Bill, Q560); stock it found missing: none. Every
+    other line: the item's own (resolve_cost)."""
     from apps.products.services.price_resolver import resolve_cost
+    from apps.transactions.services.line_door import is_correction
     if not line_obj.item_fk_id:
         return None
+    if is_correction(line_obj):
+        return float(line_obj.found_cost().unit) if line_obj.found_qty else None
     named = named_purchase_cost(line_obj, actor)
     return named if named is not None else float(resolve_cost(line_obj.item_fk_id).unit)
 
@@ -269,8 +273,10 @@ def _fill_unsent_cost(line_obj, line_data: dict, actor=None) -> None:
     line whose caller sent none, and a line whose caller's cost was taken off before here (a role
     not shown cost, drop_unseen_cost; a role that may not edit the leaf). A cost a permitted
     caller typed stands, 0 included. Without this a sell line cost nothing and read 100% margin,
-    and a purchase line was saved at 0 (it was filled only for a login not shown cost, Q628)."""
-    if not line_obj.item_fk_id:
+    and a purchase line was saved at 0 (it was filled only for a login not shown cost, Q628).
+    A count or adjust line settles its own once its save has taken the book (WorkOrderLine.save)."""
+    from apps.transactions.services.line_door import is_correction
+    if not line_obj.item_fk_id or is_correction(line_obj):
         return
     sent = line_data.get('cost') if isinstance(line_data.get('cost'), dict) else {}
     if sent.get('unit') in (None, ''):
@@ -473,6 +479,7 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
                 require_warehouse(line_obj)
             _serial_note(line_obj, line_key, None, notes)
             line_obj.save()
+            notes += getattr(line_obj, 'cost_notes', None) or []
             new_line_ids.append(line_obj.pk)
             changed += 1
             continue
@@ -507,6 +514,7 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
         _refuse_identity_change(line_obj, held_identity, model_key)
         _serial_note(line_obj, line_key, before_quantity.get('active') or 0, notes)
         line_obj.save()
+        notes += getattr(line_obj, 'cost_notes', None) or []
         note = _remaining_overwritten(line_obj, line_data, before_quantity)
         if note:
             notes.append(note)

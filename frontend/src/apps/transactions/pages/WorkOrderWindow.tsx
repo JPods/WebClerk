@@ -18,7 +18,7 @@ import { useParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { getRecord, getRecords, searchItems } from '@/api/wcapi';
 import {
-  completeWorkorder, createWorkorder, expandWorkorder, lineBody, saveWorkorderLines,
+  completeWorkorder, createWorkorder, expandWorkorder, lineBody, savedNotes, saveWorkorderLines,
 } from '@/api/workorderApi';
 import { showToast } from '@/store/slices/toastSlice';
 
@@ -181,8 +181,8 @@ export default function WorkOrderWindow({ recordId: propId }: { modelName?: stri
     if (!body.length) return;
     setBusy(true);
     try {
-      await saveWorkorderLines(woId, kind, body);
-      say(kind === 'count' ? 'Saved: the stock is corrected.' : 'Saved. Nothing moves until Complete.');
+      const saved = await saveWorkorderLines(woId, kind, body);
+      say((kind === 'count' ? 'Saved: the stock is corrected.' : 'Saved. Nothing moves until Complete.') + savedNotes(saved));
       await load();
     } catch (e) { fail(e); }
     setBusy(false);

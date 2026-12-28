@@ -290,8 +290,8 @@ def _invoice_layer_specs(line, header, before_active: float, after_active: float
 
 def _correction_layer_specs(line, header, before: float, after: float) -> list:
     """What a count/adjust line's change does to the layers: found stock lands in a layer of the
-    line's own at the line's unit cost (zero allowed); missing stock comes off the layer the line
-    names, else by the item's costing method. Less found shrinks the line's own layer; less
+    line's own at the line's unit cost (a zero became the item's average as the line saved, Q560);
+    missing stock comes off the layer the line names, else by the item's costing method. Less found shrinks the line's own layer; less
     missing gives back to the layers it took."""
     history = [e['consumed'] for e in (getattr(line, 'events', None) or [])
                if isinstance(e, dict) and isinstance(e.get('consumed'), dict)]
