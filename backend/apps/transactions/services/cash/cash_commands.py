@@ -88,6 +88,15 @@ def _gateway():
         raise CannotCharge(why_not(e)) from e
 
 
+def _takes_events() -> bool:
+    from apps.transactions.services.cash import spreedly_gateway as sg
+    try:
+        return sg.takes_events()
+    except sg.NotSetUp as e:
+        logger.error('Card payments are off: %s', e)
+        raise CannotCharge(why_not(e)) from e
+
+
 def _seen(event_id: Optional[str]) -> bool:
     from apps.core.models.pending import Pending
     return bool(event_id) and Pending.objects.filter(
@@ -503,7 +512,7 @@ def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = Non
 
 def receive(ctx) -> Dict[str, Any]:
     """The one command the public actor reaches (plan §11.7d). It is off in this release and refuses every event,
-    before reading it, unless config.webhook_on on the Connection in use is true (Bill, 2026-12-28, Q792: "off
+    before reading its body or opening a key, unless config.webhook_on on the Connection in use is true (Bill, 2026-12-28, Q792: "off
     and say so. Turning it on is a support issue"). When it is on: the event must carry the provider's signature, made
     with the signing key on the Connection; with no signing key there, every event is refused. Even then the body is
     not trusted: the event is confirmed by asking the provider (Spreedly's show_transaction) before anything is
@@ -515,15 +524,15 @@ def receive(ctx) -> Dict[str, Any]:
                       f'No payment provider {provider!r} is configured here.',
                       {'providers': list(PROVIDERS)})
     try:
-        gateway = _gateway()
+        gateway = _gateway() if _takes_events() else None
     except CannotCharge as e:                            # logged there; the provider will retry
         raise Refused(503, 'webhook_not_set_up', 'This WebClerk cannot check payment events yet.') from e
-    if not gateway.webhook_on:
+    if gateway is None:
         logger.warning('A payment event was refused: the webhook is off (config.webhook_on on the Spreedly '
                        'Connection). Turning it on is done with WebClerk support.')
         raise Refused(503, 'webhook_off', 'This WebClerk does not take payment events: its webhook is switched off. '
                       'Nothing was read or recorded.')
-    body = ctx.data.get('_body') or {}
+    body = ctx.data['_read_event']()                     # parsed here, and not before the switch is asked
     event = body.get('transaction') if isinstance(body, dict) else None
     token = event.get('token') if isinstance(event, dict) else None
     if not token or not isinstance(token, str):

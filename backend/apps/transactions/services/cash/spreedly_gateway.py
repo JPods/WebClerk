@@ -32,13 +32,12 @@ class SpreedlyService:
     BASE = "https://core.spreedly.com/v1"
 
     def __init__(self, env_key: str, access_secret: str, gateway_token: str, test_mode: bool = True,
-                 signing_key: str = '', currency: str = '', webhook_on: bool = False):
+                 signing_key: str = '', currency: str = ''):
         self.env_key = env_key
         self.access_secret = access_secret
         self.gateway_token = gateway_token
         self.test_mode = test_mode          # as the Connection says: real only when it says so
         self.currency = currency            # the Connection's, for the card form
-        self.webhook_on = webhook_on        # whether its payment events are taken at all (Q792)
         self.signing_key = signing_key      # what Spreedly signs its webhook with; needed for nothing else
 
     @classmethod
@@ -58,7 +57,7 @@ class SpreedlyService:
         settings = config.get('settings') or {}
         return cls(creds['client_id'], creds['client_secret'], creds['token'],
                    test_mode=bool(settings.get('test_mode', True)), signing_key=creds.get('signing_key') or '',
-                   currency=config.get('currency') or '', webhook_on=config.get('webhook_on') is True)
+                   currency=config.get('currency') or '')
 
     def _request(self, method: str, path: str, body: dict | None = None) -> dict:
         """Make authenticated request to Spreedly API: the one way in and out. The path can hold the gateway's
@@ -343,6 +342,12 @@ def card_connection():
     if len(rows) > 1:
         raise SeveralInUse('more than one Spreedly Connection is active')
     return rows[0]
+
+
+def takes_events() -> bool:
+    """config.webhook_on of the Connection in use: whether payment events are taken at all (Q792). Asked
+    before anything of an event is read, so it opens no key. Raises NotSetUp when none is in use."""
+    return (card_connection().config or {}).get('webhook_on') is True
 
 
 class SpreedlyError(Exception):

@@ -140,14 +140,17 @@ class ReceiveChannelView(SaveWcapiView):
 
     def post(self, request, model_name: str, provider: str):
         import json
-        from apps.core.services.door import Actor
-        try:
-            body = json.loads(request.body.decode('utf-8') or '{}')
-        except (ValueError, UnicodeDecodeError):
-            return api_response(success=False, status_code=400, message='The event is not JSON.',
-                                error={'code': 'invalid_json'})
+        from apps.core.services.door import Actor, Refused
+
+        def read_event():
+            """Parsed when the command asks: a webhook that is off refuses an event unread."""
+            try:
+                return json.loads(request.body.decode('utf-8') or '{}')
+            except (ValueError, UnicodeDecodeError) as e:
+                raise Refused(400, 'invalid_json', 'The event is not JSON.') from e
+
         return _command_response(Actor.anonymous(source=f'receive:{provider}'), 'receive',
-                                 model_name, None, {'_provider': provider, '_body': body})
+                                 model_name, None, {'_provider': provider, '_read_event': read_event})
 
 
 def _command_response(actor, command, model_name, record_id, payload):

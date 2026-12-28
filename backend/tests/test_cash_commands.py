@@ -19,7 +19,7 @@ from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
 from apps.transactions.models import Cash, Invoice
 from apps.transactions.services.cash import cash_commands, cash_door
-from apps.transactions.services.cash.spreedly_gateway import SigningKeyMissing, SpreedlyService
+from apps.transactions.services.cash.spreedly_gateway import SigningKeyMissing, SpreedlyService, takes_events
 from tests.utils import sign_in, sign_out
 
 pytestmark = pytest.mark.django_db
@@ -74,6 +74,7 @@ class FakeGateway:
 def gateway(monkeypatch):
     fake = FakeGateway()
     monkeypatch.setattr(cash_commands, '_gateway', lambda: fake)
+    monkeypatch.setattr(cash_commands, '_takes_events', lambda: fake.webhook_on)
     return fake
 
 
@@ -129,7 +130,7 @@ def test_a_completed_charge_applies_itself_to_its_invoice_once(
     cash_commands.record_outcome(cash.pk, state='succeeded',
                                  txn={'token': 'txn-1', 'succeeded': True})
     verbs.run_command(Actor.anonymous(), 'receive', 'cash', None,
-                      {'_provider': 'spreedly', '_body': signed()})
+                      {'_provider': 'spreedly', '_read_event': signed})
     assert _applications(cash).count() == 1, 'one Pending per effect'
     assert _balance(invoice) == Decimal('0')
 
@@ -326,7 +327,7 @@ def test_the_public_reaches_receive_and_nothing_else(invoice, gateway):
     assert refused.value.status == 401
     with pytest.raises(Refused) as unknown:
         verbs.run_command(Actor.anonymous(), 'receive', 'cash', None,
-                          {'_provider': 'stripe', '_body': {}})
+                          {'_provider': 'stripe', '_read_event': dict})
     assert unknown.value.code == 'unknown_provider'
 
 
@@ -401,7 +402,7 @@ def test_a_webhook_before_the_charges_own_answer_settles_it_once(
     answer = gateway.purchase('pm-1', 10000, order_id=f'wc3-{cash.pk}')['transaction']
 
     verbs.run_command(Actor.anonymous(), 'receive', 'cash', None,
-                      {'_provider': 'spreedly', '_body': signed()})
+                      {'_provider': 'spreedly', '_read_event': signed})
     cash.refresh_from_db()
     assert cash.status == 'complete' and cash.gateway_transaction_id == 'txn-1'
     cash_commands.record_outcome(cash.pk, state='succeeded', txn=answer)
@@ -427,7 +428,7 @@ def test_a_charge_that_fails_to_settle_is_kept_and_the_webhook_settles_it(
     assert cash.status == 'processing' and not _applications(cash).exists()
 
     verbs.run_command(Actor.anonymous(), 'receive', 'cash', None,
-                      {'_provider': 'spreedly', '_body': signed()})
+                      {'_provider': 'spreedly', '_read_event': signed})
     cash.refresh_from_db()
     assert cash.status == 'complete' and _applications(cash).count() == 1
 
@@ -719,6 +720,26 @@ def test_the_webhook_is_off_as_shipped(client, invoice, gateway, django_capture_
     assert cash.status == 'processing' and gateway.asked == []
 
 
+def test_an_event_is_refused_unread_and_no_key_is_opened_while_the_webhook_is_off(client, db, monkeypatch):
+    """Review of fix/gates, G3: the body was parsed and the keys decrypted, and then it was refused."""
+    from apps.sync.models import Connection
+    from apps.sync.services import connections
+    opened = []
+    monkeypatch.setattr(connections, 'credentials', lambda conn: opened.append(conn.pk) or {})
+    conn = Connection.objects.create(name='zz', type='api', status='active', config={'provider': 'spreedly'})
+    for body in ('{"transaction": {"token": "txn-1"}}', 'not json', '[' * 5000):
+        answer = _receive(client, body)
+        assert (answer.status_code, answer.json()['error']['code']) == (503, 'webhook_off'), answer.content
+    assert opened == []
+    Connection.objects.filter(pk=conn.pk).update(config={'provider': 'spreedly', 'webhook_on': True})
+    assert _receive(client, 'not json').json()['error']['code'] == 'webhook_not_set_up' and opened == [conn.pk]
+
+
+def test_an_event_that_is_not_json_is_refused_when_the_webhook_is_on(client, gateway):
+    answer = _receive(client, 'not json')
+    assert (answer.status_code, answer.json()['error']['code']) == (400, 'invalid_json'), answer.content
+
+
 def test_an_installed_connection_is_switched_off_and_says_so_once(db, capsys):
     from importlib import import_module
     from django.apps import apps
@@ -743,7 +764,7 @@ def test_the_switch_is_the_connections_and_missing_is_off(db, held, on):
     conn = Connection(name='zz', type='api', status='active', config={'provider': 'spreedly', **held})
     set_credentials(conn, {'client_id': 'zz-env', 'client_secret': 'zz-secret', 'token': 'zz-gateway'})
     conn.save()
-    assert SpreedlyService.from_connection().webhook_on is on
+    assert takes_events() is on
 
 
 @pytest.mark.parametrize('role, may', [('admin', True), ('accounting', False), ('sales', False), ('agent', False)])
