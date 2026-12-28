@@ -66,3 +66,35 @@ def test_an_admin_deleting_applied_hours_takes_them_off_the_order_line(steve, ho
     delete_record(Actor(user=steve), 'time_entry', TimeEntry.objects.get(hours=2).pk)
     line.refresh_from_db()
     assert float(line.quantity['active']) == 3
+
+
+# ── L5-007: applying by hand asks what Add Time asks ──────────────────────────
+
+def test_applying_by_hand_refuses_what_add_time_refuses(steve, task, direct):
+    from apps.orgs.models import OrgBase
+    invoice, ids = direct['invoice'], direct['ids']
+    _add(steve, invoice, ids[:1])
+    line = invoice.lines.get()
+
+    def by_hand(entry):
+        return run_command(Actor(user=steve), 'apply_time', 'invoice', invoice.pk, {'entries': [entry.pk], 'line': line.pk})
+
+    def hours(**where):
+        sheet = _sheet(steve, [{'project_id': task['pto'].pk, 'is_billable': True, **where}],
+                       _ms(MONDAY + dt.timedelta(days=7 * hours.week), 12))
+        hours.week += 1
+        return _entry(steve, sheet, sheet.config['lines'][0], 7 * (hours.week - 1), 1)
+    hours.week = 1
+
+    other = OrgBase.objects.create(company='Another Buyer', org_type='customer', is_active=True)
+    _refused('time_elsewhere', by_hand, hours(customer_id=other.pk))
+    _refused('time_elsewhere', by_hand, hours(invoice_id=Invoice.objects.create(customer=other).pk))
+    _refused('time_not_billable', by_hand, hours(is_billable=False))
+    _refused('time_still_running', by_hand, _clock(steve, Action.objects.create(action={'en': 'Now'}), _ms(MONDAY, 9)))
+    nowhere = hours()
+    Invoice.objects.filter(pk=invoice.pk).update(dt_journaled=1)
+    _refused('invoice_journalized', by_hand, nowhere)
+    Invoice.objects.filter(pk=invoice.pk).update(dt_journaled=0)
+    by_hand(nowhere)                                                 # hours that go nowhere yet: the person's to place
+    nowhere.refresh_from_db()
+    assert nowhere.invoice_line_id == line.pk
