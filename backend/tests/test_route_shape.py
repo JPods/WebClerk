@@ -95,7 +95,6 @@ KNOWN_VIOLATIONS = frozenset({
     'wcapi/products/items/<int:parent_id>/bom/expand/',
     'wcapi/products/items/inventory/',
     'wcapi/products/serials/<int:serial_id>/history/',
-    'wcapi/products/serials/<int:serial_id>/status/',
     'wcapi/register-installation/',
     'wcapi/register-installation/subscribe/',
     'wcapi/report/run/',                         # step 1 made it; owed: POST /wcapi/report/<id>/run/

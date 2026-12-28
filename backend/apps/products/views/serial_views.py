@@ -1,21 +1,17 @@
 """Serial number API endpoints.
 
-WC2 never implemented WCapi for serials — we built it first in WC3.
-All operations go through serial_services.py.
+Reads. A serial changes through its commands (POST /wcapi/serial/<id>/issue/, /return/, /stock/)
+or a save of the record; the route that set a status beside them is gone (R-007).
 """
 from __future__ import annotations
 
-from decimal import Decimal
-from typing import Any, cast
 from apps.core.permissions import IsOperations  # any login reached these (2026-11-29)
 from rest_framework.views import APIView
-from rest_framework import status, permissions
 from django.shortcuts import get_object_or_404
 from apps.products.models.serial import Serial
 from apps.products.models.item import Item
 from apps.products.services.serial import serial_ops as svc
 from common.api_responses import api_response
-from rest_framework import serializers
 
 
 class SerialListByItemView(APIView):
@@ -43,14 +39,3 @@ class SerialHistoryView(APIView):
         get_object_or_404(Serial, pk=serial_id)
         data = svc.get_history(serial_id)
         return api_response(data={'results': data, 'total': len(data)})
-
-
-class SerialStatusChangeView(APIView):
-    """Generic status change with audit logging."""
-    permission_classes = [IsOperations]
-
-    def post(self, request, serial_id: int):
-        get_object_or_404(Serial, pk=serial_id)
-        d = request.data
-        serial = svc.change_status(serial_id, d.get('status', ''), reason=d.get('reason', ''))
-        return api_response(data={'id': serial.id, 'status': serial.status}, message='Status changed')

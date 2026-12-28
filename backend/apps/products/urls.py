@@ -4,7 +4,7 @@ from apps.products.views.bom_views import (
     BOMListView, BOMExpandTreeView, BOMWhereUsedView,
 )
 from apps.products.views.serial_views import (
-    SerialListByItemView, SerialHistoryView, SerialStatusChangeView,
+    SerialListByItemView, SerialHistoryView,
 )
 from apps.products.views.item_inventory_views import BulkItemInventoryView
 from apps.products.views.inventory_adjustment_views import InventoryLayersView
@@ -26,5 +26,4 @@ urlpatterns = [
     # Serial endpoints
     path('items/<int:item_id>/serials/', SerialListByItemView.as_view(), name='serial-list-by-item'),
     path('serials/<int:serial_id>/history/', SerialHistoryView.as_view(), name='serial-history'),
-    path('serials/<int:serial_id>/status/', SerialStatusChangeView.as_view(), name='serial-status'),
 ]

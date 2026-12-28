@@ -23,14 +23,12 @@ SHADOWED = [
     ('/wcapi/products/items/1/bom/', 'BOMListView'),
     ('/wcapi/products/items/1/serials/', 'SerialListByItemView'),
     ('/wcapi/products/serials/1/history/', 'SerialHistoryView'),
-    ('/wcapi/products/serials/1/status/', 'SerialStatusChangeView'),
 ]
 
 PRODUCTS = [
     ('get', '/wcapi/products/items/1/bom/'),
     ('get', '/wcapi/products/items/1/bom/expand/'), ('get', '/wcapi/products/items/1/bom/where-used/'),
     ('get', '/wcapi/products/items/1/serials/'), ('get', '/wcapi/products/serials/1/history/'),
-    ('post', '/wcapi/products/serials/1/status/'),
     ('get', '/wcapi/products/items/inventory/'), ('get', '/wcapi/products/inventory/layers/'),
 ]
 
