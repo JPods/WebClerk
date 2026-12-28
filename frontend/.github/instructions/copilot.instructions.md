@@ -232,13 +232,12 @@ Legacy names are **banned** in all new code:
 
 ## 7. Environment Variables
 
-All frontend env vars use `VITE_` prefix (Vite requirement).
+All frontend env vars use `VITE_` prefix (Vite requirement). What the data is (live, demo, training, dev) is not one of
+them: `dataSetKind.ts` reads the server's `DATA_SET_KIND` from `backend/.env`, and the build stops without it.
 
 | Variable | Example | Notes |
 |----------|---------|-------|
 | `VITE_API_URL` | `http://localhost:8000` | **Must NOT include `/wcapi`** — SDK appends it |
-| `VITE_DATA_SET_KIND` | `live` | live, demo, training or dev (must match the backend's DATA_SET_KIND) |
-| `VITE_DATA_SET_NAME` | `Development Server` | Display name |
 | `VITE_DEBUG_BADGES` | `true` | Shows component-name badges |
 
 ---

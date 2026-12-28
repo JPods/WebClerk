@@ -4,6 +4,7 @@
 import type React from "react";
 import { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
 import { getRecords } from "../api/wcapi";
+import { usePermissions } from "./PermissionsContext";
 
 /**
  * Badge preferences stored in contact.config.ui.badge
@@ -51,9 +52,16 @@ export const StaffBadgePrefsProvider: React.FC<{ children: React.ReactNode }> = 
   children,
 }) => {
   const [badgePrefsMap, setBadgePrefsMap] = useState<Map<number, BadgePrefs>>(new Map());
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
+  // The list is chosen by contact.is_staff, and the server refuses (400 field_not_viewable) a login whose
+  // role does not view that field: a portal customer, or nobody signed in yet. They are not asked for it.
+  const mayAsk = usePermissions().canViewField("contact", "is_staff");
 
   const fetchStaffBadgePrefs = useCallback(async () => {
+    if (!mayAsk) {
+      setBadgePrefsMap(new Map());
+      return;
+    }
     try {
       setIsLoading(true);
       const response = await getRecords("contact", {
@@ -80,7 +88,7 @@ export const StaffBadgePrefsProvider: React.FC<{ children: React.ReactNode }> = 
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [mayAsk]);
 
   useEffect(() => {
     fetchStaffBadgePrefs();

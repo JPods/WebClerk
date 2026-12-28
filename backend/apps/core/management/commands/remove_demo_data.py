@@ -161,8 +161,8 @@ class Command(BaseCommand):
             if mark_cleared:
                 self.stdout.write(self.style.WARNING(
                     'This database is no longer marked demo, so its data is treated as live. For a real company '
-                    "set DATA_SET_KIND=live and DEBUG=False in backend/.env and VITE_DATA_SET_KIND='live' in "
-                    'frontend/.env.local, then restart: no email is sent until .env says so too. To load demo '
+                    "set DATA_SET_KIND=live and DEBUG=False in backend/.env, build the screens again (they show the "
+                    'kind), then restart: no email is sent until .env says so too. To load demo '
                     'data here again, run mark_data_set demo --apply after it.'))
 
     @staticmethod

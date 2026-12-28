@@ -81,15 +81,17 @@ def test_the_template_starts_too():
     assert refused.returncode != 0 and 'PORTAL_URL=https://name.example.com' in refused.stderr
 
 
-@pytest.mark.parametrize('kind', ['live', 'demo'])
-def test_the_screens_are_told_the_kind_that_was_answered(tmp_path, kind):
-    """frontend/.env is tracked and says live, so a demo install showed itself as live."""
-    subprocess.run(['bash', '-c', f'set -euo pipefail\n{_function("write_frontend_kind")}\nwrite_frontend_kind "$1"',
-                    'bash', kind], cwd=tmp_path, check=True, timeout=60)
-    assert f"VITE_DATA_SET_KIND='{kind}'\n" in (tmp_path / '.env.local').read_text()
-    text = _code()
-    assert 's/^DATA_SET_KIND=//p' in text and 'write_frontend_kind "$KIND"' in text
-    assert "VITE_DATA_SET_KIND='live'" not in text
+def test_the_kind_of_data_is_said_once():
+    """The screens' build read its own copy, which said live over the installer's demo (D1): the kind is in
+    backend/.env alone, and the screens know the server's list of kinds."""
+    from apps.core.services.data_set import KINDS
+    frontend = REPO / 'frontend'
+    said = [p.name for p in (frontend / '.env', frontend / '.env.production')
+            if re.search(r'^\s*VITE_DATA_SET_', p.read_text(), re.M)]
+    assert said == [] and 'VITE_DATA_SET' not in _code()
+    listed = re.search(r'DATA_SET_KINDS = \[(.*?)\]', (frontend / 'dataSetKind.ts').read_text()).group(1)
+    assert tuple(re.findall(r'"(\w+)"', listed)) == KINDS
+    assert '|'.join(KINDS) + ')' in _code()
 
 
 def test_there_is_one_installer():

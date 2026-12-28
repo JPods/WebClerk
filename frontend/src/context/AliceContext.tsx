@@ -89,8 +89,12 @@ export const AliceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const refreshTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const dismissedIds = useRef<Set<string>>(new Set());
 
+  // Hints are shown on the staff screens, and the agents' messages are for employees: the server refuses
+  // a portal login (403 staff_required), so nothing is asked for one.
+  const portal = user?.is_portal === true;
+
   const loadHints = useCallback(async () => {
-    if (!isAuthenticated || !user?.id) return;
+    if (!isAuthenticated || !user?.id || portal) return;
     setLoading(true);
     try {
       const { getRecord, getRecords } = await import('@/api/wcapi');
@@ -179,7 +183,7 @@ export const AliceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       /* silent — don't break the app if Alice is unavailable */
     }
     setLoading(false);
-  }, [isAuthenticated, user?.id]);
+  }, [isAuthenticated, user?.id, portal]);
 
   // Load on mount and refresh every 5 minutes
   useEffect(() => {

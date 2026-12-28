@@ -29,20 +29,9 @@ export interface SystemInfo {
   message: string;
 }
 
-/**
- * Get frontend data set configuration from environment variables
- */
+/** The data set these screens were built for: what the server's DATA_SET_KIND said at the build. */
 export function getFrontendDataSet(): DataSetInfo {
-  return {
-    id: String(import.meta.env.VITE_DATA_SET_KIND || "live").replace(
-      /['"]/g,
-      "",
-    ),
-    name: String(import.meta.env.VITE_DATA_SET_NAME || "Unknown").replace(
-      /['"]/g,
-      "",
-    ),
-  };
+  return { ...__DATA_SET__ };
 }
 
 /**

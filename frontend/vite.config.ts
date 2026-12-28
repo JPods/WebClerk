@@ -6,6 +6,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { loadEnv } from "vite";
 import fs from "fs";
+import { readDataSet } from "./dataSetKind";
 
 // Read package.json version for runtime access
 function getAppVersion(): string {
@@ -25,8 +26,7 @@ export default defineConfig(({ mode }) => {
   // The Django the dev server proxies to. A second checkout (a branch under test) runs its own
   // backend beside the main one: VITE_API_TARGET=http://127.0.0.1:8001 npx vite --port 5174.
   const apiTarget = env.VITE_API_TARGET || "http://127.0.0.1:8000";
-  const dataSetId = env.VITE_DATA_SET_KIND || "live";
-  const dataSetName = env.VITE_DATA_SET_NAME || "Unknown";
+  const dataSet = readDataSet(__dirname, process.env, env);     // throws when the kind is missing or unknown
 
   // Startup banner
   console.log("\n");
@@ -36,7 +36,7 @@ export default defineConfig(({ mode }) => {
   );
   console.log(
     "\x1b[36m%s\x1b[0m",
-    `  [React2025] Data Set: ${dataSetId} - ${dataSetName}`,
+    `  [React2025] Data Set: ${dataSet.kind} - ${dataSet.name}`,
   );
   console.log("\x1b[36m%s\x1b[0m", "  Proxying API to http://localhost:8000");
   console.log(
@@ -48,6 +48,7 @@ export default defineConfig(({ mode }) => {
   return {
     define: {
       __APP_VERSION__: JSON.stringify(getAppVersion()),
+      __DATA_SET__: JSON.stringify({ id: dataSet.kind, name: dataSet.name }),
     },
     base: SERVED_AT,
     build: {
