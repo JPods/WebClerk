@@ -10,11 +10,12 @@ so every posting ever made showed as unposted. The backfill: a row whose source 
 reversal, an adjustment, a purchase posting from before purchases stopped posting) takes its own
 dt_created. Nothing else on the row changes.
 """
-import os
 from collections import Counter
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand
 from django.db.models import F
+
+from apps.core.services import named_backup
 
 DOCUMENTS = {'invoice': ('transactions', 'Invoice'), 'cash': ('transactions', 'Cash'),
              'receipt': ('transactions', 'Receipt'), 'workorder': ('transactions', 'WorkOrder')}
@@ -57,20 +58,17 @@ class Command(BaseCommand):
     help = 'Stamp dt_journaled on the GL rows written before the stamp existed (dry run unless --apply --backup <file>).'
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Write the stamps.')
-        parser.add_argument('--backup', help='The pg_dump taken first; required with --apply.')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **options):
+        apply_it = named_backup.asked_to_apply(self, options)
         planned = plan()
         counts = Counter((row.source_model, origin) for row, _stamp, origin in planned)
         self.stdout.write(f'Unstamped GL rows: {len(planned)}')
         for (source_model, origin), n in sorted(counts.items()):
             self.stdout.write(f'  {n:6d}  {source_model:<18} ← {"the source document's dt_journaled" if origin == "document" else "the row's own dt_created"}')
-        if not options['apply']:
-            self.stdout.write('Dry run — pass --apply --backup <pg_dump file> to write.')
+        if not apply_it:
+            named_backup.say_how(self)
             return
-        backup = options.get('backup')
-        if not backup or not os.path.isfile(backup):
-            raise CommandError('--apply needs --backup <file>: the pg_dump taken before this data change (Bill: back up first).')
         written = apply(planned)
-        self.stdout.write(self.style.SUCCESS(f'Applied: {written} GL rows stamped; backup {backup}'))
+        self.stdout.write(self.style.SUCCESS(f'Applied: {written} GL rows stamped'))

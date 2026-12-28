@@ -437,10 +437,10 @@ def test_the_update_lists_and_writes_nothing_by_default(stale):
     assert [_level(x) for x in (low, right, raised)] == [0, 1, 4]
 
 
-def test_the_update_writes_the_level_alone_with_apply(stale):
+def test_the_update_writes_the_level_alone_with_apply(stale, backup_file):
     _order, low, right, raised = stale
     before = type(low).objects.filter(pk=low.pk).values().get()
-    assert '1 line' in _run('--apply')
+    assert '1 line' in _run('--apply', '--backup', backup_file)
     after = type(low).objects.filter(pk=low.pk).values().get()
     assert {k for k in before if before[k] != after[k]} == {'security_level'}
     assert [_level(x) for x in (right, raised)] == [1, 4]
@@ -453,21 +453,21 @@ def hidden():
     return doc, _line('workorder', doc)
 
 
-def test_the_update_lists_a_document_at_0_and_leaves_it(hidden):
+def test_the_update_lists_a_document_at_0_and_leaves_it(hidden, backup_file):
     doc, line = hidden
-    for args in ([], ['--apply']):
+    for args in ([], ['--apply', '--backup', backup_file]):
         out = _run(*args)
         assert f'workorder {doc.pk}: document at 0 → 1 with --documents, its lines too (1)' in out
         doc.refresh_from_db()
         assert (doc.security_level, _level(line)) == (0, 0)
 
 
-def test_the_update_gives_a_document_at_0_a_new_records_level_when_told(hidden):
+def test_the_update_gives_a_document_at_0_a_new_records_level_when_told(hidden, backup_file):
     doc, line = hidden
     version = doc.version
     _run('--documents')
     doc.refresh_from_db()
     assert doc.security_level == 0
-    _run('--documents', '--apply')
+    _run('--documents', '--apply', '--backup', backup_file)
     doc.refresh_from_db()
     assert (doc.security_level, _level(line), doc.version) == (1, 1, version)

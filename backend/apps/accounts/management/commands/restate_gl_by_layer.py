@@ -10,14 +10,16 @@ stamped reversal, never a raw edit of a posted row:
    layer's fixed cost, plus what it took short at the deficit's cost.
 
     manage.py restate_gl_by_layer            # dry run: what it would do
-    manage.py restate_gl_by_layer --apply
+    manage.py restate_gl_by_layer --apply --backup <file>
 
-Take a backup first; the command does not.
+The dry run does the work inside a transaction and takes it back.
 """
 from decimal import Decimal
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
+
+from apps.core.services import named_backup
 
 REASON = 'GL by layer (Bill, 2026-09-30): a PO posts nothing; COGS comes from the layers'
 
@@ -26,10 +28,10 @@ class Command(BaseCommand):
     help = 'Restate the existing GL onto the GL-by-layer rules (openings, purchases, invoice COGS).'
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Write; without it, a dry run.')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **options):
-        apply = options['apply']
+        apply = named_backup.asked_to_apply(self, options)
         with transaction.atomic():
             report = {'openings': self._openings(apply), 'purchases': self._purchases(apply),
                       'orphans': self._orphan_purchase_rows(apply),
@@ -43,7 +45,7 @@ class Command(BaseCommand):
             for line in lines:
                 self.stdout.write(f'  {line}')
         if not apply:
-            self.stdout.write(self.style.WARNING('DRY RUN: nothing was written (rerun with --apply).'))
+            named_backup.say_how(self)
 
     # ── 1. Openings ────────────────────────────────────────────────────────────────────
     def _openings(self, apply):

@@ -5,7 +5,7 @@ Bill, 2026-11-28: a person is "assigned by attention, with ida and id". A roster
 The save door writes the new shape from then on; this rewrites the rosters already stored.
 
     manage.py conform_roster            # lists what it would change
-    manage.py conform_roster --apply    # saves each action through the door
+    manage.py conform_roster --apply --backup <file>    # saves each action through the door
 
 The action definition's access lists name a roster's leaves (assigned_to.name), and a leaf a role
 is not given is not shown to it. So the definition is rewritten too, first: assigned_to.name
@@ -17,6 +17,7 @@ which carries contact_id) is listed and left alone.
 """
 from django.core.management.base import BaseCommand
 
+from apps.core.services import named_backup
 from common.schemas.action_aspects import AssignedPerson
 
 TAKEN = tuple(AssignedPerson.model_fields)
@@ -71,13 +72,14 @@ class Command(BaseCommand):
     help = "Rewrite stored assigned_to rosters to {id, ida, attention, org_id, email, role}."
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Save them; without it, only list.')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **opts):
         from apps.core.models import Setting
         from apps.core.models.action import Action
         from apps.core.services.save import Actor, Refused, save_record
 
+        apply = named_backup.asked_to_apply(self, opts)
         definition = Setting.objects.filter(ida='wc-model-action').first()
         access = (definition.config or {}).get('access') if definition else None
         stale_access = bool(access) and conformed_access(access) != access
@@ -91,8 +93,9 @@ class Command(BaseCommand):
             (left if new is None else todo).append((pk, new))
         for pk, _ in left:
             self.stdout.write(f"action #{pk}: not a roster of people, left alone")
-        if not opts['apply']:
-            self.stdout.write(f"{len(todo)} roster(s) to rewrite, {len(left)} left alone. Run with --apply to save them.")
+        if not apply:
+            self.stdout.write(f"{len(todo)} roster(s) to rewrite, {len(left)} left alone.")
+            named_backup.say_how(self)
             return
         actor = Actor.system(source='conform_roster')
         if stale_access:

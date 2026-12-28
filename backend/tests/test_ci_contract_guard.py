@@ -34,7 +34,6 @@ SKIP_FILE_NAMES = {
     'pyvenv.cfg',  # virtualenv metadata contains absolute paths
     '.coverage',   # coverage data contains absolute paths
     # Standalone utility scripts with local default paths (not deployed code)
-    'convert_price_tiers.py',
     'check_inventory.py',
     'fetch_order.py',
     # Management commands use local defaults for dev convenience — not production paths

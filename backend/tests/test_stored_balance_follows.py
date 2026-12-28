@@ -345,7 +345,7 @@ def test_the_refresh_writes_its_own_figures_and_no_other(Org):
     assert _financial(org)[org.org_type]['scorecard'] == {'overall_score': 91}
 
 
-def test_conforming_an_org_still_drops_what_the_schema_does_not_declare():
+def test_conforming_an_org_still_drops_what_the_schema_does_not_declare(backup_file):
     from django.core.management import call_command
     customer = Customer.objects.create(company='Old Shape')
     financial = _financial(customer)
@@ -353,7 +353,7 @@ def test_conforming_an_org_still_drops_what_the_schema_does_not_declare():
     OrgBase.objects.filter(pk=customer.pk).update(financial=financial)
     call_command('conform_org_financial')
     assert 'legacy_total' in _financial(customer)['customer']           # the dry run writes nothing
-    call_command('conform_org_financial', apply=True)
+    call_command('conform_org_financial', apply=True, backup=backup_file)
     assert 'legacy_total' not in _financial(customer)['customer']
 
 

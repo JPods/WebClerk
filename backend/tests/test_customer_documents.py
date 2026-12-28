@@ -133,7 +133,7 @@ def test_a_document_on_their_customer_record_is_theirs(orgs):
     assert _download(_login(ours), doc).status_code == 200
 
 
-def test_the_backfill_reports_then_stamps(orgs):
+def test_the_backfill_reports_then_stamps(orgs, backup_file):
     from io import StringIO
     from django.core.management import call_command
     from apps.docs.models import Document
@@ -146,7 +146,7 @@ def test_the_backfill_reports_then_stamps(orgs):
     doc.refresh_from_db()
     assert 'Would stamp 1' in out.getvalue() and '1 of them are published' in out.getvalue()
     assert not (doc.refs.get('links') or {}).get('customer')
-    call_command('stamp_document_customers', '--apply', stdout=StringIO())
+    call_command('stamp_document_customers', '--apply', '--backup', backup_file, stdout=StringIO())
     doc.refresh_from_db()
     assert [e['id'] for e in doc.refs['links']['customer']] == [ours.pk]
     out = StringIO()

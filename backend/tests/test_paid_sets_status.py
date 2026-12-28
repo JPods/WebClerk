@@ -91,7 +91,7 @@ def test_a_journalized_invoice_is_set_paid_and_the_person_may_still_set_its_stat
 
 # ── the one-off: wc_demo's statuses from their facts (settle_document_statuses) ──
 
-def test_the_one_off_sets_statuses_from_facts_and_only_when_applied(buyer):
+def test_the_one_off_sets_statuses_from_facts_and_only_when_applied(buyer, backup_file):
     from io import StringIO
     from django.core.management import call_command
     from apps.transactions.models import InvoiceLine
@@ -118,7 +118,7 @@ def test_the_one_off_sets_statuses_from_facts_and_only_when_applied(buyer):
     assert f"(#{no_terms.pk}): left 'planned', cannot release: lacks terms" in listed
     assert Invoice.objects.get(pk=paid.pk).status == 'planned'          # a dry run changes nothing
 
-    call_command('settle_document_statuses', '--apply', stdout=StringIO())
+    call_command('settle_document_statuses', '--apply', '--backup', backup_file, stdout=StringIO())
     assert [Invoice.objects.get(pk=d.pk).status for d in (paid, says_paid, empty, canceled, no_terms)] == \
         ['paid', 'released', 'pending', 'canceled', 'planned']
 

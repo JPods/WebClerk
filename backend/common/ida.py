@@ -55,10 +55,9 @@ DEFAULT_SEQUENCES = {
 }
 
 
-def generate_ida(pk: int, prefix: Optional[str] = None) -> str:
-    """ida for a non-document record: its pk, or "{prefix}-{pk}" when a caller
-    explicitly asks for a prefix (e.g. set_all_ida_from_pk --prefix)."""
-    return f"{prefix}-{pk}" if prefix else str(pk)
+def generate_ida(pk: int) -> str:
+    """ida for a non-document record: its pk."""
+    return str(pk)
 
 
 DEFAULT_FORMAT = '{number}-{tag}'

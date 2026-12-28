@@ -2,7 +2,7 @@
 Management command: ai_intelligence — Run Phase 5 Autonomous Data Intelligence tasks.
 
 Usage:
-    python manage.py ai_intelligence                     # Run all tasks (dry run)
+    python manage.py ai_intelligence                     # Run all tasks; writes no record
     python manage.py ai_intelligence --task health       # Just health scoring
     python manage.py ai_intelligence --task drift        # Just schema drift
     python manage.py ai_intelligence --task cleanup      # Just data cleanup
@@ -15,12 +15,14 @@ Usage:
     python manage.py ai_intelligence --task layout --undismiss contact:cnf_password:phantom_field
     python manage.py ai_intelligence --task layout --history  # View correction history
     python manage.py ai_intelligence --llm               # Enable Ollama analysis
-    python manage.py ai_intelligence --apply             # Apply changes (not dry run)
+    python manage.py ai_intelligence --apply --backup <file>    # Write: ratings, JSON compaction, cleanup proposals
     python manage.py ai_intelligence --limit 1000        # Process more records
     python manage.py ai_intelligence --report            # Generate markdown report
 """
 from django.core.management.base import BaseCommand
 from django.utils import timezone
+
+from apps.core.services import named_backup
 
 
 TASK_CHOICES = ["all", "health", "drift", "cleanup", "optimize", "margins", "velocity", "layout"]
@@ -48,11 +50,7 @@ class Command(BaseCommand):
             action="store_true",
             help="Enable Ollama LLM for enhanced analysis",
         )
-        parser.add_argument(
-            "--apply",
-            action="store_true",
-            help="Apply JSON compaction. Without this flag that step only reports. Data cleanup never writes.",
-        )
+        named_backup.add_arguments(parser)
         parser.add_argument(
             "--report",
             action="store_true",
@@ -98,7 +96,7 @@ class Command(BaseCommand):
         task = options["task"]
         limit = options["limit"]
         use_llm = options["llm"]
-        apply = options["apply"]
+        apply = named_backup.asked_to_apply(self, options)
         report = options["report"]
         model = options.get("model", "")
         report_file = options.get("report_file", False)
@@ -118,13 +116,13 @@ class Command(BaseCommand):
         results = {}
 
         if task in ("all", "health"):
-            results["health"] = self._run_health(limit, use_llm, model, report)
+            results["health"] = self._run_health(limit, use_llm, model, report, apply)
 
         if task in ("all", "drift"):
             results["drift"] = self._run_drift(use_llm, model, report)
 
         if task in ("all", "cleanup"):
-            results["cleanup"] = self._run_cleanup()
+            results["cleanup"] = self._run_cleanup(apply)
 
         if task in ("all", "optimize"):
             results["optimize"] = self._run_optimize(limit, apply, report)
@@ -146,26 +144,28 @@ class Command(BaseCommand):
             )
 
         self.stdout.write(self.style.SUCCESS("\nAll tasks complete."))
+        if not apply:
+            named_backup.say_how(self)
 
     # ── Task runners ──────────────────────────────────────────────────
 
-    def _run_health(self, limit, use_llm, model, report):
+    def _run_health(self, limit, use_llm, model, report, apply):
         self.stdout.write(self.style.HTTP_INFO("\n▶ 5E: Health Scoring"))
 
         from apps.ai_assistant.services.health_scorer import HealthScorer
         scorer = HealthScorer(use_llm=use_llm)
 
         if model:
-            result = scorer.score_model(model, limit=limit)
+            result = scorer.score_model(model, limit=limit, apply=apply)
             result = {"models_scored": 1, "total_processed": result.get("processed", 0),
                        "total_updated": result.get("updated", 0), "per_model": {model: result}}
         else:
-            result = scorer.score_all(limit=limit)
+            result = scorer.score_all(limit=limit, apply=apply)
 
         self.stdout.write(
             f"  Models: {result.get('models_scored', 0)} | "
             f"Records: {result.get('total_processed', 0)} | "
-            f"Updated: {result.get('total_updated', 0)}"
+            f"{'Updated' if apply else 'Would update'}: {result.get('total_updated', 0)}"
         )
 
         if report:
@@ -198,10 +198,13 @@ class Command(BaseCommand):
 
         return result
 
-    def _run_cleanup(self):
+    def _run_cleanup(self, apply):
         """The job the nightly beat entry runs: it proposes corrections and writes no Address or Phone field (Q640)."""
         self.stdout.write(self.style.HTTP_INFO("\n▶ 5C: Data Cleanup"))
 
+        if not apply:
+            self.stdout.write("  (Not run: it adds proposals to the cleanup console. Use --apply to run it)")
+            return {}
         from apps.ai_assistant.tasks import data_cleanup_task
         result = data_cleanup_task()
         self.stdout.write(f"  {result}")

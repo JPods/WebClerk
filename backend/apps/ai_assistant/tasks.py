@@ -85,7 +85,7 @@ def health_scoring_task(limit: int = 500, use_llm: bool = False) -> dict:
     from apps.ai_assistant.services.health_scorer import HealthScorer
 
     scorer = HealthScorer(use_llm=use_llm)
-    result = scorer.score_all(limit=limit)
+    result = scorer.score_all(limit=limit, apply=True)
 
     duration = (timezone.now() - started).total_seconds()
     result["duration_seconds"] = duration

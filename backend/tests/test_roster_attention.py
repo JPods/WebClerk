@@ -89,7 +89,7 @@ def test_the_next_action_summary_says_the_person_by_attention():
                                 )['assigned_to'] == 'Ministry of Transport desk'
 
 
-def test_conform_roster_lists_by_default_and_rewrites_with_apply(capsys):
+def test_conform_roster_lists_by_default_and_rewrites_with_apply(capsys, backup_file):
     org, person = _outside()
     old = Action.objects.create(action={'en': 'old'})
     signoff = Action.objects.create(action={'en': 'signoff'})
@@ -104,7 +104,7 @@ def test_conform_roster_lists_by_default_and_rewrites_with_apply(capsys):
     old.refresh_from_db()
     assert 'name' in old.assigned_to[0]                                  # a dry run writes nothing
 
-    call_command('conform_roster', '--apply')
+    call_command('conform_roster', '--apply', '--backup', backup_file)
     assert '1 of 1 rewritten, 1 left alone' in capsys.readouterr().out
     old.refresh_from_db()
     signoff.refresh_from_db()

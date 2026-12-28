@@ -396,3 +396,11 @@ def _code_hooks_put_back():
     yield
     behaviours._REGISTRY.clear()
     behaviours._REGISTRY.update(held)
+
+
+@pytest.fixture
+def backup_file(tmp_path):
+    """The path of a file that reads as a pg_dump made now, for a command's --apply --backup."""
+    path = tmp_path / 'before.dump'
+    path.write_bytes(b'PGDMP\x01\x0f\x00')
+    return str(path)

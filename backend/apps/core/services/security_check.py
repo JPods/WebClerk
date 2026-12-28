@@ -236,7 +236,7 @@ def check_guest_logins() -> list:
     if not n:
         return []
     return [finding('guest_login', 'medium', f'{n} contact(s) have the role guest, left by the removed Cloudflare sign-in.',
-                    'Run: manage.py remove_guest_logins (lists them), then with --apply.')]
+                    'Run: manage.py remove_guest_logins (lists them), then with --apply --backup <file>.')]
 
 
 # ── doors ────────────────────────────────────────────────────────────────

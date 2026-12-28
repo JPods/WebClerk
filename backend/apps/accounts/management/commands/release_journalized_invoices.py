@@ -9,11 +9,12 @@ frozen short of release. Bill's ruling: set them to released, with a comment on 
 the GL entries stand. Written with a queryset update (the journal lock refuses a save), version and
 dt_modified bumped. Idempotent: a comment carries a key.
 """
-import os
 import time
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand
 from django.db.models import F
+
+from apps.core.services import named_backup
 
 FAULT = 'FAULT 20261107T195226'
 
@@ -45,21 +46,18 @@ class Command(BaseCommand):
     help = 'Release the invoices posted to the GL before the release gate (dry run unless --apply --backup <file>).'
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Write the fix.')
-        parser.add_argument('--backup', help='The pg_dump taken first; required with --apply.')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **options):
+        apply_it = named_backup.asked_to_apply(self, options)
         rows = list(frozen_invoices())
         self.stdout.write(f'Journalized invoices short of release: {len(rows)}')
         for inv in rows:
             self.stdout.write(f'  {inv.pk:6d}  {inv.ida:<12} status {inv.status!r:<16} journalized {inv.dt_journaled}')
-        if not options['apply']:
-            self.stdout.write("Dry run — pass --apply --backup <pg_dump file> to set them 'released' with a comment each.")
+        if not apply_it:
+            named_backup.say_how(self)
             return
-        backup = options.get('backup')
-        if not backup or not os.path.isfile(backup):
-            raise CommandError('--apply needs --backup <file>: the pg_dump taken before this data change (Bill: back up first).')
         for inv in rows:
             old = release(inv)
             self.stdout.write(f"  released {inv.ida} (was {old!r})")
-        self.stdout.write(self.style.SUCCESS(f'Applied: {len(rows)} invoices released; backup {backup}'))
+        self.stdout.write(self.style.SUCCESS(f'Applied: {len(rows)} invoices released'))

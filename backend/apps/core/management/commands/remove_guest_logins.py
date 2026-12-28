@@ -22,9 +22,11 @@ could have put it on a roster by choosing it from a list of people.
 
 Usage:
     python manage.py remove_guest_logins            # list only
-    python manage.py remove_guest_logins --apply
+    python manage.py remove_guest_logins --apply --backup <file>
 """
 from django.core.management.base import BaseCommand, CommandError
+
+from apps.core.services import named_backup
 
 #: Login bookkeeping that goes with the contact, not business records.
 NOT_BUSINESS = ('token_blacklist', 'sessions', 'admin')
@@ -91,13 +93,13 @@ class Command(BaseCommand):
     help = "List contacts with role 'guest'; with --apply delete those that are provably the removed Cloudflare sign-in's"
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true',
-                            help='delete the provably automatic ones; without it everything is only listed')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **opts):
         from apps.core.models import Contact
         from apps.core.services.delete import delete_record
         from apps.core.services.door import Actor, Refused
+        apply = named_backup.asked_to_apply(self, opts)
         rows = list(Contact.objects.filter(role__iexact='guest').order_by('pk'))
         if not rows:
             self.stdout.write('No contact has the role guest.')
@@ -109,7 +111,7 @@ class Command(BaseCommand):
             if why:
                 kept += 1
                 self.stdout.write(f'  KEPT for a person to decide: contact {contact.pk} {contact.email}: {"; ".join(why)}')
-            elif not opts['apply']:
+            elif not apply:
                 self.stdout.write(f'  would delete contact {contact.pk} {contact.email}')
             else:
                 try:
@@ -119,8 +121,9 @@ class Command(BaseCommand):
                 except Refused as e:
                     refused.append(contact.pk)
                     self.stdout.write(self.style.ERROR(f'  NOT deleted contact {contact.pk} {contact.email}: {e}'))
-        if not opts['apply']:
-            self.stdout.write(f'{len(rows)} listed ({kept} kept for a person), none deleted. Run again with --apply.')
+        if not apply:
+            self.stdout.write(f'{len(rows)} listed ({kept} kept for a person), none deleted.')
+            named_backup.say_how(self)
             return
         self.stdout.write(f'{deleted} deleted, {kept} kept for a person to decide.')
         if refused:

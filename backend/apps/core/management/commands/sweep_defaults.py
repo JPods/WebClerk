@@ -8,23 +8,21 @@ a locked, journalized, released or terminal document is kept and reported; a val
 its list is reported, never rewritten (Alice coaches the owner: watch_defaults); the company
 profile's unread prefs.currency keys (code, locale, symbol) are dropped.
 Bill: back up before a bulk change — --apply refuses without --backup naming a
-file that exists.
+dump made in the last day (services/named_backup.py).
 """
-import os
+from django.core.management.base import BaseCommand
 
-from django.core.management.base import BaseCommand, CommandError
-
-from apps.core.services import defaults_sweep
+from apps.core.services import defaults_sweep, named_backup
 
 
 class Command(BaseCommand):
     help = 'Fill the blank defaults of existing records (dry run unless --apply --backup <file>).'
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Write the repairs.')
-        parser.add_argument('--backup', help='The pg_dump taken first; required with --apply.')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **options):
+        apply_it = named_backup.asked_to_apply(self, options)
         findings = defaults_sweep.find_all()
         blanks = [f for f in findings if f.kind == 'blank']
         kept = [f for f in findings if f.kind == 'kept']
@@ -42,13 +40,10 @@ class Command(BaseCommand):
             self.stdout.write(f'  {f.count:6d}  {f.model}.{f.field} = {f.value!r}   ids {f.ids[:8]}{"…" if f.count > 8 else ""}')
         for f in profile:
             self.stdout.write(f'Company profile prefs.currency: unread keys {f.value} (dropped on apply; precisions stay)')
-        if not options['apply']:
-            self.stdout.write('Dry run — pass --apply --backup <pg_dump file> to write.')
+        if not apply_it:
+            named_backup.say_how(self)
             return
-        backup = options.get('backup')
-        if not backup or not os.path.isfile(backup):
-            raise CommandError('--apply needs --backup <file>: the pg_dump taken before this bulk change (Bill: back up first).')
         written = defaults_sweep.apply(findings)
         for key, n in sorted(written.items()):
             self.stdout.write(f'  wrote {n:6d}  {key}')
-        self.stdout.write(self.style.SUCCESS(f'Applied: {sum(written.values())} rows; backup {backup}'))
+        self.stdout.write(self.style.SUCCESS(f'Applied: {sum(written.values())} rows'))

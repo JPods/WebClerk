@@ -7,7 +7,7 @@ installed before that keeps its rows, and this raises them.
 It reports, and writes nothing, unless --apply is given. Read the list first: a row hidden on purpose is
 at 0 too, and nothing tells the two apart. --apply raises every row listed from 0 to 1, of these models
 only and never a row above 0, and writes one Log entry with the number of every row it raised.
-(set_security_level sets every table, items too.) Leave a row out with --except, once for each.
+Leave a row out with --except, once for each.
 
 A row whose config holds a password, key or token is never raised, and is named: every employee would
 read it. Take the value out (it belongs in a Connection), then run this again.

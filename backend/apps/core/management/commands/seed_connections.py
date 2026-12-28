@@ -244,7 +244,7 @@ CONNECTIONS = [
             'deploy': {
                 'build_react_first': True,
                 'run_migrations': True,
-                'seed_after_migrate': 'seed_freshstart',
+                'seed_after_migrate': False,     # migrate alone changes an installed database; seeds are for a new one
                 'collect_static': True,
                 'restart_gunicorn': True,
             },

@@ -15,7 +15,7 @@ also the drift check — a clean run prints nothing to fix.
 
     python manage.py conform_envelopes                 # report only
     python manage.py conform_envelopes --model item    # one model
-    python manage.py conform_envelopes --apply         # write
+    python manage.py conform_envelopes --apply --backup <file>    # write
 """
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from django.db import transaction
 from pydantic import ValidationError
 
 from apps.core.constants.model_registry import MODEL_REGISTRY
+from apps.core.services import named_backup
 from common.schemas.defaults import _schema_key, schema_classes
 
 MAX_PASSES = 10
@@ -160,11 +161,11 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('--model', action='append', help='Model key; repeatable. Default: all.')
-        parser.add_argument('--apply', action='store_true', help='Write changes (default: report only).')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **options):
+        apply = named_backup.asked_to_apply(self, options)
         keys = options['model'] or sorted(k for k in MODEL_REGISTRY if _schema_key(k) == k)
-        apply = options['apply']
         total_records = 0
         for key in keys:
             classes = schema_classes(key)
@@ -196,3 +197,5 @@ class Command(BaseCommand):
                     self.stdout.write(f'    {n:>5}  {what}')
         verb = 'changed' if apply else 'would change'
         self.stdout.write(self.style.SUCCESS(f'{total_records} record(s) {verb}.'))
+        if not apply:
+            named_backup.say_how(self)

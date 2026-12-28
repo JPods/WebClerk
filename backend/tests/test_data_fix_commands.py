@@ -22,7 +22,7 @@ def _posted_invoice(status, ida=''):
     return inv
 
 
-def test_release_journalized_invoices_releases_only_the_frozen_rows_with_a_reason(tmp_path, capsys):
+def test_release_journalized_invoices_releases_only_the_frozen_rows_with_a_reason(backup_file, capsys):
     frozen = _posted_invoice('planned')
     fine = _posted_invoice('released')
     version = frozen.version
@@ -32,18 +32,17 @@ def test_release_journalized_invoices_releases_only_the_frozen_rows_with_a_reaso
     assert frozen.status == 'planned'                                  # a dry run writes nothing
     with pytest.raises(CommandError):
         call_command('release_journalized_invoices', '--apply')
-    backup = tmp_path / 'wc.dump'; backup.write_text('x')
-    call_command('release_journalized_invoices', '--apply', '--backup', str(backup))
+    call_command('release_journalized_invoices', '--apply', '--backup', backup_file)
     frozen.refresh_from_db(); fine.refresh_from_db()
     assert frozen.status == 'released' and frozen.version == version + 1
     assert "'planned' → 'released'" in frozen.comments['process'][-1]['mgs']
     assert fine.status == 'released'
-    call_command('release_journalized_invoices', '--apply', '--backup', str(backup))   # idempotent
+    call_command('release_journalized_invoices', '--apply', '--backup', backup_file)   # idempotent
     frozen.refresh_from_db()
     assert len(frozen.comments['process']) == 1
 
 
-def test_stamp_gl_rows_takes_the_documents_moment_or_the_rows_own(tmp_path, chart_of_accounts, capsys):
+def test_stamp_gl_rows_takes_the_documents_moment_or_the_rows_own(backup_file, chart_of_accounts, capsys):
     from apps.accounts.models import GlJournal
     inv = _posted_invoice('released')
     from apps.accounts.models import GlAccount
@@ -56,8 +55,7 @@ def test_stamp_gl_rows_takes_the_documents_moment_or_the_rows_own(tmp_path, char
     call_command('stamp_gl_rows')
     out = capsys.readouterr().out
     assert 'Unstamped GL rows: 2' in out
-    backup = tmp_path / 'wc.dump'; backup.write_text('x')
-    call_command('stamp_gl_rows', '--apply', '--backup', str(backup))
+    call_command('stamp_gl_rows', '--apply', '--backup', backup_file)
     doc_row.refresh_from_db(); own_row.refresh_from_db()
     assert doc_row.dt_journaled == inv.dt_journaled == 1700000000000
     assert own_row.dt_journaled == own_row.dt_created > 0

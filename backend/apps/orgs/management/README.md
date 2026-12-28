@@ -18,17 +18,13 @@ This registry tracks permanent org maintenance commands so critical operations r
   - `--mode process_pending`
   - `--mode daily`
 
-### migrate_financial_structure
-- File: `apps/orgs/management/commands/migrate_financial_structure.py`
-- Purpose: Migrate legacy flat financial JSON payloads into current type-keyed structure.
+### conform_org_financial
+- File: `apps/orgs/management/commands/conform_org_financial.py`
+- Purpose: Recompute each org's financial block in the layout its schema declares.
 
-### fix_null_mixin_values
-- File: `apps/orgs/management/commands/fix_null_mixin_values.py`
-- Purpose: Normalize null numeric leaves to `0` in org JSON fields (`financial`, `stats`, etc.).
-
-### populate_org_contacts
-- File: `apps/orgs/management/commands/populate_org_contacts.py`
-- Purpose: Backfill contacts payloads for org records.
+### sync_customer_contact_company
+- File: `apps/orgs/management/commands/sync_customer_contact_company.py`
+- Purpose: Give each customer's contacts the customer's company name, by the contact's own customer link.
 
 ### customer_transaction_maintenance
 - File: `apps/orgs/management/commands/customer_transaction_maintenance.py`
@@ -48,7 +44,8 @@ This registry tracks permanent org maintenance commands so critical operations r
   2. Option/mode in an existing permanent command (or add a new command if needed)
   3. Entry in this registry with purpose and usage notes
 - Keep command behavior idempotent whenever practical.
-- Include `--dry-run` for any new command that mutates many records.
+- A command that changes many records reads only on a bare run. It writes with `--apply --backup <file>`
+  (`apps/core/services/named_backup.py`), and prints the backup command first.
 
 ## Recommended Cadence
 

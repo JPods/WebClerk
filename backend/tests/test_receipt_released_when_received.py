@@ -137,7 +137,7 @@ def test_a_receipt_on_hold_still_posts_and_stays_on_hold():
 
 # ── the one-off move of older receipts, through the door ─────────────────
 
-def test_the_older_receipts_move_through_the_door_only_when_applied():
+def test_the_older_receipts_move_through_the_door_only_when_applied(backup_file):
     from apps.transactions.models import Receipt
     receipt, _ = _received()
     Receipt.objects.filter(pk=receipt.pk).update(status='planned')
@@ -146,6 +146,6 @@ def test_the_older_receipts_move_through_the_door_only_when_applied():
     assert "'planned' -> 'released'" in out.getvalue() and '1 to release' in out.getvalue()
     assert Receipt.objects.get(pk=receipt.pk).status == 'planned'
 
-    call_command('release_received_receipts', '--apply', stdout=StringIO())
+    call_command('release_received_receipts', '--apply', '--backup', backup_file, stdout=StringIO())
     moved = Receipt.objects.get(pk=receipt.pk)
     assert moved.status == 'released' and moved.version > receipt.version
