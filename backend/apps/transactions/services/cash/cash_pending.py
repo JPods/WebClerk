@@ -21,7 +21,7 @@ changes JSON schema:
 from __future__ import annotations
 
 import logging
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, Optional
 
 from django.db import transaction
@@ -84,13 +84,12 @@ def _committed(**match) -> Decimal:
     return _applied(**match) + queued
 
 
-def refunded(cash) -> Decimal:
-    """What left this cash as a refund (recorded as the gateway made it). A refund reverses
-    the cash's applications — and the money is gone, so it is spent: it never becomes
-    available to apply again (Fable review of the money commands, 2026-09-24)."""
+def money_refunded(cash) -> Decimal:
+    """The customer's money that left this cash as a refund (recorded as the gateway made it): all of it but the part
+    taken from the surcharge. A refund reverses the cash's applications — and the money is gone, so it is spent: it
+    never becomes available to apply again (Fable review of the money commands, 2026-09-24)."""
     meta = cash.metadata if isinstance(cash.metadata, dict) else {}
-    cents = sum(int(r.get('amount_cents') or 0) for r in meta.get('refunds') or [])
-    return Decimal(cents) / 100
+    return Decimal(sum(refund_parts(r)[0] for r in meta.get('refunds') or [])) / 100
 
 
 def surcharge_in(cash) -> Decimal:
@@ -103,12 +102,30 @@ def surcharge_in(cash) -> Decimal:
     return _d(cash.fee_amount)
 
 
-def refund_split(cash, refunds: Decimal) -> tuple:
-    """(from the customer's money, from the surcharge) of what was refunded: the customer's money goes back first, so a
-    refund of 50.00 opens the invoice by 50.00, and the surcharge goes back with the last of it."""
-    surcharge = surcharge_in(cash)
-    money = min(refunds, _d(cash.amount) - surcharge) if surcharge else refunds
-    return money, refunds - money
+def refund_parts(refund) -> tuple:
+    """(cents of the customer's money, cents of the surcharge) of one entry of metadata.refunds, as the person who
+    refunded it chose (Bill, 2026-12-28, Q819)."""
+    surcharge = int(refund['surcharge_cents'])
+    return int(refund['amount_cents']) - surcharge, surcharge
+
+
+def left_to_refund(cash) -> tuple:
+    """(cents of the customer's money, cents of the surcharge) of a payment that no refund has taken yet."""
+    meta = cash.metadata if isinstance(cash.metadata, dict) else {}
+    surcharge = int(surcharge_in(cash) * 100)
+    money = int(_d(cash.amount) * 100) - surcharge
+    for refund in meta.get('refunds') or []:
+        took = refund_parts(refund)
+        money, surcharge = money - took[0], surcharge - took[1]
+    return money, surcharge
+
+
+def split_in_proportion(cash, cents: int) -> tuple:
+    """(money, surcharge) of a refund of ``cents``, in the proportion of what is left of each: what the refund form
+    shows until the person changes it. All that is left takes all of both."""
+    money, surcharge = left_to_refund(cash)
+    part = int((Decimal(cents) * surcharge / (money + surcharge)).quantize(Decimal('1'), ROUND_HALF_UP)) if surcharge else 0
+    return cents - part, part
 
 
 def _check_policy(invoice, kind: str, value: Decimal) -> None:
@@ -268,7 +285,7 @@ def available_by_journal(cash) -> Decimal:
     """What a cash still has to give: its amount less its surcharge and what its applications and refunds took."""
     from apps.transactions.services.cash.cash_pending_receipt import _applied as _applied_ap
     return (_d(cash.amount) - surcharge_in(cash) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
-            - refund_split(cash, refunded(cash))[0]) if cash.holds_money else Decimal('0')
+            - money_refunded(cash)) if cash.holds_money else Decimal('0')
 
 
 def refresh_cash_available(cash, *, before_use: bool = False) -> Decimal:

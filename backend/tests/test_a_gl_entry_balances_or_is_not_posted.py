@@ -14,7 +14,7 @@ from apps.core.services.door import Actor, Refused
 from apps.core.services.verbs import run_command
 from apps.transactions.models import Cash, Invoice
 from tests.test_a_card_payment_goes_through_the_door import dual_pricing  # noqa: F401
-from tests.test_cash_commands import _balance, _payservice_cash, _refund_answer, gateway, invoice  # noqa: F401
+from tests.test_cash_commands import _payservice_cash, gateway, invoice  # noqa: F401
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 SYS = Actor.system()
@@ -49,16 +49,6 @@ def test_the_surcharge_is_never_available(surcharged):
     with pytest.raises(ValueError, match='available'):
         apply_cash_to_invoice(surcharged.pk, other.pk, Decimal('3.50'))
     assert not [f for f in check_balances(scope=('cash',))['findings'] if f"cash {surcharged.pk} " in f['message']]
-
-
-@pytest.mark.parametrize('cents, balance, available', [
-    ([5000], '50', '0'), ([5000, 5000], '100', '0'), ([5000, 5350], '100', '0'), ([None], '100', '0'), ([10000, 350], '100', '0')])
-def test_a_refund_gives_back_the_customers_money_first(surcharged, invoice, django_capture_on_commit_callbacks, cents, balance, available):  # noqa: F811
-    for amount in cents:
-        _refund_answer(surcharged, django_capture_on_commit_callbacks, **({'amount_cents': amount} if amount else {}))
-    surcharged.refresh_from_db()
-    assert _balance(invoice) == Decimal(balance) and surcharged.available == Decimal(available)
-    assert all(r['reversed'] for r in surcharged.metadata['refunds'])
 
 
 def test_a_fee_that_is_no_surcharge_stays_as_it_was(invoice):  # noqa: F811

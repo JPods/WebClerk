@@ -71,6 +71,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'pay': _command('pay'),
     'charge_preview': _command('charge_preview'),   # cash~charge_preview: the surcharge and total, before the pay; writes nothing
     'refund': _command('refund'),
+    'refund_preview': _command('refund_preview'),   # cash~refund_preview: what is left, and an amount's parts in proportion; writes nothing (Q819)
     'settle_refund': _command('settle_refund'),     # cash~settle_refund: what the processor shows of an unanswered refund (Q789)
     'settle_charge': _command('settle_charge'),     # cash~settle_charge: the same of an unanswered card charge
     'applied': _command('applied'),                 # cash~applied, invoice~applied: what may be unapplied; writes nothing
@@ -454,7 +455,7 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'charge_preview', 'applied', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
+NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'charge_preview', 'refund_preview', 'applied', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
                              'journalize', 'unjournalize', 'reverse_entry'})
 
 

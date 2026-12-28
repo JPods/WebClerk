@@ -19,7 +19,7 @@ import SerialIssueDialog from './SerialIssueDialog';
 import ProductionNoteDialog from './ProductionNoteDialog';
 import InvoiceTimeDialog from './InvoiceTimeDialog';
 import ConnectionKeysDialog from './ConnectionKeysDialog';
-import { JournalEntryDialog, ReverseEntryDialog, SettleChargeDialog, SettleRefundDialog, UnapplyDialog } from './LedgerDialogs';
+import { JournalEntryDialog, RefundDialog, ReverseEntryDialog, SettleChargeDialog, SettleRefundDialog, UnapplyDialog } from './LedgerDialogs';
 
 interface ActionDef {
   key: string;
@@ -43,9 +43,11 @@ interface ActionDef {
    *  rep's order that has an invoice is with operations (Q743). */
   edits?: boolean;
   /** A dialog gathers the command's body first. */
-  dialog?: 'serial_issue' | 'production_note' | 'invoice_time' | 'connection_keys' | 'unapply' | 'settle_refund' | 'settle_charge' | 'journal_entry' | 'reverse_entry';
+  dialog?: 'serial_issue' | 'production_note' | 'invoice_time' | 'connection_keys' | 'unapply' | 'refund' | 'settle_refund' | 'settle_charge' | 'journal_entry' | 'reverse_entry';
   /** What the toast says the command did, from its result; `<label> completed` when absent. */
   done?: (result: any) => string;
+  /** The command was taken and what it tells is no success (a refund the card processor declined). */
+  isWarning?: (result: any) => boolean;
   /** Opens a screen for this record instead of running anything. */
   opens?: (record: any) => string;
   /** The command runs on another record (a claim Action's serial); null hides the entry. */
@@ -185,6 +187,11 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       params: () => ({}) },
     { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', saveFirst: true, reload: true, when: ofAccounting,
       done: () => 'Unapplied' },
+    // A completed card payment, whole or in part (the server's own condition; Q819).
+    { key: 'refund', label: 'Refund card', command: 'refund', dialog: 'refund', saveFirst: true, reload: true,
+      when: (r, user) => isAccountingLogin(user) && !!r?.gateway_transaction_id && ['complete', 'partially-refunded'].includes(r?.status),
+      done: (result) => result?.message || 'Refunded',
+      isWarning: (result) => !!result?.message },
     // A refund the card processor gave no clear answer to: no other is sent until a person says (Q789).
     { key: 'settle_refund', label: 'Settle refund', command: 'settle_refund', dialog: 'settle_refund', saveFirst: true, reload: true,
       when: (r, user) => isAccountingLogin(user) && r?.status === 'refund-unknown',
@@ -286,7 +293,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
   const finished = useCallback((action: ActionDef, result: any): void => {
     // The server's coaching rides on the result (a purchase born without a vendor, 2026-11-08).
     const notes = Array.isArray(result?.messages) ? result.messages.filter(Boolean) : [];
-    dispatch(showToast({ message: [action.done ? action.done(result) : `${action.label} completed`, ...notes].map((m) => String(m).replace(/\.$/, '')).join('. ') + '.', type: 'success' }));
+    dispatch(showToast({ message: [action.done ? action.done(result) : `${action.label} completed`, ...notes].map((m) => String(m).replace(/\.$/, '')).join('. ') + '.', type: action.isWarning?.(result) ? 'error' : 'success' }));
     if (action.command === 'complete' && result?.report && Array.isArray(result.report.lines) && result.report.lines.length) {
       setCompleteReport(result.report as CompleteReport);
     }
@@ -447,6 +454,10 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     )}
     {dialogFor?.dialog === 'unapply' && (
       <UnapplyDialog model={modelName} load={() => callCommand(modelName, Number(record?.id), 'applied', {})}
+        onSend={send(dialogFor)} onClose={() => setDialogFor(null)} />
+    )}
+    {dialogFor?.dialog === 'refund' && (
+      <RefundDialog load={(body) => callCommand(modelName, Number(record?.id), 'refund_preview', body)}
         onSend={send(dialogFor)} onClose={() => setDialogFor(null)} />
     )}
     {dialogFor?.dialog === 'settle_charge' && <SettleChargeDialog onSend={send(dialogFor)} onClose={() => setDialogFor(null)} />}

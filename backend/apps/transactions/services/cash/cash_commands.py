@@ -4,7 +4,9 @@
                                              — everything but the money, for its id
     POST /wcapi/cash/<id>/charge_preview/    what a pay with this card would charge; writes nothing
     POST /wcapi/cash/<id>/pay/               charge it: {payment_method_token, charged: the total shown}
-    POST /wcapi/cash/<id>/refund/            refund it: {amount_cents?}
+    POST /wcapi/cash/<id>/refund_preview/    what is left to refund, and the parts of {amount_cents?}; writes nothing
+    POST /wcapi/cash/<id>/refund/            refund it: {amount_cents?}; a part of a payment that carried a surcharge
+                                             also says {money_cents, surcharge_cents}
     POST /wcapi/cash/<id>/settle_refund/     what the processor shows of a refund with no clear answer
     POST /wcapi/cash/_receive/<provider>/    the gateway tells us how a charge ended
 
@@ -505,6 +507,77 @@ def _refunds(cash) -> list:
     return list(meta.get('refunds') or [])
 
 
+def _whole_cents(ctx, name: str) -> Optional[int]:
+    """A number of cents the caller sent, or None where nothing was."""
+    sent = ctx.data.get(name)
+    if sent in (None, ''):
+        return None
+    try:
+        return int(str(sent))
+    except ValueError:
+        raise Refused(400, 'refund_amount', f'"{name}" is a whole number of cents: 5000 is 50.00. Nothing was refunded.',
+                      name) from None
+
+
+def _refund_cents(ctx) -> int:
+    """How much is asked back: what is left of the payment, where no amount is sent."""
+    from apps.transactions.services.cash.cash_pending import left_to_refund
+    left, asked = sum(left_to_refund(ctx.obj)), _whole_cents(ctx, 'amount_cents')
+    cents = left if asked is None else asked
+    if cents <= 0 or cents > left:
+        raise Refused(400, 'refund_amount',
+                      f'Cash {ctx.obj.pk} has {left / 100:.2f} left to refund; {cents / 100:.2f} '
+                      f'was asked.', {'left_cents': left, 'asked_cents': cents})
+    return cents
+
+
+def _is_split_chosen(cash, cents: int) -> bool:
+    """Whether a refund of ``cents`` leaves a choice: some of the payment stays, and both its parts have money left."""
+    from apps.transactions.services.cash.cash_pending import left_to_refund
+    left = left_to_refund(cash)
+    return cents < sum(left) and min(left) > 0
+
+
+def _surcharge_chosen(ctx, cents: int) -> int:
+    """How much of this refund is surcharge. The person says it, with how much is the customer's money, on a partial
+    refund of a payment that carried one (Bill, 2026-12-28, Q819: "requires user input"); otherwise there is one answer."""
+    from apps.transactions.services.cash.cash_pending import left_to_refund, split_in_proportion
+    cash = ctx.obj
+    money, surcharge = _whole_cents(ctx, 'money_cents'), _whole_cents(ctx, 'surcharge_cents')
+    (left_money, left_surcharge), shown = left_to_refund(cash), split_in_proportion(cash, cents)
+    if money is None and surcharge is None and not _is_split_chosen(cash, cents):
+        # All of it, or only one part has money left: that part gives it.
+        return shown[1]
+    in_proportion = {'money_cents': shown[0], 'surcharge_cents': shown[1],
+                     'left_money_cents': left_money, 'left_surcharge_cents': left_surcharge}
+    if money is None or surcharge is None:
+        raise Refused(400, 'refund_split_required',
+                      f'This payment carried a card surcharge. Say how much of the {cents / 100:.2f} is the customer\'s '
+                      f'money and how much is surcharge: in proportion it is {shown[0] / 100:.2f} and {shown[1] / 100:.2f} '
+                      f'(money_cents and surcharge_cents). Nothing was refunded.', in_proportion)
+    if money + surcharge != cents:
+        raise Refused(400, 'refund_split',
+                      f'{money / 100:.2f} of the customer\'s money and {surcharge / 100:.2f} of surcharge make '
+                      f'{(money + surcharge) / 100:.2f}, and the refund is {cents / 100:.2f}. Change one of them so that they '
+                      f'add up. Nothing was refunded.', in_proportion)
+    for name, part, left in (("the customer's money", money, left_money), ('the surcharge', surcharge, left_surcharge)):
+        if part < 0 or part > left:
+            raise Refused(400, 'refund_split',
+                          f'{part / 100:.2f} was asked from {name}, which has {left / 100:.2f} left to refund. Enter from 0.00 '
+                          f'to {left / 100:.2f} there and the rest in the other. Nothing was refunded.', in_proportion)
+    return surcharge
+
+
+def refund_preview(ctx) -> Dict[str, Any]:
+    """What the refund form shows: what is left to refund, and an amount's parts in proportion, for the person to change
+    where ``choose`` says there is a choice. Writes nothing (Bill, 2026-12-28, Q819)."""
+    from apps.transactions.services.cash.cash_pending import left_to_refund, split_in_proportion
+    cents = _refund_cents(ctx)
+    money, surcharge = split_in_proportion(ctx.obj, cents)
+    return {'left': sum(left_to_refund(ctx.obj)) / 100, 'refund': cents / 100, 'money': money / 100,
+            'surcharge': surcharge / 100, 'choose': _is_split_chosen(ctx.obj, cents)}
+
+
 def refund(ctx) -> Dict[str, Any]:
     cash = ctx.obj
     for owed in [r for r in _refunds(cash) if not r.get('reversed')]:
@@ -521,19 +594,15 @@ def refund(ctx) -> Dict[str, Any]:
         raise Refused(409, 'cash_not_refundable',
                       f'Cash {cash.pk} is {cash.status or "not charged"}; only a completed card '
                       f'payment can be refunded.', {'id': cash.pk, 'status': cash.status})
-    left = _cents(cash.amount) - sum(int(r.get('amount_cents') or 0) for r in _refunds(cash))
-    asked = ctx.data.get('amount_cents')
-    cents = left if asked in (None, '') else int(asked)
-    if cents <= 0 or cents > left:
-        raise Refused(400, 'refund_amount',
-                      f'Cash {cash.pk} has {left / 100:.2f} left to refund; {cents / 100:.2f} '
-                      f'was asked.', {'left_cents': left, 'asked_cents': cents})
+    cents = _refund_cents(ctx)
+    surcharge_cents = _surcharge_chosen(ctx, cents)
 
-    cash.add_audit_entry('refund_requested', {'amount_cents': cents, 'by': ctx.user_id})
+    cash.add_audit_entry('refund_requested', {'amount_cents': cents, 'surcharge_cents': surcharge_cents, 'by': ctx.user_id})
     # Written before the gateway is asked and taken off by its answer, so a second click, a time-out or a
     # crash in between leaves the Cash saying that a refund is out (Bill, 2026-12-28, Q789).
     # Its status says it too, for that is what accounting reads on its list: until there is an answer, it is unknown.
-    cash.metadata['refund_asked'] = {'amount_cents': cents, 'by': ctx.user_id, 'dt': timezone.now().isoformat()}
+    cash.metadata['refund_asked'] = {'amount_cents': cents, 'surcharge_cents': surcharge_cents, 'by': ctx.user_id,
+                                     'dt': timezone.now().isoformat()}
     cash.status = 'refund-unknown'
     cash.save(update_fields=['status', 'metadata', 'version', 'dt_modified'])
     cash_id, user_id = cash.pk, ctx.user_id
@@ -637,6 +706,7 @@ def record_refund(cash_id: int, cents: int, *, event_id: str,
     if any(r.get('event_id') == event_id for r in refunds):
         return None                                  # this refund is already recorded
     refunds.append({'event_id': event_id, 'amount_cents': cents, 'reversed': False,
+                    'surcharge_cents': _refund_asked(cash)['surcharge_cents'],       # as the person who asked chose
                     'dt': timezone.now().isoformat(), 'by': acted_by})
     total = sum(int(r['amount_cents']) for r in refunds)
     cash.metadata = {**(cash.metadata or {}), 'refunds': refunds}
@@ -651,12 +721,12 @@ def record_refund(cash_id: int, cents: int, *, event_id: str,
 @transaction.atomic
 def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = None) -> Decimal:
     """Take a recorded refund off the documents it was applied to. Money the Cash still
-    held unapplied is refunded first; only the rest was on a document. The surcharge was on
-    none, and goes back last (cash_pending.refund_split). Returns what was reversed."""
+    held unapplied is refunded first; only the rest was on a document. The refund's part of
+    the surcharge was on none (cash_pending.refund_parts). Returns what was reversed."""
     from apps.transactions.models import Cash
     from apps.transactions.services.cash import cash_door
     from apps.transactions.services.cash.cash_pending import (_applied,
-                                                              refresh_cash_available, refund_split,
+                                                              refresh_cash_available, refund_parts,
                                                               surcharge_in)
     from apps.transactions.services.cash.cash_pending_receipt import _applied as _applied_ap
 
@@ -665,10 +735,8 @@ def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = Non
     entry = next((r for r in refunds if r.get('event_id') == event_id), None)
     if entry is None or entry.get('reversed'):
         return Decimal('0')
-    other = sum(int(r.get('amount_cents') or 0) for r in refunds
-                if r is not entry) / Decimal(100)
-    before = refund_split(cash, other)[0]
-    owed = refund_split(cash, other + _d(entry['amount_cents']) / 100)[0] - before
+    before = sum(refund_parts(r)[0] for r in refunds if r is not entry) / Decimal(100)
+    owed = refund_parts(entry)[0] / Decimal(100)
     unapplied = (_d(cash.amount) - surcharge_in(cash) - _applied(cash_id=cash.pk)
                  + _applied_ap(cash_id=cash.pk) - before)
     left = owed - max(unapplied, Decimal('0'))
@@ -877,6 +945,8 @@ def register() -> None:
                      shows={'surcharge': 'amount', 'charged': 'amount'})
     register_command('cash', 'pay', pay, says=('is_cash_price', 'message'),
                      shows={'surcharge': 'amount', 'charged': 'amount'}, posts=PARTY_POSTS)
+    register_command('cash', 'refund_preview', refund_preview, says=('choose',),
+                     shows={'left': 'amount', 'refund': 'amount', 'money': 'amount', 'surcharge': 'amount'})
     register_command('cash', 'refund', refund, says=('message',), shows={'refund_cents': 'amount'},
                      posts=(*PARTY_POSTS, 'invoice', 'invoice_line'))
     register_command('cash', 'settle_refund', settle_refund, roles=access.ACCOUNTING_ROLES, says=('message',),

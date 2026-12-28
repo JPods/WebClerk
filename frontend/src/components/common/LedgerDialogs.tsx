@@ -1,5 +1,5 @@
 /**
- * The dialogs of the Workflow's ledger commands: unapply (cash, invoice), settle refund and charge (cash), reverse entry
+ * The dialogs of the Workflow's ledger commands: unapply (cash, invoice), refund, settle refund and charge (cash), reverse entry
  * (gl_journal) and journal entry (gl_account). Each gathers a command's body and stays open with what was typed when
  * the server refuses, showing its sentence. The server checks and calculates everything (Bill, 2026-12-28, Q787-Q789).
  *
@@ -25,6 +25,7 @@ export const applicationLabel = (a: Application, model: string): string => {
   return `${formatCurrency(a.amount)} · ${other}${a.state === 'pending' ? ' (queued)' : ''}`;
 };
 
+const INPUT = 'w-full px-2 py-1 text-sm rounded border db-border-all db-bg-surface db-text';
 const REASON: RelatedField = { name: 'reason', label: 'reason', kind: 'textarea', required: true };
 
 export const UnapplyDialog: React.FC<DialogProps & { model: string; load: () => Promise<{ applications: Application[] }> }> =
@@ -48,6 +49,79 @@ export const UnapplyDialog: React.FC<DialogProps & { model: string; load: () => 
           if (!some) throw new Error(failed || `Nothing is applied on this ${model}.`);
           await onSend({ application: Number(v.application), reason: v.reason });
         }} />
+    );
+  };
+
+/** What cash~refund_preview answers: what is left, and the amount's two parts in proportion. */
+export interface RefundPreview { left: number; refund: number; money: number; surcharge: number; choose: boolean }
+
+const cents = (typed: string): number => Math.round(Number(typed) * 100);
+const REFUND_FIELDS = { amount: 'amount', money: "customer's money", surcharge: 'surcharge' } as const;
+
+/** Refund a card payment. Of one that carried a surcharge, a part refund shows how much is the customer's money and how
+ *  much is surcharge, in proportion until the person changes it (Bill, 2026-12-28, Q819). The server says the parts. */
+export const RefundDialog: React.FC<DialogProps & { load: (body: Record<string, unknown>) => Promise<RefundPreview> }> =
+  ({ load, onSend, onClose }) => {
+    const [shown, setShown] = useState<RefundPreview | null>(null);
+    const [typed, setTyped] = useState({ amount: '', money: '', surcharge: '' });
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const split = !!shown?.choose;
+    const read = async (body: Record<string, unknown>) => {
+      setBusy(true);
+      setError('');
+      try {
+        const parts = await load(body);
+        setShown(parts);
+        setTyped({ amount: parts.refund.toFixed(2), money: parts.money.toFixed(2), surcharge: parts.surcharge.toFixed(2) });
+      } catch (e) {
+        setShown(null);
+        setError(refusedFrom(e, 'Not read').message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    useEffect(() => { read({}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    // The parts belong to the amount they were read for: another amount is read again before it can be sent.
+    const isRead = !!shown && cents(typed.amount) === cents(String(shown.refund));
+    const refund = async () => {
+      setBusy(true);
+      setError('');
+      try {
+        await onSend({ amount_cents: cents(typed.amount),
+          ...(split && { money_cents: cents(typed.money), surcharge_cents: cents(typed.surcharge) }) });
+        onClose();
+      } catch (e: any) {
+        setError(e?.message || 'Not refunded');
+      } finally {
+        setBusy(false);
+      }
+    };
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center" role="dialog" aria-label="Refund card">
+        <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+        <div className="relative db-bg-surface db-text rounded-lg shadow-xl w-full max-w-md mx-4 px-5 py-4">
+          <h2 className="text-base font-semibold">Refund card</h2>
+          <div className="text-xs db-text-muted mb-3">
+            {shown && `${formatCurrency(shown.left)} is left to refund. `}The money goes back to the card, and its invoice is open for it again.
+          </div>
+          {(Object.keys(REFUND_FIELDS) as (keyof typeof REFUND_FIELDS)[]).filter((name) => name === 'amount' || split).map((name) => (
+            <div key={name} className="mb-2">
+              <label className="block text-xs db-text-muted mb-1" htmlFor={`rf-${name}`}>{REFUND_FIELDS[name]}</label>
+              <input id={`rf-${name}`} className={INPUT} type="number" min="0" step="0.01" value={typed[name]}
+                onChange={(e) => setTyped((held) => ({ ...held, [name]: e.target.value }))}
+                onBlur={name === 'amount' ? () => { if (!isRead && typed.amount) read({ amount_cents: cents(typed.amount) }); } : undefined} />
+            </div>
+          ))}
+          {split && <div className="text-xs db-text-muted mb-2">This payment carried a card surcharge. The two parts add up to the refund; change them if it should be otherwise.</div>}
+          {error && <div role="alert" className="mb-2 text-sm db-text-red">{error}</div>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="px-3 py-1.5 text-sm db-text-muted" onClick={onClose}>Cancel</button>
+            <button type="button" disabled={busy || !isRead} onClick={refund} className="px-3 py-1.5 text-sm rounded disabled:opacity-50"
+              style={{ background: 'var(--db-btn-primary)', color: 'var(--db-btn-primary-text)' }}>Refund</button>
+          </div>
+        </div>
+      </div>
     );
   };
 
@@ -83,7 +157,6 @@ export const ReverseEntryDialog: React.FC<DialogProps & { entry: string }> = ({ 
 
 interface Line { account: string; debit: string; credit: string }
 const EMPTY: Line = { account: '', debit: '', credit: '' };
-const INPUT = 'w-full px-2 py-1 text-sm rounded border db-border-all db-bg-surface db-text';
 
 /** The lines as sent: one with nothing typed on it is not a line. */
 export const typedLines = (lines: Line[]) => lines

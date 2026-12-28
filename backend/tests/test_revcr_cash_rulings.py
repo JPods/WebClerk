@@ -89,7 +89,7 @@ def test_partial_refund_with_surcharge(invoice, gateway, dual_pricing, django_ca
     cash = _payservice_cash(invoice)
     with django_capture_on_commit_callbacks(execute=True):
         verbs.run(SYS, 'pay', 'cash', {'id': cash.pk, 'payment_method_token': 'pm-1', 'amount': '100.00', 'charged': 103.5})
-    _refund_answer(cash, django_capture_on_commit_callbacks, amount_cents=5000)
+    _refund_answer(cash, django_capture_on_commit_callbacks, amount_cents=5000, money_cents=4831, surcharge_cents=169)
     say('after refund of 50.00 of 103.50')
     books(cash)
 

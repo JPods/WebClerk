@@ -88,4 +88,48 @@ describe('the ledger commands of the workflow list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Record' }));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/cash/7/settle_charge/', { outcome: 'charged', reference: 'txn-9' }));
   });
+
+  const card = { status: 'complete', gateway_transaction_id: 'txn-1' };
+  const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const button = () => screen.getByRole('button', { name: 'Refund' }) as HTMLButtonElement;
+
+  it('a refund is offered for a completed card payment only', () => {
+    for (const status of ['complete', 'partially-refunded']) { expect(show('cash', { ...card, status })).toContain('refund'); cleanup(); }
+    for (const record of [{ status: 'complete' }, { ...card, status: 'refunded' }, { ...card, status: 'refund-unknown' }]) {
+      expect(show('cash', record)).not.toContain('refund'); cleanup();
+    }
+  });
+
+  it('a part refund of a surcharged payment shows both parts as the server gives them, to be changed', async () => {
+    post.mockResolvedValueOnce(answers({ left: 103.5, refund: 103.5, money: 100, surcharge: 3.5, choose: false }));
+    show('cash', card);
+    choose('refund');
+    expect(await screen.findByText(/\$103\.50 is left to refund/)).toBeTruthy();
+    expect(screen.queryByLabelText('surcharge')).toBeNull();                        // all of it: nothing to choose
+    post.mockResolvedValueOnce(answers({ left: 103.5, refund: 50, money: 48.31, surcharge: 1.69, choose: true }));
+    type('amount', '50');
+    expect(button().disabled).toBe(true);                                           // its parts are not read yet
+    fireEvent.blur(screen.getByLabelText('amount'));
+    expect((await screen.findByLabelText('surcharge') as HTMLInputElement).value).toBe('1.69');
+    expect(post).toHaveBeenLastCalledWith('/wcapi/cash/7/refund_preview/', { amount_cents: 5000 });
+    type("customer's money", '50'); type('surcharge', '1');
+    post.mockRejectedValueOnce({ response: { status: 400, data: { message: 'Change one of them zz', error: { code: 'refund_split' } } } });
+    fireEvent.click(button());
+    expect(await screen.findByText(/Change one of them zz/)).toBeTruthy();
+    type('surcharge', '0');
+    post.mockResolvedValueOnce(answers({ refund_cents: 5000, message: '' }));
+    fireEvent.click(button());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(post).toHaveBeenLastCalledWith('/wcapi/cash/7/refund/', { amount_cents: 5000, money_cents: 5000, surcharge_cents: 0 });
+  });
+
+  it('a payment with no surcharge sends the amount alone', async () => {
+    post.mockResolvedValueOnce(answers({ left: 100, refund: 100, money: 100, surcharge: 0, choose: false }));
+    show('cash', card);
+    choose('refund');
+    await screen.findByText(/\$100\.00 is left/);
+    post.mockResolvedValueOnce(answers({ refund_cents: 10000, message: '' }));
+    fireEvent.click(button());
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith('/wcapi/cash/7/refund/', { amount_cents: 10000 }));
+  });
 });
