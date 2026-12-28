@@ -873,7 +873,6 @@ _ACTION_DISPATCH = {
     "transfer_credit": lambda p: __import__('apps.transactions.services.cash.cash_pending', fromlist=['transfer_credit']).transfer_credit(p['credit_invoice_id'], p['invoice_id'], p['amount'], p.get('reason', '')),
     # ── Commission ──
     "populate_commission": lambda p: __import__('apps.transactions.services.pricing.commission_compute', fromlist=['populate_transaction_commission']).populate_transaction_commission(p['transaction_id'], p['model_name']),
-    "accrue_commission": lambda p: __import__('apps.transactions.services.pricing.commission_compute', fromlist=['accrue_commission']).accrue_commission(p['transaction_id'], p['model_name']),
     "get_commission_report": lambda p: __import__('apps.transactions.services.pricing.commission_compute', fromlist=['get_commission_report']).get_commission_report(p['period_start'], p['period_end'], p.get('rep_id'), p.get('model_name', 'invoice')),
     # ── Vendor Scorecard ──
     "compute_vendor_scorecard": lambda p: __import__('apps.orgs.services.vendor_scorecard', fromlist=['compute_vendor_scorecard']).compute_vendor_scorecard(p['vendor_id'], p.get('period_days', 90)),
@@ -1098,7 +1097,7 @@ ACCOUNTS_WRITE_ACTIONS = frozenset({
     "journalize_selected", "force_to_balance",
     "close_period", "reopen_period", "send_period", "reconcile_period",
     "approve_small_sting", "reject_small_sting",
-    "populate_commission", "accrue_commission", "accrue_manufacturer_rebate",
+    "populate_commission", "accrue_manufacturer_rebate",
 })
 
 #: Actions that read accounts (receivables, payables, journals, cash, commissions): employees.

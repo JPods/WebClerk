@@ -741,12 +741,14 @@ def _stage_cash_gl_accounts(cash) -> None:
 
 
 def reverse_gl_entries(instance, reason: str = '', event_id: str | None = None,
-                       accounts=None) -> int:
+                       accounts=None, source_model: str = '') -> int:
     """Create contra entries that reverse the standing GL postings for an instance.
 
     ``event_id`` narrows it to one event's rows (a workorder line event, an inventory
     movement), leaving the record's other events standing; ``accounts`` narrows it to the rows
-    on those accounts (a restatement that corrects one part of a posting, e.g. its COGS).
+    on those accounts (a restatement that corrects one part of a posting, e.g. its COGS);
+    ``source_model`` names the rows a document posts beside its own entry (an invoice's commission,
+    'invoice_commission').
 
     USER-INITIATED ACTION — called when a journalized record needs correction.
     The original entries stay as permanent record; reversal creates mirror
@@ -760,7 +762,7 @@ def reverse_gl_entries(instance, reason: str = '', event_id: str | None = None,
     GlJournal = dj_apps.get_model('accounts', 'GlJournal')
 
     source_id = instance.pk
-    source_model = instance._meta.model_name
+    source_model = source_model or instance._meta.model_name
 
     originals = GlJournal.objects.filter(
         source_id=source_id,

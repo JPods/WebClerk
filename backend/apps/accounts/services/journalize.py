@@ -644,15 +644,19 @@ def journalize_invoice(invoice_id: int) -> dict:
     if comm.get('reps') and not comm.get('accrued'):
         try:
             from apps.transactions.services.pricing.commission_compute import accrue_commission
-            commission_result = accrue_commission(invoice_id, 'invoice')
-            created += commission_result.get('created', 0)
-            posting_list.extend(commission_result.get('entries', []))
-        except Exception:
-            pass  # commission accrual failure should not block invoice journalization
+            commission_result = accrue_commission(invoice_id)
+        except Exception as e:      # commission does not block the invoice's own entry; it is told
+            logger.exception('commission of invoice %s was not posted', invoice_id)
+            commission_result = {'error': str(e)}
+        created += commission_result.get('created', 0)
+        posting_list.extend(commission_result.get('entries', []))
 
     result = {'created': created, 'postings': posting_list, 'invoice_ida': invoice.ida}
     if commission_result:
         result['commission_accrued'] = commission_result.get('total_accrued', 0)
+        if commission_result.get('error'):
+            result['messages'] = [f"The commission was not posted: {commission_result['error']}. Once that is "
+                                  f"corrected, unjournalize the invoice and journalize it again."]
     return result
 
 

@@ -11,7 +11,9 @@ for wholesale = 7% effective rate. This handles the reality that margins differ
 by price level, so commissions should too.
 
 Commission flows: quote → order → invoice. Set on quote, carried forward.
-Accrued on invoice journalize. Reversed on return/credit.
+Posted to the GL in one place, when the invoice is journalized (accrue_commission), and taken back in
+one place, when it is unjournalized (reverse_commission). Its rows carry source_model
+'invoice_commission'; while any of them stands, commission is not set again nor posted again.
 
 Users WILL override defaults. Design for it — every field is overridable at
 the line level, and the header aggregates from lines.
@@ -290,11 +292,35 @@ def calculate_line_commission(
     }
 
 
+def standing_commission(model_name: str, pk: int) -> list:
+    """The commission rows this document posted to the GL that no reversal has taken back."""
+    GlJournal = dj_apps.get_model('accounts', 'GlJournal')
+    rows = GlJournal.objects.filter(source_model=f'{model_name}_commission', source_id=pk)
+    taken_back = GlJournal.objects.filter(reversal_of__in=rows.values('pk')).values('reversal_of')
+    return list(rows.exclude(pk__in=taken_back).order_by('pk'))
+
+
+def _refuse_if_posted(header, model_name: str) -> None:
+    """Commission that is in the GL is not set again: the document would say one figure and the GL
+    another, and the next journalize would post it a second time."""
+    from apps.core.services.door import Refused
+    if not (getattr(header, 'dt_journaled', 0) or (header.commission or {}).get('accrued')
+            or standing_commission(model_name, header.pk)):
+        return
+    coach = ('Unjournalize the invoice first, with the reason; that takes its commission back out of the GL.'
+             if model_name == 'invoice' else
+             'Set the commission on its invoice; what this document posted is corrected by a journal entry.')
+    raise Refused(409, 'commission_posted',
+                  f'{model_name} {header.ida or header.pk} has posted its commission or is journalized, so its '
+                  f'commission was not changed. {coach}', {'model_name': model_name, 'id': header.pk})
+
+
+@transaction.atomic
 def populate_transaction_commission(transaction_id: int, model_name: str) -> dict:
     """Auto-populate commission on a transaction from customer's rep assignments.
 
     Reads customer → reps → rep configs → calculates per line → aggregates to header.
-    Does NOT overwrite lines that already have override=True.
+    Does NOT overwrite lines that already have override=True. Refused once the commission is posted.
 
     Args:
         transaction_id: PK of the transaction (order, quote, invoice, purchase)
@@ -318,9 +344,10 @@ def populate_transaction_commission(transaction_id: int, model_name: str) -> dic
     LineModel = dj_apps.get_model(l_app, l_model)
 
     try:
-        header = HeaderModel.objects.get(pk=transaction_id)
+        header = HeaderModel.objects.select_for_update().get(pk=transaction_id)
     except HeaderModel.DoesNotExist:
         return {'error': f'{model_name} {transaction_id} not found'}
+    _refuse_if_posted(header, model_name)
 
     # Get reps for this customer
     customer_id = header.customer_id
@@ -421,8 +448,9 @@ def populate_transaction_commission(transaction_id: int, model_name: str) -> dic
     }
 
 
-def accrue_commission(transaction_id: int, model_name: str) -> dict:
-    """Accrue commission to GL — fires after invoice journalize.
+def accrue_commission(invoice_id: int) -> dict:
+    """Post an invoice's commission to the GL. Called by journalize_invoice, and by nothing else: a
+    sale's commission is posted once, with its invoice, so an order never posts any (L2p-002).
 
     Creates GL entries: Commission Expense (debit) / Commission Payable (credit)
     per rep. Marks commission as accrued.
@@ -430,21 +458,12 @@ def accrue_commission(transaction_id: int, model_name: str) -> dict:
     Returns: {created: int, entries: [{rep, account, debit, credit}]}
     """
     GlJournal = dj_apps.get_model('accounts', 'GlJournal')
-
-    model_map = {
-        'invoice': ('transactions', 'Invoice'),
-        'order': ('transactions', 'Order'),
-    }
-    if model_name not in model_map:
-        return {'created': 0, 'error': 'Commission accrual only on invoices/orders'}
-
-    app, model = model_map[model_name]
-    Model = dj_apps.get_model(app, model)
-
-    try:
-        header = Model.objects.get(pk=transaction_id)
-    except Model.DoesNotExist:
-        return {'created': 0, 'error': f'{model_name} {transaction_id} not found'}
+    Invoice = dj_apps.get_model('transactions', 'Invoice')
+    header = Invoice.objects.get(pk=invoice_id)
+    if not header.dt_journaled:
+        return {'created': 0, 'error': f'Invoice {header.ida} is not journalized; its commission posts with it'}
+    if standing_commission('invoice', invoice_id):
+        return {'created': 0, 'error': f'The commission of invoice {header.ida} is already in the GL'}
 
     comm = header.commission or {}
     if comm.get('accrued'):
@@ -509,8 +528,8 @@ def accrue_commission(transaction_id: int, model_name: str) -> dict:
                 credit=None,
                 source='automation',
                 type='general',
-                source_id=transaction_id,
-                source_model=f'{model_name}_commission',
+                source_id=invoice_id,
+                source_model='invoice_commission',
                 metadata=rep_meta,
             )
             entries.append({'rep': rep_name, 'account': comm_expense, 'debit': amount, 'credit': 0})
@@ -523,8 +542,8 @@ def accrue_commission(transaction_id: int, model_name: str) -> dict:
                 credit=amount,
                 source='automation',
                 type='general',
-                source_id=transaction_id,
-                source_model=f'{model_name}_commission',
+                source_id=invoice_id,
+                source_model='invoice_commission',
                 metadata=rep_meta,
             )
             entries.append({'rep': rep_name, 'account': comm_payable, 'debit': 0, 'credit': amount})
@@ -534,9 +553,21 @@ def accrue_commission(transaction_id: int, model_name: str) -> dict:
         comm['accrued'] = True
         comm['dt_accrued'] = _now_ms()
         header.commission = comm
-        Model.objects.filter(pk=transaction_id).update(commission=comm, dt_modified=_now_ms())
+        Invoice.objects.filter(pk=invoice_id).update(commission=comm, dt_modified=_now_ms())
 
     return {'created': created, 'entries': entries, 'total_accrued': comm.get('total', 0)}
+
+
+def reverse_commission(invoice, reason: str) -> int:
+    """Take an invoice's standing commission rows back out of the GL (mirror entries) and clear its
+    posted mark on the record given, which the caller saves: the lines' commission is then worked
+    out again as the invoice is corrected, and journalizing posts the corrected figure. Every
+    standing row goes, so a commission an older version posted twice is taken back whole."""
+    from apps.accounts.services.ledger_balance import reverse_gl_entries
+    count = reverse_gl_entries(invoice, reason=reason, source_model='invoice_commission')
+    if isinstance(invoice.commission, dict) and invoice.commission.get('accrued'):
+        invoice.commission = {**invoice.commission, 'accrued': False, 'dt_accrued': 0}
+    return count
 
 
 # ---------------------------------------------------------------------------
