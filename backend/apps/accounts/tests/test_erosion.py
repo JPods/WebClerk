@@ -37,50 +37,38 @@ def org():
     )
 
 
+def _document(name, org, cost, qty=10, parent=None, extra=0, **price):
+    """A document of ``qty`` units at $100 that cost ``cost`` each, made from ``parent`` line for line;
+    ``extra`` more lines of the same."""
+    from django.apps import apps
+    behind = list(parent.lines.order_by('pk')) if parent else []
+    document = apps.get_model('transactions', name).objects.create(
+        status='planned', customer=org, parent_id=parent and parent.pk,
+        parent_model=parent._meta.model_name if parent else '')
+    for i in range(1 + extra):
+        document.lines.create(
+            quantity={'active': qty}, price={'unit': 100, 'precision': 2, **price}, cost={'unit': cost},
+            parent_line_id=behind[i].pk if i < len(behind) else None)
+    document.refresh_from_db()
+    return document
+
+
 @pytest.fixture
 def quote(org):
-    """Create a quote with 40% margin."""
-    from apps.transactions.models import Quote
-    return Quote.objects.create(
-        status='planned',
-        customer=org,
-        totals={
-            'amount': 1000, 'discount': 0, 'total': 1000,
-            'cost': 600, 'margin': 400, 'margin_pc': 40,
-        },
-    )
+    """A quote with 40% margin."""
+    return _document('Quote', org, 60)
 
 
 @pytest.fixture
 def order_from_quote(org, quote):
-    """Create an order linked to quote with 35% margin (eroded by 5pp)."""
-    from apps.transactions.models import Order
-    return Order.objects.create(
-        status='planned',
-        customer=org,
-        parent_id=quote.id,
-        parent_model='quote',
-        totals={
-            'amount': 1000, 'discount': 0, 'total': 1000,
-            'cost': 650, 'margin': 350, 'margin_pc': 35,
-        },
-    )
+    """An order made from the quote with 35% margin (eroded by 5pp)."""
+    return _document('Order', org, 65, parent=quote)
 
 
 @pytest.fixture
 def invoice_from_order(org, order_from_quote):
-    """Create an invoice linked to order with 31% margin (eroded further)."""
-    from apps.transactions.models import Invoice
-    return Invoice.objects.create(
-        status='planned',
-        customer=org,
-        parent_id=order_from_quote.id,
-        parent_model='order',
-        totals={
-            'amount': 1000, 'discount': 0, 'total': 1000,
-            'cost': 690, 'margin': 310, 'margin_pc': 31,
-        },
-    )
+    """An invoice made from the order with 31% margin (eroded further)."""
+    return _document('Invoice', org, 69, parent=order_from_quote)
 
 
 @pytest.fixture
@@ -156,21 +144,43 @@ class TestMarginErosion:
 
     def test_no_erosion_when_margin_improves(self, org):
         """If invoice margin is higher than order, no erosion should be recorded."""
-        from apps.transactions.models import Order, Invoice
         from apps.accounts.services.value_erosion import detect_margin_erosion
 
-        order = Order.objects.create(
-            status='planned', customer=org,
-            totals={'total': 1000, 'cost': 700, 'margin': 300, 'margin_pc': 30},
-        )
-        invoice = Invoice.objects.create(
-            status='planned', customer=org,
-            parent_id=order.id, parent_model='order',
-            totals={'total': 1000, 'cost': 600, 'margin': 400, 'margin_pc': 40},
-        )
+        invoice = _document('Invoice', org, 60, parent=_document('Order', org, 70))
+        assert detect_margin_erosion(invoice) == []
 
-        events = detect_margin_erosion(invoice)
-        assert events == []
+    def test_a_partial_invoice_loses_nothing(self, org):
+        """Four of ten units, and one line of two, at the margin ordered: nothing was lost (L2c-047)."""
+        from apps.accounts.services.value_erosion import detect_margin_erosion
+
+        order = _document('Order', org, 70, parent=_document('Quote', org, 70, extra=1), extra=1)
+        assert detect_margin_erosion(_document('Invoice', org, 70, qty=4, parent=order)) == []
+
+    def test_a_partial_invoice_loses_what_its_own_units_lost(self, org):
+        """Four units ordered to make 30 each and invoiced to make 20 each lost 40, not the order's rest."""
+        from apps.accounts.services.value_erosion import detect_margin_erosion
+
+        events = detect_margin_erosion(_document('Invoice', org, 80, qty=4, parent=_document('Order', org, 70)))
+        assert [(e.amount, e.amount_pct, e.category) for e in events] == [(Decimal('40'), Decimal('0.1'), 'margin')]
+
+    def test_a_discount_on_the_invoice_is_named(self, org):
+        from apps.accounts.services.value_erosion import detect_margin_erosion
+
+        events = detect_margin_erosion(_document('Invoice', org, 70, parent=_document('Order', org, 70),
+                                                 discount_percent=5))
+        assert [(e.amount, e.category) for e in events] == [(Decimal('50'), 'discount')]
+
+    def test_a_loss_that_is_gone_is_taken_back(self, org, invoice_from_order):
+        from apps.accounts.services.value_erosion import detect_margin_erosion
+        from apps.accounts.models import Erosion
+
+        assert detect_margin_erosion(invoice_from_order)
+        line = invoice_from_order.lines.get()
+        line.cost = {**line.cost, 'unit': 50}
+        line.save()
+        invoice_from_order.refresh_from_db()
+        assert detect_margin_erosion(invoice_from_order) == []
+        assert not Erosion.objects.filter(source_model='invoice', source_id=invoice_from_order.pk).exists()
 
     def test_idempotent_replace(self, invoice_from_order, order_from_quote):
         """Running detect_margin_erosion twice replaces, not duplicates."""
