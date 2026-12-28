@@ -181,6 +181,20 @@ def _lookup_from_setting(state: str) -> Optional[Dict[str, Any]]:
 # TaxJurisdiction record lookup (local overrides)
 # ---------------------------------------------------------------------------
 
+#: The states with no sales tax. A sale shipped to one is charged none, whatever the company's default is
+#: (Bill, 2026-12-28, Q810: "yes, no tax"). A place in one that does tax, a borough in Alaska, is a jurisdiction
+#: of its own that the customer names.
+NO_SALES_TAX = frozenset({'AK', 'DE', 'MT', 'NH', 'OR'})
+
+
+def _no_sales_tax(state: str) -> Optional[Dict[str, Any]]:
+    code = (state or '').strip().upper()
+    if code not in NO_SALES_TAX:
+        return None
+    return {'id': 0, 'name': f'US_{code}', 'tax_name': 'No sales tax', 'sales_rate': 0.0, 'cost_rate': 0.0,
+            'shipping_rate': 0.0, 'gl_account_payable': '', 'service_provider': '', 'source': 'no_sales_tax'}
+
+
 def _company_default_jurisdiction_id() -> int:
     """company profile config.tax.default_jurisdiction_id (0 when unset)."""
     Setting = apps.get_model('core', 'Setting')
@@ -257,8 +271,9 @@ def lookup_tax_jurisdiction(
 
     Priority:
       1. TaxJurisdiction record matching the id, name, or state (local override)
-      2. Company default jurisdiction (company profile config.tax.default_jurisdiction_id)
-      3. Setting record (WC_HQ synced state rates)
+      2. A state with no sales tax: 0
+      3. Company default jurisdiction (company profile config.tax.default_jurisdiction_id)
+      4. Setting record (WC_HQ synced state rates)
 
     If zip_code is provided and state is not, state is derived from ZIP.
     """
@@ -272,6 +287,7 @@ def lookup_tax_jurisdiction(
         jurisdiction_name=jurisdiction_name,
         jurisdiction_id=jurisdiction_id,
     )
+    result = result or _no_sales_tax(state)
     if result:
         result['resolved_state'] = state
         return result
