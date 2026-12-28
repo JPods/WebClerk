@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+from types import SimpleNamespace
 from typing import Any
 
 from pydantic import ValidationError as PydanticValidationError
@@ -36,12 +37,25 @@ def _load_schema_classes(model_name: str) -> dict[str, type]:
     return classes
 
 
-def fields_to_check(model_name: str, keys) -> set[str]:
-    """The fields of a payload whose content validate_envelope checks. A serial's dates are checked however
-    they are sent, a dotted path (warranty.dt_end) included."""
-    if model_name == 'serial':
-        keys = {re.split(r'[.\[]', key, maxsplit=1)[0] for key in keys}
-    return set(keys) & {'metadata', 'config', 'refs', 'prefs', *(('warranty',) if model_name == 'serial' else ())}
+CHECKED = ('metadata', 'config', 'refs', 'prefs', 'warranty')     # warranty: a serial's (_load_schema_classes)
+
+
+def refused_by_schema(obj, model_name: str, data: dict, was: dict) -> str | None:
+    """What the save sent into the record's envelopes that their schemas refuse, in words, or None.
+
+    An envelope sent whole is judged whole. One reached by a dotted path (config.ui.theme) is judged as it
+    now stands, less what was already wrong with it (``was``: the stored values): a path that adds an
+    undeclared key is refused as the same key sent whole is (L9-026), and one that touches something else
+    on a record stored before its schema knew the key is not held up by it."""
+    whole = set(data) & set(CHECKED)
+    reached = {re.split(r'[.\[]', key, maxsplit=1)[0] for key in data} & set(CHECKED) - whole
+    violations = validate_envelope(obj, model_name, whole)
+    if reached:
+        def faults(record):
+            return {(v['field'], v['details'].get('type', '')): v for v in validate_envelope(record, model_name, reached)}
+        before = faults(SimpleNamespace(**{field: was.get(field) for field in reached}))
+        violations += [v for key, v in faults(obj).items() if key not in before]
+    return _in_words(model_name, violations)
 
 
 def validate_envelope(
@@ -102,21 +116,9 @@ def validate_envelope(
     return violations
 
 
-def validate_and_reject(
-    obj,
-    model_name: str,
-    fields_written: set[str] | None = None,
-) -> str | None:
-    """Validate envelopes; return error message string if invalid, None if ok.
-
-    Convenience wrapper for save_view — call after field assignment,
-    before obj.save(). Returns a single error string suitable for
-    api_response(message=...).
-    """
-    violations = validate_envelope(obj, model_name, fields_written)
+def _in_words(model_name: str, violations: list) -> str | None:
     if not violations:
         return None
-
     # Build human-readable message
     parts = []
     for v in violations[:5]:  # cap at 5 to avoid huge responses
