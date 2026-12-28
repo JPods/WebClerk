@@ -256,6 +256,40 @@ def test_on_live_data_found_stock_with_no_average_comes_in_at_0_and_is_reported_
     assert again.pk != action.pk
 
 
+@pytest.mark.parametrize('first, cost', [(None, 5.0), (2.0, 5.0), (2.0, 0)])
+def test_a_new_cost_does_not_ride_in_with_more_found(first, cost):
+    """Review of fix/rulings2, R2: 3 found, then 4 at another cost in one save. The line said 5 and its
+    first layer the old cost."""
+    from apps.core.services.door import Refused
+    item = _never_bought()
+    line, _said = _saved_through_the_door(item, 'adjust', 3, first)
+    with pytest.raises(Refused) as refused:
+        _saved_through_the_door(item, 'adjust', 4, cost, line=line)
+    assert refused.value.code == 'found_cost_fixed' and 'Value Found Stock' in refused.value.message
+    line.refresh_from_db()
+    assert (line.quantity['active'], line.cost['unit'], _layer_unit(line)) == (3, first or 0, first or 0)
+
+
+@pytest.mark.parametrize('first', [None, 2.0])
+def test_more_found_comes_in_at_the_cost_the_line_has(first):
+    """The average has moved since: more found on a line whose stock is in at 0 stays at 0 with it."""
+    from apps.products.models.inventory_layer import InventoryLayer
+    item = _never_bought()
+    line, _said = _saved_through_the_door(item, 'adjust', 3, first)
+    _saved_through_the_door(item, 'adjust', 5, 10.0)
+    line, said = _saved_through_the_door(item, 'adjust', 4, line=line)
+    units = {layer.cost['landed'] for layer in InventoryLayer.objects.filter(parent_model='workorderline', parent_id=line.pk)}
+    line.refresh_from_db()
+    assert units == {line.cost['unit']} == {first or 0}
+    assert bool(said) == (first is None)
+
+
+def _never_bought():
+    from tests.test_workorder_build import _item
+    _item('Other', stock='1', cost='1')                         # a warehouse to land in
+    return _item('Never bought', cost='6')
+
+
 @pytest.mark.parametrize('cost', [0, 5.0])
 def test_the_cost_of_found_stock_already_in_does_not_change_on_the_line(cost):
     """Review of fix/s1-stock, A4: the line read 0 while its layer held 2.00."""

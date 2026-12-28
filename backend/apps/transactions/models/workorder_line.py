@@ -3,6 +3,11 @@ from decimal import Decimal
 from django.db import models
 from .base_line_model import BaseExecLineModel, EVENTS_HELP, default_events
 
+#: How stock found at 0 is given its cost (item~value_found, found_stock_cost.py).
+VALUE = 'accounting or an admin opens the item and chooses Workflow, Value Found Stock.'
+REVALUE = ('stock found at 0 is valued on its item (accounting or an admin: Workflow, Value Found Stock); for any '
+           'other cost, adjust the stock out, then in again with the right cost.')
+
 
 class WorkOrderLine(BaseExecLineModel):
     """A line of work: what to produce, or what to count.
@@ -116,21 +121,19 @@ class WorkOrderLine(BaseExecLineModel):
         worth = resolve_cost(line_item_id(self), basis='avg')
         return worth if worth.basis == 'avg' or is_demo() else None
 
-    def _keep_landed_cost(self, cost, more) -> None:
-        """The cost of found stock is the cost its layer landed at. Once it is in stock and no more is
-        found, another cost on the line would leave the line and its layer telling two values."""
-        quantity = self.quantity if isinstance(self.quantity, dict) else {}
-        was = getattr(self, '_loaded', None)
-        if (more > 0 or not was or not self._found(self.line_type, was['active'], was['staged'])
-                or not self._found(self.line_type, quantity.get('active'), quantity.get('staged'))):
+    def _keep_landed_cost(self, cost, was_found: float) -> None:
+        """The cost of found stock is the cost its layer landed at. While any of it is in stock, another
+        cost on the line would leave the line and that layer telling two values, whether or not more is
+        found in the same save: more found on this line comes in at the line's cost."""
+        if not was_found or not self.found_qty:
             return
         held = type(self).objects.filter(pk=self.pk).values_list('cost', flat=True).first() or {}
         if round(float(cost.get('unit') or 0) - float(held.get('unit') or 0), 4):
             from apps.core.services.door import Refused
             raise Refused(409, 'found_cost_fixed',
                           f'Line {self.line_number or self.pk}: this stock is already in at the cost it was found at, '
-                          'and a cost typed here does not reach it. To change it, adjust the stock out, then in '
-                          'again with the right cost.', {'line_id': self.pk})
+                          'and a cost typed here does not reach it. More stock found at another cost goes on a new '
+                          f'line. To change what is in: {REVALUE}', {'line_id': self.pk})
 
     def _cost_correction(self) -> bool:
         """Found stock with no unit cost, or a unit cost of 0, is valued at the item's average and the
@@ -145,20 +148,23 @@ class WorkOrderLine(BaseExecLineModel):
             return False
         cost = self.cost if isinstance(self.cost, dict) else {}
         was = None if self._state.adding else getattr(self, '_loaded', None)
-        more = round(self.found_qty - (self._found(self.line_type, was['active'], was['staged']) if was else 0.0), 6)
-        self._keep_landed_cost(cost, more)
+        was_found = self._found(self.line_type, was['active'], was['staged']) if was else 0.0
+        more = round(self.found_qty - was_found, 6)
+        self._keep_landed_cost(cost, was_found)
         if float(cost.get('unit') or 0) or more <= 0:
             return False
-        worth = self.found_cost()
+        # Stock this line found earlier is in at 0: what it finds now stands with it, and all of it is
+        # given its cost at once. The item's average, put on the line, would not be that layer's cost.
+        worth = None if was_found else self.found_cost()
         item = self.item if isinstance(self.item, dict) else {}
         name = item.get('ida_item') or item.get('description') or f'Item {line_item_id(self)}'
         redo = 'adjust them out, then in again with the right cost.'
         if worth is None:
             self._found_unvalued = more
-            said = (f'The item has no average cost, so they are in stock at 0 and the admins are told. '
-                    f'To value them, {redo}')
+            why = 'This line\'s stock is in at 0 already' if was_found else 'The item has no average cost'
+            said = f'{why}, so they are in stock at 0 and the admins are told. To value them: {VALUE}'
         elif worth.basis == 'none':
-            said = f'The item has no cost to use, so they are in stock at 0. To value them, {redo}'
+            said = f'The item has no cost to use, so they are in stock at 0. To value them: {VALUE}'
         elif worth.basis == 'avg':
             said = f"We changed it to the item's average cost. If that is wrong, {redo}"
         else:
