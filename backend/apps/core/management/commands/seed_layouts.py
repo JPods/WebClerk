@@ -2,18 +2,19 @@
 
 Fills only the parts a model's definition lacks, from layouts.json or, for a model it does not
 hold, a guess from the model's fields. A company's own layout is never overwritten; to put
-one part back, a staff login resets it (POST /wcapi/_layout_reset/).
+one part back, a superuser resets it (POST /wcapi/setting/<id>/layout_reset/).
 
     python manage.py seed_layouts                 # report what is missing
     python manage.py seed_layouts --apply         # fill it
     python manage.py seed_layouts --model order   # one model
     python manage.py seed_layouts --capture       # the layouts in use become layouts.json (commit it)
 """
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from apps.core import layouts
 from apps.core.models import Setting
 from apps.core.services import definition
+from apps.core.services.door import Refused
 
 
 class Command(BaseCommand):
@@ -47,7 +48,9 @@ class Command(BaseCommand):
             if options['apply']:
                 config = dict(d.config or {})
                 config['layout'] = layout
-                Setting.objects.filter(pk=d.pk).update(config=config)
-                definition.clear(d.parent_model)
+                try:
+                    definition.write(d, config=config)
+                except Refused as e:
+                    raise CommandError(e.message) from e
         verb = 'filled' if options['apply'] else 'missing parts (dry run; --apply to fill)'
         self.stdout.write(self.style.SUCCESS(f'{filled_models} models {verb}'))

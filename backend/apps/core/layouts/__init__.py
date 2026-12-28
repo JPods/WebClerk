@@ -3,8 +3,8 @@
 layouts.json holds every model's layout as designed — the code's default, captured from the
 layouts in use (seed_layouts --capture) and committed. A model it does not hold gets the best
 guess from its fields (guess.py). A company's own layout lives on its wc:model Setting
-(config.layout) and is never overwritten: fill() adds only the parts it lacks, and reset() puts
-back one part a staff login asks for, keeping the old part in the Log.
+(config.layout) and is never overwritten: fill() adds only the parts it lacks, and the command
+setting~layout_reset puts back one part a superuser asks for, keeping the old part in the Log.
 
     layout.active                 which named layouts are in use
     layout.list.default.columns   db.list
@@ -22,8 +22,6 @@ import json
 from pathlib import Path
 from typing import Optional
 
-from django.db import transaction
-
 from . import guess
 
 PARTS = ('active', 'list', 'column', 'detail', 'form', 'panel', 'card', 'tabs')
@@ -35,7 +33,7 @@ def designed() -> dict:
     """{model: layout} from layouts.json."""
     global _designed
     if _designed is None:
-        _designed = json.loads(DESIGNED.read_text()) if DESIGNED.exists() else {}
+        _designed = json.loads(DESIGNED.read_text())      # it ships with the code: missing is a broken install
     return _designed
 
 
@@ -110,38 +108,37 @@ def fill(key: str, layout: Optional[dict]) -> tuple[dict, list]:
     return _filled(key, copy.deepcopy(layout or {}), lambda: build(key))
 
 
-def reset(name: str, part: str, *, actor):
-    """config.layout.<part> of model `name` becomes the code default; returns the new part."""
-    from apps.core.models import Setting
+def layout_reset(ctx) -> dict:
+    """POST /wcapi/setting/<definition id>/layout_reset/  {part}: config.layout.<part> of the model
+    becomes the code default. A Setting is a superuser's to write, so this is too."""
     from apps.core.models.log import Log
     from apps.core.services import definition
-    from apps.core.services.access import model_key
-    from apps.core.services.door import Refused, as_actor
-    key = model_key(name) or name
+    from apps.core.services.door import Refused
+    model_def, part = ctx.obj, ctx.data.get('part')
+    if getattr(model_def, 'purpose', None) != 'wc:model':
+        raise Refused(400, 'not_a_definition', 'A layout belongs to a model definition (a wc:model Setting).')
+    key = model_def.parent_model
     if part not in PARTS:
         raise Refused(400, 'layout_part_unknown', f"A layout part is one of: {', '.join(PARTS)}.",
                       {'part': part})
-    if not definition.may_change(actor):
-        raise Refused(403, 'layout_edit_forbidden', 'Only staff reset a layout.', {'model_name': key})
-    default = build(key).get(part)
-    with transaction.atomic():
-        model_def = (Setting.objects.select_for_update()
-                     .filter(purpose='wc:model', parent_model=key).order_by('id').first())
-        if model_def is None:
-            raise Refused(404, 'no_definition', f'{key} has no model definition.', {'model_name': key})
-        config = dict(model_def.config or {})
-        layout = dict(config.get('layout') or {})
-        before = layout.get(part)
-        if before == default:
-            return default
+    default = build(key)[part]
+    config = dict(model_def.config or {})
+    layout = dict(config.get('layout') or {})
+    before = layout.get(part)
+    if before != default:
         layout[part] = default
         config['layout'] = layout
-        Setting.objects.filter(pk=model_def.pk).update(config=config)
-        definition.clear(key)
+        definition.write(model_def, config=config)
         Log.write('audit', 'layout_reset', model_name='setting', record_id=model_def.pk,
                   name=f'{key}.layout.{part}', changes={part: {'old': before, 'new': default}},
-                  user=as_actor(actor).user)
-    return default
+                  user=ctx.actor.user)
+    return {'model': key, 'part': part, 'layout': default}
+
+
+def register() -> None:
+    from apps.core.services.verbs import register_command
+    register_command('setting', 'layout_reset', layout_reset, roles=('superuser',),
+                     says=('model', 'part'), shows={'layout': 'config'})
 
 
 def without_fields(value, names: set):

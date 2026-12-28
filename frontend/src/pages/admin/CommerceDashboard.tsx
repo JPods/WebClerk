@@ -401,11 +401,10 @@ function SalesTab({ data, filters, themeKey }: { data: any; filters: Filters; th
   );
 }
 
-function PurchasingTab({ data, filters, themeKey }: { data: any; filters: Filters; themeKey: string }) {
+export function PurchasingTab({ data, filters, themeKey }: { data: any; filters: Filters; themeKey: string }) {
   const po = data?.purchase_orders || {};
   const wo = data?.workorders || {};
   const receipts = data?.receipts || {};
-  const layers = data?.layers || {};
   const [selected, setSelected] = useState<{ model: string; status?: string } | null>(null);
 
   const toggle = (model: string, statusFilter?: string) =>
@@ -415,35 +414,35 @@ function PurchasingTab({ data, filters, themeKey }: { data: any; filters: Filter
   if (filters.vendor_id) listFilters.vendor_id = Number(filters.vendor_id);
   if (selected?.status) listFilters.status = selected.status;
 
+  // One card per status the records hold, as the server counted them.
+  const statusCards = (model: string, rows: { status: string; count: number }[] = []) => rows.map(({ status, count }) => (
+    <MetricCard key={status} label={status || 'no status'} value={count}
+      active={selected?.model === model && selected?.status === status && !!status}
+      onClick={status ? () => toggle(model, status) : undefined} />
+  ));
+
   return (
     <div className="cd-tab-content">
       <div className="cd-metrics-row">
-        <MetricCard label="POs Open" value={po.open ?? 0}
-          active={selected?.model === 'purchase' && selected?.status === 'open'} onClick={() => toggle('purchase', 'open')} />
-        <MetricCard label="POs Partial" value={po.partial ?? 0}
-          active={selected?.model === 'purchase' && selected?.status === 'partial'} onClick={() => toggle('purchase', 'partial')} />
-        <MetricCard label="POs Received" value={po.received ?? 0}
-          active={selected?.model === 'purchase' && selected?.status === 'released'} onClick={() => toggle('purchase', 'released')} />
-        <MetricCard label="POs Total" value={po.total ?? 0}
+        <MetricCard label="Purchases" value={po.total ?? 0}
           active={selected?.model === 'purchase' && !selected?.status} onClick={() => toggle('purchase')} />
+        {statusCards('purchase', po.by_status)}
       </div>
       <div className="cd-metrics-row">
-        <MetricCard label="WOs Open" value={wo.open ?? 0}
-          active={selected?.model === 'workorder' && selected?.status === 'open'} onClick={() => toggle('workorder', 'open')} />
-        <MetricCard label="WOs In Progress" value={wo.in_progress ?? 0} />
-        <MetricCard label="WOs Completed" value={wo.completed ?? 0} />
+        <MetricCard label="Work Orders" value={wo.total ?? 0}
+          active={selected?.model === 'workorder' && !selected?.status} onClick={() => toggle('workorder')} />
+        {statusCards('workorder', wo.by_status)}
       </div>
       <div className="cd-metrics-row">
-        <MetricCard label="Receipts" value={receipts.count ?? 0} sub={`Qty: ${receipts.qty ?? 0}`} />
-        <MetricCard label="Layers Created" value={layers.created ?? 0} />
-        <MetricCard label="Unreconciled" value={layers.unreconciled ?? 0} sub="Layers >30 days" />
+        <MetricCard label="Receipts" value={receipts.count ?? 0}
+          active={selected?.model === 'receipt'} onClick={() => toggle('receipt')} />
       </div>
       {selected && (
         <MetricList modelName={selected.model} filters={listFilters} period_days={filters.period_days} themeKey={themeKey} />
       )}
       {(data?.stale_pos || []).length > 0 && (
         <div className="cd-section">
-          <h3 className="cd-section-title">Stale POs ({data.stale_pos.length})</h3>
+          <h3 className="cd-section-title">Purchases over 30 days old, goods still to come ({data.stale_count})</h3>
           <table className="cd-table">
             <thead><tr><th>IDA</th><th>Days Open</th><th>Status</th></tr></thead>
             <tbody>
@@ -467,7 +466,6 @@ function InventoryTab({ data, filters, themeKey }: { data: any; filters: Filters
       <div className="cd-metrics-row">
         <MetricCard label="Total Items" value={data?.total_items || 0}
           active={selected === 'item'} onClick={() => toggle('item')} />
-        <MetricCard label="Active Layers" value={data?.active_layers || 0} />
         <MetricCard label="Low Stock" value={data?.low_stock_count || 0} />
       </div>
       <div className="cd-metrics-row">
@@ -522,7 +520,7 @@ function VelocityTab({ data }: { data: any }) {
   );
 }
 
-function AccountingTab({ data }: { data: any }) {
+export function AccountingTab({ data }: { data: any }) {
   const summary = data?.account_summary || [];
   const docs = data?.document_counts || {};
   const stale = data?.unaccounted_prior || {};
@@ -537,16 +535,18 @@ function AccountingTab({ data }: { data: any }) {
 
   return (
     <div className="cd-tab-content">
-      {/* AR Aging summary */}
+      {/* AR aging: what customers owe, from the ledger, by how late it is (the aged receivables report's groups) */}
       {(data?.ar) && (
         <div className="cd-section">
           <h3 className="cd-section-title">Accounts Receivable</h3>
           <div className="cd-metrics-row">
-            <MetricCard label="Open Invoices" value={data.ar.open_count} sub={formatCurrency(data.ar.open_total)} />
-            <MetricCard label="Current" value={formatCurrency(data.ar.current ?? 0)} sub="≤ 30 days" />
-            <MetricCard label="30-60 Days" value={formatCurrency(data.ar['30_60'] ?? 0)} />
-            <MetricCard label="60-90 Days" value={formatCurrency(data.ar['60_90'] ?? 0)} />
-            <MetricCard label="90+ Days" value={formatCurrency(data.ar.over_90 ?? 0)} />
+            <MetricCard label="Open Invoices" value={data.ar.open_count} sub={`Balance due ${formatCurrency(data.ar.open_total)}`} />
+            <MetricCard label="Due Later" value={formatCurrency(data.ar.future)} sub="in more than 30 days" />
+            <MetricCard label="Current" value={formatCurrency(data.ar.current)} sub="due within 30 days" />
+            <MetricCard label="1-30 Days Late" value={formatCurrency(data.ar.period_1)} />
+            <MetricCard label="31-60 Days Late" value={formatCurrency(data.ar.period_2)} />
+            <MetricCard label="Over 60 Days Late" value={formatCurrency(data.ar.period_3)} />
+            <MetricCard label="Payments Not Applied" value={formatCurrency(data.ar.credits)} />
           </div>
         </div>
       )}

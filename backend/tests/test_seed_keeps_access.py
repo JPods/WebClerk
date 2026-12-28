@@ -97,6 +97,25 @@ def test_the_admin_tools_tick_box_keeps_them_too(decided, django_user_model, arg
         _assert_kept(*decided['contact'])
 
 
+@pytest.mark.usefixtures('chart_of_accounts')
+def test_a_forced_seed_keeps_the_company_s_defaults_and_adds_only_those_it_lacks():
+    """L8b-046: the seed laid the shipped terms, price level, lead days and switches over the company's,
+    and every new document then started with them."""
+    call_command('seed_terms', stdout=StringIO())
+    config = _shipped('order')
+    config['selectlists'].setdefault('price_level', []).append({'value': 'zz-theirs', 'label': 'theirs'})
+    config['defaults'] = {'fields': {'price_level': 'zz-theirs', 'dt_needed_days': 3, 'source_name': 'referral'},
+                          'formatting': {'currency': 'CAD'}, 'features': {'line_contacts': True}}
+    setting = _definition('order', config)
+    _seed('order')
+    setting.refresh_from_db()
+    now = setting.config['defaults']
+    assert {k: now['fields'][k] for k in ('price_level', 'dt_needed_days', 'source_name')} == {
+        'price_level': 'zz-theirs', 'dt_needed_days': 3, 'source_name': 'referral'}
+    assert now['fields']['terms'] == 'N30', 'a shipped default the block lacks is added'
+    assert now['features'] == {'line_contacts': True} and now['formatting'] == {'currency': 'CAD'}
+
+
 def test_a_forced_freshstart_keeps_them_too(decided, demo_data):
     """The whole sequence, as it is run; forced, it writes the terms again, which is for demo data only (Q569)."""
     out = StringIO()

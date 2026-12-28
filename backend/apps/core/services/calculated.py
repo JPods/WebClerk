@@ -168,8 +168,7 @@ def change(model_key: str, name: str, spec: Optional[dict], *, actor) -> dict:
         else:
             calc[name] = spec
         config['calculated'] = calc
-        Setting.objects.filter(pk=row.pk).update(config=config)
-    definition.clear(key)
+        definition.write(row, config=config)
     return calc
 
 

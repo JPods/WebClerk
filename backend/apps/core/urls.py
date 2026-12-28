@@ -14,7 +14,6 @@ from apps.core.views.wcapi import (
     SearchPresetListView,
 )
 from apps.core.views.save_search_view import SaveSearchView
-from apps.core.views.layout_reset_view import LayoutResetView
 from apps.core.views.select_list_view import SelectListView
 from apps.core.views.manage_view import ManageWcapiView
 from apps.core.views.report_view import ReportDownloadView
@@ -28,7 +27,7 @@ from apps.core.views.bootstrap_view import BootstrapView
 from apps.core.views.refs_mismatch_view import RefsMismatchView
 from apps.core.views.permissions import UserPermissionsView, ModelPermissionsView
 from apps.core.views.image_view import ImageView
-from apps.core.views.parade_preview_view import ParadePreviewView, ParadeManifestView, ParadeFeedbackView
+from apps.core.views.parade_preview_view import ParadePreviewView, ParadeManifestView
 from apps.core.views.setting_parade import SettingParadeManifestView, SettingParadePreviewView, SettingParadeFeedbackView
 from apps.core.views.testing_parade import TestParadeManifestView, TestParadeRunView, TestParadeFeedbackView
 from apps.core.views.layout_parade import LayoutParadeView
@@ -67,7 +66,6 @@ urlpatterns = [
     path("wcapi/_search_presets/", SearchPresetListView.as_view(), name="search-preset-list"),
     path("wcapi/_save_search/", SaveSearchView.as_view(), name="wcapi-save-search"),
     path("wcapi/_selectlist/", SelectListView.as_view(), name="wcapi-selectlist"),
-    path("wcapi/_layout_reset/", LayoutResetView.as_view(), name="wcapi-layout-reset"),
     path("wcapi/_selectlists/", SelectListCatalogView.as_view(), name="wcapi-selectlist-catalog"),
     path("wcapi/_view/", ViewQueryView.as_view(), name="wcapi-view-query"),
     path("wcapi/_bootstrap/", BootstrapView.as_view(), name="wcapi-bootstrap"),
@@ -80,7 +78,6 @@ urlpatterns = [
     # Report parade
     path("wcapi/_parade_preview/", ParadePreviewView.as_view(), name="wcapi-parade-preview"),
     path("wcapi/_parade_manifest/", ParadeManifestView.as_view(), name="wcapi-parade-manifest"),
-    path("wcapi/_parade_feedback/", ParadeFeedbackView.as_view(), name="wcapi-parade-feedback"),
     # Setting parade
     path("wcapi/_setting_parade_manifest/", SettingParadeManifestView.as_view(), name="wcapi-setting-parade-manifest"),
     path("wcapi/_setting_parade_preview/", SettingParadePreviewView.as_view(), name="wcapi-setting-parade-preview"),

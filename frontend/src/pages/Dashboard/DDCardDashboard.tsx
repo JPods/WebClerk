@@ -106,7 +106,7 @@ export default function DDCardDashboard({ dashboardName }: { dashboardName: stri
   }
 
   if (!baseConfig) {
-    return <div style={{ padding: 20, color: "var(--db-text-muted, #888)" }}>Dashboard config not found. Run: manage.py seed_dd_cards</div>;
+    return <div style={{ padding: 20, color: "var(--db-text-muted, #888)" }}>This installation has no dashboard cards (the wc:dd_card Setting). They ship with WebClerk: run manage.py unpack_init_bundle</div>;
   }
 
   const dashboard = baseConfig.dashboards[dashboardName];

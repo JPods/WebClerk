@@ -2,15 +2,16 @@
 
 Five actions matching the CommerceDashboard.tsx tabs:
   get_sales_dashboard      — orders/invoices/quotes counts+totals, margin summary
-  get_purchasing_dashboard  — POs/WOs/receipts/layers, stale PO list
-  get_inventory_summary     — item counts, layer counts, low stock, value
+  get_purchasing_dashboard  — POs/WOs by status, receipts, stale PO list
+  get_inventory_summary     — item counts, low stock, value
   get_velocity_report       — margin velocity distribution
   get_accounting_dashboard  — AR/AP aging, cash summary
 """
 import logging
 from decimal import Decimal
 from django.utils import timezone
-from django.db.models import Count, Sum, Q, F, Avg
+from django.db.models import Avg, Count, F, Q, Sum, Value
+from django.db.models.functions import Coalesce
 
 logger = logging.getLogger(__name__)
 
@@ -182,7 +183,8 @@ def get_sales_dashboard(params):
 
 
 def get_purchasing_dashboard(params):
-    from apps.transactions.models import Purchase, WorkOrder
+    from apps.transactions.models import Purchase, Receipt, WorkOrder
+    from apps.transactions.services.close_transaction import CLOSED_STATUSES
 
     period = params.get('period_days', 30)
     cutoff = _cutoff_ms(period)
@@ -190,41 +192,34 @@ def get_purchasing_dashboard(params):
     if params.get('vendor_id'):
         base_q &= Q(vendor_id=params['vendor_id'])
 
-    pos = Purchase.objects.filter(base_q)
-    po_open = pos.filter(status='open').count()
-    po_partial = pos.filter(status='partial').count()
-    po_received = pos.filter(status__in=['released', 'received', 'complete']).count()
-    po_total = pos.count()
+    purchases = Purchase.objects.filter(base_q)
+    workorders = WorkOrder.objects.filter(dt_created__gte=cutoff)
 
-    wos = WorkOrder.objects.filter(Q(dt_created__gte=cutoff))
-    wo_open = wos.filter(status='open').count()
-    wo_in_progress = wos.filter(status__in=['in-progress', 'active']).count()
-    wo_completed = wos.filter(status__in=['complete', 'released']).count()
-
-    # Stale POs (open > 30 days)
-    stale_cutoff = _cutoff_ms(30)
-    stale = Purchase.objects.filter(
-        status='open', dt_created__lt=stale_cutoff
-    ).values('id', 'ida', 'status', 'dt_created')[:20]
+    # Stale: made over 30 days ago, not closed, and goods still to come (the lines' own figure).
+    stale = Purchase.objects.filter(dt_created__lt=_cutoff_ms(30), lines__quantity__remaining__gt=0).exclude(
+        status__in=CLOSED_STATUSES).distinct()
+    if params.get('vendor_id'):
+        stale = stale.filter(vendor_id=params['vendor_id'])
     now_ms = int(timezone.now().timestamp() * 1000)
     stale_list = [{
         'po_id': s['id'], 'ida': s['ida'], 'status': s['status'],
         'days_open': (now_ms - s['dt_created']) // 86400000,
-    } for s in stale]
+    } for s in stale.order_by('dt_created').values('id', 'ida', 'status', 'dt_created')[:20]]
 
     return {
-        'purchase_orders': {
-            'open': po_open, 'partial': po_partial,
-            'received': po_received, 'total': po_total,
-        },
-        'workorders': {
-            'open': wo_open, 'in_progress': wo_in_progress,
-            'completed': wo_completed,
-        },
-        'receipts': {'count': 0, 'qty': 0},
-        'layers': {'created': 0, 'unreconciled': 0},
+        'purchase_orders': {'total': purchases.count(), 'by_status': _by_status(purchases)},
+        'workorders': {'total': workorders.count(), 'by_status': _by_status(workorders)},
+        'receipts': {'count': Receipt.objects.filter(base_q).count()},
         'stale_pos': stale_list,
+        'stale_count': stale.count(),
     }
+
+
+def _by_status(rows):
+    """[{status, count}] of the statuses these records hold, most first: the records say what the
+    statuses are, so none is left out and none is named that no record can have."""
+    return list(rows.order_by().annotate(held=Coalesce('status', Value(''))).values('held')
+                .annotate(status=F('held'), count=Count('id')).values('status', 'count').order_by('-count', 'status'))
 
 
 def get_inventory_summary(params):
@@ -258,7 +253,6 @@ def get_inventory_summary(params):
     return {
         'total_items': total_items,
         'in_stock': in_stock,
-        'active_layers': 0,
         'low_stock_count': low_stock,
         'total_value': float(total_value),
         'avg_turns': float(avg_turns),
@@ -284,28 +278,20 @@ def get_velocity_report(params):
 
 
 def get_accounting_dashboard(params):
-    from apps.transactions.models import Invoice, Cash
+    from apps.transactions.models import Cash
 
     period = params.get('period_days', 30)
     cutoff = _cutoff_ms(period)
     now_ms = int(timezone.now().timestamp() * 1000)
 
-    # AR — open invoices (JSON path query, backed by functional index)
-    from common.json_lookups import totals_balance
-    open_qs = Invoice.objects.filter(
-        status__in=['open', 'released'],
-    ).annotate(_bal=totals_balance()).filter(_bal__gt=0)
-    open_invoices = open_qs.aggregate(count=Count('id'), total=Sum('_bal'))
+    # AR — what customers owe, from the receivable ledger, as the aged receivables report ages it.
+    from apps.accounts.services.aged_receivables import aged_receivables_report
+    receivables = aged_receivables_report()
+    due = receivables['grand_totals']
 
-    # Aging buckets (based on dt_created)
     day_30 = now_ms - (30 * 86400000)
     day_60 = now_ms - (60 * 86400000)
     day_90 = now_ms - (90 * 86400000)
-    ar_base = Invoice.objects.filter(status__in=['open', 'released']).annotate(_bal=totals_balance()).filter(_bal__gt=0)
-    ar_current = ar_base.filter(dt_created__gte=day_30).aggregate(t=Sum('_bal'))['t'] or 0
-    ar_30_60 = ar_base.filter(dt_created__lt=day_30, dt_created__gte=day_60).aggregate(t=Sum('_bal'))['t'] or 0
-    ar_60_90 = ar_base.filter(dt_created__lt=day_60, dt_created__gte=day_90).aggregate(t=Sum('_bal'))['t'] or 0
-    ar_over_90 = ar_base.filter(dt_created__lt=day_90).aggregate(t=Sum('_bal'))['t'] or 0
 
     # Cash in period (Cash.amount is a real field, not a shadow)
     from apps.transactions.services.cash.cash_pending import ADJUSTMENT_METHODS
@@ -326,12 +312,9 @@ def get_accounting_dashboard(params):
 
     return {
         'ar': {
-            'open_count': open_invoices['count'] or 0,
-            'open_total': float(open_invoices['total'] or 0),
-            'current': float(ar_current),
-            '30_60': float(ar_30_60),
-            '60_90': float(ar_60_90),
-            'over_90': float(ar_over_90),
+            'open_count': sum(line['type'] == 'Invoice' for c in receivables['customers'] for line in c['lines']),
+            'open_total': due['balance_due'],
+            **{part: due[part] for part in ('future', 'current', 'period_1', 'period_2', 'period_3', 'credits')},
         },
         'ap': {
             'open_count': ap_open['count'] or 0,

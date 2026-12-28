@@ -218,40 +218,36 @@ def build_parade_manifest(
         "instructions": (
             "Alice navigates Chrome to each render_url. At each stop, "
             "the user chooses Keep / Modify / Don't Need and optionally "
-            "adds notes. Feedback is saved to the Report record via wcapi."
+            "adds notes. Feedback is saved on the Report by its parade_feedback command."
         ),
     }
 
 
-def save_parade_feedback(
-    report_id: int,
-    feedback: str,
-    notes: str = "",
-    user_id: Optional[int] = None,
-) -> bool:
-    """
-    Save user feedback from the parade to the Report record.
+DECISIONS = ('Keep', 'Modify', "Don't Need")
 
-    Stored in config.parade_feedback:
-        decision: Keep | Modify | Don't Need
-        notes: user's free-text notes
-        user_id: who gave the feedback
-        dt_feedback: when (UTC ISO)
-    """
+
+def parade_feedback(ctx) -> dict:
+    """POST /wcapi/report/<id>/parade_feedback/ {decision, notes}: a reviewer's Keep, Modify or
+    Don't Need on a report, kept on it in config.parade_feedback with who said it and when. Company
+    staff walk the parade, so staff who do not edit reports leave this one thing on one they may read."""
     from datetime import datetime, timezone
 
-    Report = django_apps.get_model("core", "Report")
-    report = Report.objects.filter(id=report_id).first()
-    if not report:
-        return False
+    from apps.core.services.door import Refused
+    from apps.core.services.record_serialize import visible_queryset
+    report, decision = ctx.obj, ctx.data.get('decision')
+    if ctx.actor.is_guarded and not visible_queryset('report', actor=ctx.actor)[1].filter(pk=report.pk).exists():
+        raise Refused(404, 'not_found', 'Record not found', 'Record not found')
+    if decision not in DECISIONS:
+        raise Refused(400, 'decision_unknown', f"decision is one of {', '.join(DECISIONS)}.")
+    report.config = {**(report.config or {}), 'parade_feedback': {
+        'decision': decision, 'notes': str(ctx.data.get('notes') or '')[:2000], 'user_id': ctx.actor.user_id,
+        'dt_feedback': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')}}
+    report.save()
+    return {'report_id': report.pk, 'decision': decision}
 
-    config = report.config or {}
-    config["parade_feedback"] = {
-        "decision": feedback,
-        "notes": notes,
-        "user_id": user_id,
-        "dt_feedback": datetime.now(timezone.utc).isoformat(),
-    }
-    report.config = config
-    report.save(update_fields=["config", "dt_modified"])
-    return True
+
+def register() -> None:
+    from apps.core.services.access import STAFF_ROLES
+    from apps.core.services.verbs import register_command
+    register_command('report', 'parade_feedback', parade_feedback, roles=STAFF_ROLES,
+                     admit=lambda actor: actor.role in STAFF_ROLES, says=('report_id', 'decision'))

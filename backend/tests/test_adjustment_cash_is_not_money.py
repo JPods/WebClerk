@@ -12,6 +12,8 @@ from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
 from apps.transactions.models import Cash
 from apps.transactions.services.cash.cash_pending import ADJUSTMENT_METHODS
+from tests.shipped_reports import dd_cards
+from tests.test_statement_prints import receivables_settings  # noqa: F401  (autouse)
 
 pytestmark = pytest.mark.django_db
 
@@ -34,11 +36,10 @@ def _money_and_adjustments():
 
 
 def test_the_cash_card_counts_money_only(admin):
-    """The seeded cash card (seed_dd_cards): Received and Disbursed are money; the adjustments
+    """The shipped cash card: Received and Disbursed are money; the adjustments
     are not money received, whichever sign they carry."""
     _money_and_adjustments()
-    from apps.core.management.commands.seed_dd_cards import DD_CARD_CONFIG
-    card = DD_CARD_CONFIG.get('cards', DD_CARD_CONFIG)['cash']
+    card = dd_cards()['cards']['cash']
     out = card_metrics({'model': 'cash', 'filters': card.get('filters') or {}, 'metrics': card['metrics']}, admin)
     by_label = {m['label']: m['value'] for m in out['metrics']}
     assert by_label['Received'] == 150.0 and by_label['Disbursed'] == -20.0

@@ -5,6 +5,7 @@ import pytest
 from rest_framework.test import APIClient
 
 from apps.core.models import Contact, Report, Setting
+from tests.command_roles import shipped_access  # noqa: F401  the fixture
 
 pytestmark = pytest.mark.django_db
 
@@ -20,7 +21,7 @@ def _client(role):
 
 @pytest.fixture
 def report(db):
-    return Report.objects.create(name='zz Parade Gate', target_model='order', is_active=True,
+    return Report.objects.create(name='zz Parade Gate', target_model='order', is_active=True, security_level=1,
                                  config={'sample_data': {'ida': 'ZZ-1'}})
 
 
@@ -45,7 +46,7 @@ def test_the_report_parade_and_the_layout_audit_are_for_staff(role, report):
 def test_someone_outside_the_company_writes_no_feedback(role, report, setting, settings):
     settings.DEBUG = True
     client = _client(role)
-    posts = (('/wcapi/_parade_feedback/', {'report_id': report.pk, 'feedback': 'Keep', 'notes': 'n'}),
+    posts = ((f'/wcapi/report/{report.pk}/parade_feedback/', {'decision': 'Keep', 'notes': 'n'}),
              ('/wcapi/_setting_parade_feedback/', {'setting_id': setting.pk, 'feedback': 'understood'}),
              ('/wcapi/_test_parade_feedback/', {'test_id': 'zz::gate', 'feedback': 'understood'}))
     for path, body in posts:
@@ -56,15 +57,28 @@ def test_someone_outside_the_company_writes_no_feedback(role, report, setting, s
     assert not Setting.objects.filter(ida='test-parade-feedback').exists()
 
 
-def test_staff_walk_the_report_parade_and_leave_feedback(report):
+def test_staff_walk_the_report_parade_and_leave_feedback(report, shipped_access):  # noqa: F811
     client = _client('sales')
     assert client.get('/wcapi/_parade_manifest/').status_code == 200
     assert client.get('/wcapi/_parade_preview/', {'report_id': report.pk}).status_code == 200
     assert client.get('/wcapi/_layout_parade/').status_code == 200
-    answer = client.post('/wcapi/_parade_feedback/', {'report_id': report.pk, 'feedback': 'Keep', 'notes': 'n'}, format='json')
-    assert answer.status_code == 200
+    was = report.version
+    path = f'/wcapi/report/{report.pk}/parade_feedback/'
+    answer = client.post(path, {'decision': 'Keep', 'notes': 'n'}, format='json')
+    assert answer.status_code == 200, answer.content
     report.refresh_from_db()
-    assert report.config['parade_feedback']['decision'] == 'Keep'
+    kept = report.config['parade_feedback']
+    assert (kept['decision'], kept['notes']) == ('Keep', 'n') and kept['user_id'] and kept['dt_feedback'].endswith('Z')
+    assert report.config['sample_data'] == {'ida': 'ZZ-1'} and report.version > was
+    assert client.post(path, {'decision': 'maybe'}, format='json').status_code == 400
+
+
+def test_a_report_the_parade_does_not_show_them_takes_no_feedback(report):
+    Report.objects.filter(pk=report.pk).update(security_level=0)          # unpublished: an admin's, not sales'
+    answer = _client('sales').post(f'/wcapi/report/{report.pk}/parade_feedback/', {'decision': 'Keep'}, format='json')
+    assert answer.status_code == 404
+    report.refresh_from_db()
+    assert 'parade_feedback' not in report.config
 
 
 def test_setting_feedback_is_saved_with_who_reviewed(setting):
@@ -93,7 +107,12 @@ def test_test_feedback_is_an_admins_on_a_developers_server(settings):
     admin = _client('admin')
     answer = admin.post('/wcapi/_test_parade_feedback/', body, format='json')
     assert answer.status_code == 200, answer.content           # it answered 500 to everyone
-    kept = Setting.objects.get(ida='test-parade-feedback').config['zz::gate']
+    first = Setting.objects.get(ida='test-parade-feedback')
+    again = admin.post('/wcapi/_test_parade_feedback/', {**body, 'test_id': 'tests/test_zz.py::second'}, format='json')
+    assert again.status_code == 200, again.content
+    stored = Setting.objects.get(ida='test-parade-feedback')
+    assert set(stored.config) >= {'zz::gate', 'tests/test_zz.py::second'} and stored.version > first.version
+    kept = stored.config['zz::gate']
     assert kept['reviewed_by'] == 'admin-parade@example.com'
     settings.DEBUG = False
     assert admin.post('/wcapi/_test_parade_feedback/', {**body, 'test_id': 'zz::other'}, format='json').status_code == 404

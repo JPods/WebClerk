@@ -30,7 +30,6 @@ HEALTH_LOCAL_IDA = 'database-health-local'
 # Each entry: (purpose, min_count, description)
 REQUIRED_PURPOSES = [
     ('wc:field_access', 30, 'RBAC field filters per model'),
-    ('wc:workbench_fields', 30, 'DataBrowser layouts per model'),
     ('wc:schema_map', 30, 'Pydantic schema definitions per model'),
     ('wc:search', 5, 'Saved search presets'),
     ('wc:detail_layout', 10, 'App-level detail view layouts'),

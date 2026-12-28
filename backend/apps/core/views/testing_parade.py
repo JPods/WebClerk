@@ -344,18 +344,15 @@ def _get_feedback():
     return {}
 
 
-def _store_feedback(feedback_map):
-    """Store test feedback in a Setting record."""
-    s, _ = Setting.authorized_update_or_create(
-        ida='test-parade-feedback',
-        defaults={
-            'name': 'Test Parade Feedback',
-            'purpose': 'wc:test_parade',
-            'is_active': True,
-            'config': feedback_map,
-        },
-    )
-    return s
+def _store_feedback(test_id, entry):
+    """Keep one test's feedback on the parade's Setting, through the save door: the door merges the
+    entry into config under its row lock, so two reviewers do not lose each other's."""
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    held = Setting.objects.filter(ida='test-parade-feedback').values_list('pk', flat=True).first()
+    named = {'id': held} if held else {'ida': 'test-parade-feedback', 'name': 'Test Parade Feedback',
+                                       'purpose': 'wc:test_parade', 'is_active': True}
+    save_record(Actor.system(), {**named, 'config': {test_id: entry}}, model_key='setting')
 
 
 # ── Views ───────────────────────────────────────────────────────────
@@ -508,14 +505,11 @@ class TestParadeFeedbackView(APIView):
                 'error': f'feedback must be one of: {", ".join(valid_choices)}',
             }, status=400)
 
-        # Load and update feedback map
-        feedback_map = _get_feedback()
-        feedback_map[test_id] = {
+        _store_feedback(str(test_id), {
             'choice': choice,
             'notes': notes,
             'reviewed_by': request.user.email or '',
             'reviewed_at': datetime.now(timezone.utc).isoformat(),
-        }
-        _store_feedback(feedback_map)
+        })
 
         return Response({'ok': True, 'test_id': test_id, 'feedback': choice})

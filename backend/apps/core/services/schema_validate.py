@@ -204,13 +204,8 @@ def _check_field_access(config: dict, model_name: str, violations: list):
                 })
 
 
-def audit_all_schema_settings(fix: bool = False) -> dict:
-    """Audit all schema-related Settings against BaseModel.
-
-    Args:
-        fix: If True, rebuild non-compliant schemas (Alice mode).
-             If False, report only (Claude audit mode).
-    """
+def audit_all_schema_settings() -> dict:
+    """Audit all schema-related Settings against BaseModel. Reports only."""
     Setting = apps.get_model('core', 'Setting')
 
     settings = Setting.objects.filter(
@@ -232,9 +227,6 @@ def audit_all_schema_settings(fix: bool = False) -> dict:
                 v['parent_model'] = getattr(setting, 'parent_model', '')
             all_violations.extend(violations)
 
-            if fix:
-                _fix_setting_violations(setting, violations)
-
     result = {
         'total_settings': settings.count(),
         'violations': all_violations,
@@ -247,230 +239,6 @@ def audit_all_schema_settings(fix: bool = False) -> dict:
         result['total_settings'], len(all_violations), settings_with_violations,
     )
     return result
-
-
-def _fix_setting_violations(setting, violations: list):
-    """Fix violations — move colliding data to _violations bucket, rebuild missing schemas."""
-    config = setting.config if isinstance(setting.config, dict) else {}
-    bucket = config.setdefault('_violations', [])
-
-    for v in violations:
-        field = v['field']
-        if v['violation_type'] == 'reserved_collision' and field in config:
-            bucket.append({
-                'field': field,
-                'original_value': config.pop(field, None),
-                'reason': v['message'],
-            })
-
-    setting.config = config
-    setting.save(update_fields=['config', 'dt_modified'])
-    logger.warning('Fixed %d violations in Setting #%s (%s)',
-                   len(violations), setting.id, setting.ida)
-
-
-def enforce_pjpv_schemas(
-    model_filter: str | None = None,
-    dry_run: bool = False,
-    stdout=None,
-    style=None,
-) -> dict:
-    """PJPV enforcement: reshape all JSON envelopes to current Pydantic schema.
-
-    For each record in each model:
-    1. Parse each JSON envelope through its Pydantic schema
-    2. Unknown keys → moved to prefs.userdefined (user extensions stay accessible)
-    3. Missing keys → filled with schema defaults
-    4. Type mismatches → coerced where safe, flagged where not
-
-    User-defined data is NEVER lost — it moves to prefs.userdefined{} where
-    Alice can track it and users can still access it.
-
-    Args:
-        model_filter: Check only this model key (e.g. 'contact')
-        dry_run: Report only, don't save
-        stdout: Management command stdout for progress output
-        style: Management command style for colored output
-
-    Returns:
-        Summary dict with counts of records checked, reshaped, errors.
-    """
-    from django.apps import apps as django_apps
-    from apps.core.constants.model_registry import MODEL_REGISTRY
-    from pydantic import ValidationError
-
-    result = {
-        'total_records': 0,
-        'reshaped': 0,
-        'unknown_keys_moved': 0,
-        'missing_keys_filled': 0,
-        'errors': 0,
-    }
-
-    defaults = _get_defaults()
-
-    # Envelope fields and their default structures
-    ENVELOPE_FIELDS = ('metadata', 'refs', 'prefs', 'comments', 'config')
-
-    for key, meta in sorted(MODEL_REGISTRY.items()):
-        if model_filter and key != model_filter:
-            continue
-
-        try:
-            parts = meta.model.rsplit('.', 1)
-            if len(parts) != 2:
-                continue
-            module_path, class_name = parts
-            app_label = module_path.split('.')[1]
-            Model = django_apps.get_model(app_label, class_name)
-        except Exception:
-            continue
-
-        if not hasattr(Model, 'metadata'):
-            continue
-
-        # ── WALL: Setting records are NEVER bulk-modified ──
-        # Settings drive all layouts, behaviors, selectlists, and schema maps.
-        # Bulk changes destroy the UI. Any Setting modification must be
-        # individual, reviewed, and confirmed. Use --model setting with
-        # the management command's --records --fix mode instead.
-        if key == 'setting':
-            if stdout:
-                stdout.write(f"\n  setting: PROTECTED — skipped (use --model setting --records --fix for individual review)")
-            continue
-
-        # Load Pydantic schemas for this model
-        schemas = _load_model_schemas(key)
-
-        # Skip config enforcement on models whose ConfigSchema uses extra="allow"
-        config_schema = schemas.get('config')
-        if config_schema:
-            model_config = getattr(config_schema, 'model_config', {})
-            config_extra = model_config.get('extra', 'ignore')
-            if not isinstance(model_config, dict):
-                cfg_cls = getattr(config_schema, 'Config', None)
-                config_extra = getattr(cfg_cls, 'extra', 'ignore') if cfg_cls else 'ignore'
-            if config_extra == 'allow':
-                schemas.pop('config', None)
-
-        try:
-            record_count = Model.objects.count()
-        except Exception as e:
-            if stdout:
-                stdout.write(f"\n  {key}: SKIP — {type(e).__name__}: {e}")
-            continue
-
-        if record_count == 0:
-            continue
-
-        if stdout:
-            stdout.write(f"\n  {key} ({record_count} records)...")
-
-        model_reshaped = 0
-        try:
-            records_list = list(Model.objects.all()[:5000])
-        except Exception as e:
-            if stdout:
-                stdout.write(f"    SKIP — query error: {type(e).__name__}: {e}")
-            continue
-
-        for record in records_list:
-          try:
-            result['total_records'] += 1
-            changed = False
-            update_fields = []
-
-            for field_name in ENVELOPE_FIELDS:
-                if not hasattr(record, field_name):
-                    continue
-
-                value = getattr(record, field_name)
-                if value is None:
-                    value = defaults.get(field_name, {})
-                    setattr(record, field_name, value)
-                    changed = True
-                    update_fields.append(field_name)
-                    result['missing_keys_filled'] += 1
-                    continue
-
-                if not isinstance(value, dict):
-                    continue
-
-                # Fill missing default keys
-                default = defaults.get(field_name, {})
-                for dk, dv in default.items():
-                    if dk not in value:
-                        value[dk] = dv
-                        changed = True
-                        result['missing_keys_filled'] += 1
-
-                # If we have a Pydantic schema for this field, validate
-                schema_cls = schemas.get(field_name)
-                if schema_cls:
-                    try:
-                        schema_cls.model_validate(value)
-                    except ValidationError as e:
-                        # Unknown keys — move to prefs.userdefined
-                        extra_fields = set()
-                        for error in e.errors():
-                            if error['type'] == 'extra_forbidden':
-                                field_path = '.'.join(str(p) for p in error['loc'])
-                                extra_fields.add(error['loc'][0] if error['loc'] else '')
-
-                        if extra_fields:
-                            # Move unknown keys to prefs.userdefined
-                            prefs = getattr(record, 'prefs', None) or {}
-                            ud = prefs.setdefault('userdefined', {})
-                            moved_from = ud.setdefault(f'_moved_from_{field_name}', {})
-
-                            for extra_key in extra_fields:
-                                if extra_key in value:
-                                    moved_from[extra_key] = value.pop(extra_key)
-                                    result['unknown_keys_moved'] += 1
-                                    changed = True
-
-                            if field_name != 'prefs':
-                                setattr(record, 'prefs', prefs)
-                                if 'prefs' not in update_fields:
-                                    update_fields.append('prefs')
-
-                            if stdout and extra_fields:
-                                prefix = "Would move" if dry_run else "Moved"
-                                stdout.write(
-                                    f"    {prefix} {len(extra_fields)} unknown key(s) "
-                                    f"from {key}#{record.pk}.{field_name} → "
-                                    f"prefs.userdefined._moved_from_{field_name}"
-                                )
-
-                if changed and field_name not in update_fields:
-                    update_fields.append(field_name)
-
-            if changed:
-                model_reshaped += 1
-                if not dry_run and update_fields:
-                    try:
-                        record.save(update_fields=update_fields + ['dt_modified'])
-                    except Exception as exc:
-                        result['errors'] += 1
-                        if stdout:
-                            stdout.write(f"    ERROR saving {key}#{record.pk}: {exc}")
-          except Exception as exc:
-            result['errors'] += 1
-            if stdout:
-                stdout.write(f"    ERROR processing {key}#{getattr(record, 'pk', '?')}: {type(exc).__name__}: {exc}")
-
-        result['reshaped'] += model_reshaped
-        if stdout and model_reshaped:
-            icon = '(dry run)' if dry_run else ''
-            stdout.write(f"    → {model_reshaped} reshaped {icon}")
-
-    return result
-
-
-def _load_model_schemas(model_key: str) -> dict:
-    """Pydantic classes for a model's envelopes, e.g. {'metadata': ContactMetadata, ...}."""
-    from common.schemas.defaults import schema_classes
-    return schema_classes(model_key)
 
 
 def validate_record_envelopes(obj) -> list[dict[str, Any]]:
@@ -492,21 +260,18 @@ def validate_record_envelopes(obj) -> list[dict[str, Any]]:
                 'field': field_name,
                 'violation_type': 'null_envelope',
                 'message': f'{model_name}#{obj.pk}: {field_name} is None (should be dict)',
-                'fix': 'set_default',
             })
         elif isinstance(value, str):
             violations.append({
                 'field': field_name,
                 'violation_type': 'string_envelope',
                 'message': f'{model_name}#{obj.pk}: {field_name} is string (should be dict)',
-                'fix': 'parse_or_default',
             })
         elif not isinstance(value, dict):
             violations.append({
                 'field': field_name,
                 'violation_type': 'wrong_type',
                 'message': f'{model_name}#{obj.pk}: {field_name} is {type(value).__name__}',
-                'fix': 'set_default',
             })
         elif field_name in defaults:
             # Check that required sub-keys from the default are present
@@ -517,7 +282,6 @@ def validate_record_envelopes(obj) -> list[dict[str, Any]]:
                     'field': field_name,
                     'violation_type': 'missing_keys',
                     'message': f'{model_name}#{obj.pk}: {field_name} missing keys: {missing}',
-                    'fix': 'merge_defaults',
                     'missing_keys': missing,
                 })
 

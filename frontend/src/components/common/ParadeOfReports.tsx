@@ -198,11 +198,7 @@ export function ParadeOfReports({ open, onClose, fontSize }: Props) {
 
     // Save to server
     try {
-      await manageAction('save_parade_feedback', {
-        report_id: currentReport.id,
-        feedback: decision,
-        notes: currentNotes,
-      });
+      await apiClient.post(`/wcapi/report/${currentReport.id}/parade_feedback/`, { decision, notes: currentNotes });
     } catch (e) {
       console.warn('Failed to save parade feedback:', e);
     }

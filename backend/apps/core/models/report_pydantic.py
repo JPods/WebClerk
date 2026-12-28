@@ -55,7 +55,7 @@ class ToolParam(BaseModel):
 
 
 class ParadeFeedback(BaseModel):
-    """report_parade.save_parade_feedback."""
+    """report_parade.parade_feedback."""
     decision: Optional[str] = None          # Keep | Modify | Don't Need
     notes: str = ''
     user_id: Optional[int] = None

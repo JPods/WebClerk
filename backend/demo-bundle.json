@@ -8480,11 +8480,11 @@
                 },
                 {
                   "field": "dt_deadline",
-                  "label": "due"
+                  "label": "dt_deadline"
                 },
                 {
                   "field": "assigned_to",
-                  "label": "assigned to"
+                  "label": "assigned_to"
                 }
               ]
             }
@@ -8537,7 +8537,7 @@
                         },
                         {
                           "field": "project_id",
-                          "label": "project"
+                          "label": "project_id"
                         },
                         {
                           "field": "priority",
@@ -16084,19 +16084,19 @@
                 },
                 {
                   "field": "scrap_factor",
-                  "label": "scrap factor"
+                  "label": "scrap_factor"
                 },
                 {
                   "field": "is_optional",
-                  "label": "optional"
+                  "label": "is_optional"
                 },
                 {
                   "field": "alternate_group",
-                  "label": "alternate group"
+                  "label": "alternate_group"
                 },
                 {
                   "field": "change_reason",
-                  "label": "reason"
+                  "label": "change_reason"
                 }
               ]
             }
@@ -17389,7 +17389,7 @@
                         },
                         {
                           "field": "contact_id",
-                          "label": "contact"
+                          "label": "contact_id"
                         }
                       ]
                     },
@@ -20161,24 +20161,24 @@
               "fields": [
                 {
                   "field": "adjustment_type",
-                  "label": "adjustment",
+                  "label": "adjustment_type",
                   "type": "select"
                 },
                 {
                   "field": "adjustment_value",
-                  "label": "value"
+                  "label": "adjustment_value"
                 },
                 {
                   "field": "price_unit",
-                  "label": "price unit"
+                  "label": "price_unit"
                 },
                 {
                   "field": "min_qty",
-                  "label": "min qty"
+                  "label": "min_qty"
                 },
                 {
                   "field": "max_qty",
-                  "label": "max qty"
+                  "label": "max_qty"
                 }
               ]
             }
@@ -22817,7 +22817,7 @@
                         {
                           "type": "checkbox",
                           "field": "is_employee",
-                          "label": "employee"
+                          "label": "is_employee"
                         },
                         {
                           "field": "rep",
@@ -52734,7 +52734,7 @@
                 },
                 {
                   "field": "company",
-                  "label": "display_name"
+                  "label": "company"
                 },
                 {
                   "field": "status",
@@ -52967,7 +52967,7 @@
                 },
                 {
                   "field": "company",
-                  "label": "display_name",
+                  "label": "company",
                   "width": 180,
                   "visible": true
                 },
