@@ -161,12 +161,11 @@ def test_what_the_token_holds_is_still_read(client, django_user_model, invoice, 
 
 # ── Q756: where the token is after it is let in ───────────────────────
 
-def test_the_token_is_kept_in_one_place_and_shown_in_none(client, django_user_model, invoice, gateway, caplog,
-                                                          django_capture_on_commit_callbacks):
+def test_the_token_is_kept_nowhere_and_shown_nowhere(client, django_user_model, invoice, gateway, caplog,
+                                                     django_capture_on_commit_callbacks):
     """A charge that completes, one the gateway declines, and one the pay refuses. The token is in no log
-    line, no answer of the API, no Pending and no other row: only on its own Cash at refs.card.pm_token, the
-    gateway's reference to the card (spreedly_gateway.py, TOKEN RULE), and there only after the gateway
-    answered with it."""
+    line, no answer of the API, no Pending, not on its Cash and in no other row, though the gateway answered
+    with it: it lives with the gateway, reached through the Connection (Bill, Q768)."""
     caplog.set_level('DEBUG')
     _login(client, django_user_model, 'admin')
     answers = []
@@ -198,11 +197,15 @@ def test_the_token_is_kept_in_one_place_and_shown_in_none(client, django_user_mo
             assert token not in answer.content.decode(), answer.request['PATH_INFO']
     assert Pending.objects.filter(changes__cash_id=paid_id).exists()
 
+    # The search finds what is kept: the gateway's token for the charge is on the Cash.
+    charge = Cash.objects.get(pk=paid_id).gateway_transaction_id
+    assert 'gateway_transaction_id' in _paths_holding(
+        dict(_rows_holding(charge))[Cash._meta.db_table], charge)
     kept = {token: [(table, _paths_holding(row, token)) for table, row in _rows_holding(token)]
             for token in (paid_token, declined_token, refused_token)}
-    assert kept == {paid_token: [(Cash._meta.db_table, ['refs.card.pm_token'])],
-                    declined_token: [(Cash._meta.db_table, ['refs.card.pm_token'])],
-                    refused_token: []}
+    assert kept == {paid_token: [], declined_token: [], refused_token: []}
+    for cash_id in (paid_id, declined_id):
+        assert set(Cash.objects.get(pk=cash_id).refs['card']) == {'last4', 'brand', 'exp_month', 'exp_year', 'fingerprint'}
 
 
 # ── Q771: the pay is by card, whatever anyone sends ───────────────────

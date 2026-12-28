@@ -238,7 +238,8 @@ def _stamp_fields(cash, txn: Dict[str, Any]) -> None:
     pm = txn.get('payment_method') or {}
     if pm:
         refs = cash.refs if isinstance(cash.refs, dict) else {}
-        refs['card'] = {'pm_token': pm.get('token', ''), 'last4': pm.get('last_four_digits', ''),
+        # Not its token: that stays with the gateway, reached through the Connection (Bill, 2026-12-27, Q768).
+        refs['card'] = {'last4': pm.get('last_four_digits', ''),
                         'brand': pm.get('card_type', ''), 'exp_month': pm.get('month', ''),
                         'exp_year': pm.get('year', ''), 'fingerprint': pm.get('fingerprint', '')}
         cash.refs = refs
