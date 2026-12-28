@@ -53,6 +53,20 @@ def test_a_line_of_a_journalized_header_stays_locked_whatever_the_header_instanc
         line.save()
 
 
+def test_a_line_whose_document_cannot_be_read_is_not_saved(monkeypatch):
+    """L2a-004: the guard returned without checking when reading the document raised."""
+    from apps.transactions.models import InvoiceLine
+    invoice, line = _invoice_with_line()
+    _journalize(invoice)
+    line = InvoiceLine.objects.get(pk=line.pk)
+
+    def unreadable(self):
+        raise RuntimeError('document not read')
+    monkeypatch.setattr(InvoiceLine, 'parent', property(unreadable))
+    with pytest.raises(RuntimeError):
+        line._assert_parent_not_journalized()
+
+
 def test_an_open_invoice_still_saves():
     invoice, line = _invoice_with_line()
     invoice.totals = {**invoice.totals, 'total': 120}

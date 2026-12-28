@@ -799,10 +799,9 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
         (Bill, 2026-09-17)."""
         if self._state.adding or self.pk is None:
             return
-        try:
-            header = self.parent
-        except Exception:
-            return
+        # No try/except: a line whose document cannot be read is not saved, as it is not deleted
+        # (hard_delete); a fault passed over here would let a journalized document change (L2a-004).
+        header = self.parent
         # Read the header's stored mark, not an instance that may carry a pending change (C2-01).
         if header is None or header.pk is None or not type(header).objects.filter(
                 pk=header.pk, dt_journaled__gt=0).exists():
