@@ -801,8 +801,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
       // Log search to Alice for pattern detection (fire and forget)
       if (activeSearch.trim()) {
         import('@/api/wcapi').then(({ manageAction }) => {
-          const uid = typeof window !== 'undefined' && (window as any).__WC_USER_ID;
-          if (uid) manageAction('log_user_search', { contact_id: uid, model: selectedModel, search_term: activeSearch.trim(), result_count: resultTotal }).catch(() => {});
+          manageAction('log_user_search', { model: selectedModel, search_term: activeSearch.trim(), result_count: resultTotal }).catch(() => {});
         }).catch(() => {});
       }
 
