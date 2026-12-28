@@ -4,6 +4,10 @@ Export all model data to JSON files — one file per model.
 Daily rolling backup managed by Alice. Disk space is cheap;
 losing data is not. 7-day rolling window, one directory per day.
 
+Old exports are removed only after tonight's was written and checked: every model's file is on disk
+whole, and the dump can be read back (pg_restore --list). Otherwise the command fails, says what went
+wrong, and removes nothing, so a run of bad nights never takes the last good copy.
+
 Only this server's own account can open what is written: folders 700, files 600. The JSON files
 leave out every table and column services/secret_columns.py lists: passwords, tokens, sessions and
 the credentials Connections hold (D3-05). The pg_dump beside them is the whole database, for a restore.
@@ -19,10 +23,10 @@ import shutil
 from datetime import datetime, timezone, timedelta
 
 from django.conf import settings as django_settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.apps import apps
 from django.core import serializers
-from django.db import connection, router, transaction
+from django.db import OperationalError, connection, connections, router, transaction
 
 from apps.core.services.secret_columns import is_withheld_table, withheld_columns
 
@@ -44,6 +48,8 @@ class Command(BaseCommand):
             os.umask(before)
 
     def _export(self, options):
+        if options.get('prune') and options.get('dir'):
+            raise CommandError('--prune clears the daily exports folder, and --dir writes somewhere else. Use one of them.')
         data_dir = getattr(django_settings, 'DATA_DIR', None)
         base = str(data_dir) if data_dir else os.path.join(os.getcwd(), 'data')
         exports_root = os.path.join(base, 'exports')
@@ -56,73 +62,94 @@ class Command(BaseCommand):
         os.makedirs(target_dir, exist_ok=True)
 
         models = [m for m in apps.get_models() if not is_withheld_table(m)]
-        exported = 0
-        errors = 0
+        exported, failed, absent = 0, [], []
+        tables = {}
 
         for model in models:
             model_name = model.__name__.lower()
             filepath = os.path.join(target_dir, f"{model_name}.json")
 
             try:
+                alias = router.db_for_read(model)
+                if alias not in tables:
+                    tables[alias] = self._tables(alias)
+                if model._meta.db_table not in tables[alias]:
+                    absent.append(model._meta.label)      # not on this installation: it holds nothing to lose
+                    continue
                 secret = withheld_columns(model)
                 fields = ([f.name for f in (*model._meta.concrete_fields, *model._meta.many_to_many)
                            if f.name not in secret] if secret else None)
                 # Its own savepoint: a table that is not there fails alone, not every table after it.
-                with transaction.atomic(using=router.db_for_read(model)):
+                with transaction.atomic(using=alias):
                     data = serializers.serialize('json', model.objects.all(), indent=2, fields=fields)
                 with open(filepath, 'w', encoding='utf-8') as f:
                     f.write(data)
+                if os.path.getsize(filepath) != len(data.encode('utf-8')):
+                    raise OSError(f'{filepath} was not written whole')
                 exported += 1
             except Exception as e:
-                self.stderr.write(f"Error exporting {model._meta.label}: {e}")
-                errors += 1
-
-        self.stdout.write(self.style.SUCCESS(
-            f"Exported {exported} models to {target_dir} ({errors} errors)"
-        ))
+                failed.append(f'{model._meta.label}: {e}')
 
         # pg_dump — fast restore path alongside portable JSON
-        self._pg_dump(target_dir)
+        dump_error = self._pg_dump(target_dir)
+        if dump_error:
+            failed.append(dump_error)
+        if not exported:
+            failed.append('no model was exported')
+
+        self.stdout.write(f"Exported {exported} models to {target_dir} ({len(failed)} errors)")
+        if absent:
+            self.stdout.write(f"No table on this installation: {', '.join(absent)}")
+        if failed:
+            raise CommandError("The export is not complete, so no old export was removed. "
+                               + '; '.join(str(f).strip() for f in failed))
 
         if options.get('prune'):
             pruned = self._prune_old(exports_root)
             self.stdout.write(f"Pruned {pruned} old export(s)")
 
+    @staticmethod
+    def _tables(alias: str) -> set:
+        """The tables of one database. The side databases (webserving, conversion) are not made on every
+        installation: one that does not exist holds none. The company's own must answer."""
+        try:
+            return set(connections[alias].introspection.table_names())
+        except OperationalError as e:
+            if alias != 'default' and 'does not exist' in str(e):
+                return set()
+            raise
+
     def _pg_dump(self, target_dir: str):
-        """Run pg_dump into the same daily directory."""
+        """Dump the database into the same daily directory and read the dump back. What went wrong, or None."""
         db = connection.settings_dict
         db_name = db.get('NAME', '')
         if not db_name:
-            self.stderr.write("pg_dump skipped — no database name in settings")
-            return
+            return 'pg_dump: no database name in settings'
 
         dump_path = os.path.join(target_dir, f"{db_name}.dump")
         cmd = ['pg_dump', '-Fc', db_name, '-f', dump_path]
-
-        # Add connection params if not default
-        host = db.get('HOST', '')
-        port = db.get('PORT', '')
-        user = db.get('USER', '')
-        if host and host != 'localhost':
-            cmd.extend(['-h', host])
-        if port:
-            cmd.extend(['-p', str(port)])
-        if user:
-            cmd.extend(['-U', user])
+        # The connection Django itself uses, its password by the environment, never on the command line.
+        for flag, key in (('-h', 'HOST'), ('-p', 'PORT'), ('-U', 'USER')):
+            if db.get(key):
+                cmd.extend([flag, str(db[key])])
+        env = {**os.environ, **({'PGPASSWORD': str(db['PASSWORD'])} if db.get('PASSWORD') else {})}
 
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-            if result.returncode == 0:
-                size = os.path.getsize(dump_path)
-                self.stdout.write(f"pg_dump: {db_name}.dump ({size:,} bytes)")
-            else:
-                self.stderr.write(f"pg_dump failed: {result.stderr.strip()}")
-        except FileNotFoundError:
-            self.stderr.write("pg_dump not found — PostgreSQL client tools not installed")
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=env)
+            if result.returncode != 0:
+                return f'pg_dump failed: {result.stderr.strip()}'
+            size = os.path.getsize(dump_path)
+            check = subprocess.run(['pg_restore', '--list', dump_path], capture_output=True, text=True, timeout=300)
+            if check.returncode != 0 or not size or 'TABLE DATA' not in check.stdout:
+                return f'pg_dump wrote a file that cannot be read back: {check.stderr.strip() or f"{size} bytes, no table data"}'
+        except FileNotFoundError as e:
+            return f'pg_dump: {e.filename} is not installed (PostgreSQL client tools)'
         except subprocess.TimeoutExpired:
-            self.stderr.write("pg_dump timed out after 5 minutes")
-        except Exception as e:
-            self.stderr.write(f"pg_dump error: {e}")
+            return 'pg_dump timed out after 5 minutes'
+        except OSError as e:
+            return f'pg_dump: {e}'
+        self.stdout.write(f"pg_dump: {db_name}.dump ({size:,} bytes)")
+        return None
 
     def _prune_old(self, exports_root: str) -> int:
         if not os.path.exists(exports_root):
