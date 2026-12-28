@@ -307,9 +307,13 @@ def _refuse_if_posted(header, model_name: str) -> None:
     if not (getattr(header, 'dt_journaled', 0) or (header.commission or {}).get('accrued')
             or standing_commission(model_name, header.pk)):
         return
-    coach = ('Unjournalize the invoice first, with the reason; that takes its commission back out of the GL.'
-             if model_name == 'invoice' else
-             'Set the commission on its invoice; what this document posted is corrected by a journal entry.')
+    if model_name != 'invoice':
+        coach = 'Set the commission on its invoice; what this document posted is corrected by a journal entry.'
+    elif getattr(header, 'dt_journaled', 0):
+        coach = 'Unjournalize the invoice first, with the reason; that takes its commission back out of the GL.'
+    else:                    # unjournalized before 2026-12-28, when that left its commission in the GL
+        coach = ('It is not journalized, but its commission still stands in the GL: journalize it, then unjournalize '
+                 'it with the reason, and all of its commission is taken back.')
     raise Refused(409, 'commission_posted',
                   f'{model_name} {header.ida or header.pk} has posted its commission or is journalized, so its '
                   f'commission was not changed. {coach}', {'model_name': model_name, 'id': header.pk})

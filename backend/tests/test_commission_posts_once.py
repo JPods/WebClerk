@@ -126,3 +126,22 @@ def test_a_commission_that_does_not_post_is_told(buyer, monkeypatch):
     monkeypatch.setattr(commission_compute, 'accrue_commission', broken)
     out = _run('journalize', invoice)
     assert invoice.dt_journaled and any('no account for commission' in m for m in out['messages'])
+
+
+def test_a_commission_left_behind_by_an_older_unjournalize_has_a_way_out(buyer, monkeypatch):
+    """Until this release unjournalize left the commission in the GL."""
+    invoice = _invoice(buyer)
+    from apps.transactions.services.pricing import commission_compute
+    _run('journalize', invoice)
+    with monkeypatch.context() as before:
+        before.setattr(commission_compute, 'reverse_commission', lambda *args, **kwargs: None)
+        _run('unjournalize', invoice, {'reason': 'as it was then'})
+    assert not invoice.dt_journaled and _expense(invoice) == 10.0
+    with pytest.raises(Refused) as refused:
+        populate_transaction_commission(invoice.pk, 'invoice')
+    assert 'journalize it, then unjournalize it' in refused.value.message
+    _run('journalize', invoice)
+    assert _expense(invoice) == 10.0
+    _run('unjournalize', invoice, {'reason': 'as coached'})
+    assert _expense(invoice) == 0.0
+    populate_transaction_commission(invoice.pk, 'invoice')
