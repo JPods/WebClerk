@@ -213,6 +213,9 @@ class CashBehaviour(ModelBehaviour):
     SETTLED_FIELDS = frozenset({'purpose', 'status', 'gateway_transaction_id',
                                 'gateway_payment_intent_id', 'amount', 'fee_amount',
                                 'invoice', 'receipt', 'purchase'})
+    #: Whose money it is and what kind, which the application copied when it was made: moved while one
+    #: stands, one customer's invoice is paid by another's cash, or a write-off reads as money.
+    APPLIED_AS = frozenset({'customer', 'vendor', 'method'})
     #: A journalized Cash is locked (Bill, 2026-11-05): the journal holds its money. Only what
     #: the bank reconciliation and the comments add may change; everything else moves through its
     #: commands (unjournalize, refund). The form reads dt_journaled the same way (useRecordForm).
@@ -230,6 +233,13 @@ class CashBehaviour(ModelBehaviour):
                 or stored.get('status') == 'processing'
                 or stored.get('purpose') == 'payment'
                 or bool(cash_door._applications(cash_id=obj.pk)))
+
+    @staticmethod
+    def _standing(obj) -> list:
+        """Its applications that still count: applied and not fully taken back, or queued to apply."""
+        from apps.transactions.services.cash import cash_door
+        return [p for p in cash_door._applications(cash_id=obj.pk)
+                if (p.changes or {}).get('state') == 'pending' or cash_door.live(p)]
 
     @staticmethod
     def _is_adjustment(cash) -> bool:
@@ -265,6 +275,15 @@ class CashBehaviour(ModelBehaviour):
                           f'Cash {ctx.obj.pk} is journalized: {", ".join(locked)} cannot change. '
                           f'Reconciliation and comments can; anything else needs unjournalize first (an admin).',
                           {'fields': locked, 'dt_journaled': ctx.obj.dt_journaled})
+        moved = sorted(ctx.changed & self.APPLIED_AS) if ctx.is_update else []
+        standing = self._standing(ctx.obj) if moved else []
+        if standing:
+            on = ', '.join(sorted({f"{'receipt' if c.get('receipt_id') else 'invoice'} {c.get('receipt_id') or c.get('invoice_id')}"
+                                   for c in (p.changes or {} for p in standing)}))
+            raise Refused(409, 'cash_applied',
+                          f'Cash {ctx.obj.pk} is applied to {on}: its {", ".join(moved)} cannot change while it is. '
+                          f'Unapply it first, change it, and apply it again.',
+                          {'fields': moved, 'applications': [p.pk for p in standing]})
         if ctx.is_update and ctx.changed & self.SETTLED_FIELDS and self._settled(ctx.obj):
             raise Refused(409, 'cash_settled',
                           f'Cash {ctx.obj.pk} has been charged or applied; '
