@@ -332,15 +332,8 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
         values = {field: getattr(self, field, None) for field in fields}
         lines.exclude(**values).update(**values)
 
-    def _populate_company_snapshot(self):
-        """``company`` = who the document's counterparty is: identity only (readme 109 P4).
-
-        The counterparty is the party the table names for this document (the vendor on a
-        purchase or receipt, else the customer). Their contact details live in the party
-        block, filled when the party is picked (services/party_fill) — not here.
-        (The field's help_text still lists the old keys: changing it is a schema migration
-        on six tables for a comment.)
-        """
+    def company_identity(self):
+        """Who the document's counterparty is now, as ``company`` keeps it; None where it has none."""
         buys = self._meta.model_name in ('purchase', 'receipt')
         org = None
         for party in (('vendor', 'customer') if buys else ('customer', 'vendor')):
@@ -352,10 +345,21 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
                 if org:
                     break
         if not org:
-            return
-        identity = {'id': org.id, 'ida': org.ida or '', 'name': org.company or '',
-                    'is_individual': bool(getattr(org, 'is_individual', False))}
-        if self.company != identity:
+            return None
+        return {'id': org.id, 'ida': org.ida or '', 'name': org.company or '',
+                'is_individual': bool(getattr(org, 'is_individual', False))}
+
+    def _populate_company_snapshot(self):
+        """``company`` = who the document's counterparty is: identity only (readme 109 P4).
+
+        The counterparty is the party the table names for this document (the vendor on a
+        purchase or receipt, else the customer). Their contact details live in the party
+        block, filled when the party is picked (services/party_fill) — not here.
+        (The field's help_text still lists the old keys: changing it is a schema migration
+        on six tables for a comment.)
+        """
+        identity = self.company_identity()
+        if identity and self.company != identity:
             self.company = identity
 
     # ── Read-only properties — replaced scalar shadow fields ────────
