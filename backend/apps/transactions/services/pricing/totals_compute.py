@@ -710,9 +710,14 @@ def settle_paid_status(header, was_state: Optional[str], now_state: str) -> bool
     only when the figure crosses paid, so a status the person set is never overwritten: becoming
     paid moves a PAID_FROM status to 'paid'; no longer paid moves 'paid' back to 'released'. The
     system never writes partially-paid or open: the partial state is totals.cash_state. No message.
+    Money, a credit or a write-off must have settled it: a total of 0.00 with nothing received owes nothing
+    and was not paid. (A new invoice's total is worked out once before its lines are saved: it became paid
+    at 0.00, then released when the lines came, though nobody released it.)
     Returns whether the status changed (the caller saves it with the totals)."""
     status = getattr(header, 'status', '') or ''
-    if now_state == 'paid' and was_state != 'paid' and status in PAID_FROM:
+    totals = header.totals or {}
+    settled = any(_d(totals.get(k, 0)) for k in ('received', 'paid', 'adjusted'))
+    if now_state == 'paid' and was_state != 'paid' and settled and status in PAID_FROM:
         header.status = 'paid'
         return True
     if was_state == 'paid' and now_state != 'paid' and status == 'paid':
