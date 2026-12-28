@@ -135,7 +135,7 @@ class Command(BaseCommand):
             raise CommandError(
                 f'You answered {kind}, but this server was installed for {"demo" if said == "demo" else "a real company"} '
                 f'(DATA_SET_KIND in backend/.env). The two must agree, or no email is sent and the screens '
-                f'name the wrong kind of data. Change DATA_SET_KIND and VITE_DATA_SET_KIND, or answer {said}.')
+                f'name the wrong kind of data. Change DATA_SET_KIND and build the screens again, or answer {said}.')
         if kind == 'demo':
             # The data and what it is called go in together: loaded without the mark, a new demo
             # was treated as live until someone ran mark_data_set (browser pass 2026-12-26,

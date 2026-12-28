@@ -79,7 +79,7 @@ Both `.env` files are gitignored. The installer creates them from templates. Key
 - `LOCAL_DATABASE_NAME` — default `commerce_expert`
 - `SECRET_KEY` — signs every login; made by the installer, never shared or copied
 - `CONNECTION_KEYS_KEY` — encrypts the keys kept on Connections; made by the installer. Keep a copy apart from the database backups
-- `DATA_SET_KIND` — `live` for a real company; `demo`, `training` or `dev` otherwise
+- `DATA_SET_KIND` — `live` for a real company; `demo`, `training` or `dev` otherwise. The screens show it too, and their build stops without it: rebuild them after changing it
 - `DEBUG` — `True` only where `DATA_SET_KIND` is not `live`; the server refuses to start otherwise
 
 **Frontend** (`frontend/.env`):

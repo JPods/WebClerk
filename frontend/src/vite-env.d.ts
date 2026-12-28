@@ -1,5 +1,8 @@
 /// <reference types="vite/client" />
 
+/** What the data is, from the server's DATA_SET_KIND and DATA_SET_NAME (dataSetKind.ts, vite.config.ts). */
+declare const __DATA_SET__: { id: string; name: string };
+
 interface ImportMetaEnv {
 	readonly VITE_ENV?: string;
 	readonly VITE_API_URL?: string;

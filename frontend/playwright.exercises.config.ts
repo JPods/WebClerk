@@ -37,7 +37,7 @@ export default defineConfig({
     {
       command: `npx vite --port ${WEB_PORT} --strictPort`,
       url: `http://localhost:${WEB_PORT}`,
-      env: { ...process.env as Record<string, string>, VITE_API_TARGET: `http://127.0.0.1:${API_PORT}`, VITE_DATA_SET_KIND: 'demo' },
+      env: { ...process.env as Record<string, string>, VITE_API_TARGET: `http://127.0.0.1:${API_PORT}`, DATA_SET_KIND: 'demo', DATA_SET_NAME: 'exercises browser test' },
       reuseExistingServer: false,
       timeout: 60_000,
     },

@@ -170,27 +170,13 @@ cd "$FRONTEND_DIR"
 echo "Installing Node dependencies..."
 npm ci --no-audit --no-fund   # exactly the lockfile (security audit H7)
 
-# write_frontend_kind <kind>: the screens name the same kind of data the server holds. frontend/.env is
-# part of the source and says live; .env.local is this installation's own, and wins over it.
-write_frontend_kind() {
-  cat > .env.local << ENVEOF
-# Written by install.sh from backend/.env (DATA_SET_KIND). Keep the two the same.
-VITE_DATA_SET_KIND='$1'
-VITE_DATA_SET_NAME='My WebClerk'
-ENVEOF
-}
-
+# The screens name the kind of data from backend/.env themselves (frontend/dataSetKind.ts). An .env kept from
+# before may name none, and neither the build nor the dev server starts on that.
 KIND="$(sed -n 's/^DATA_SET_KIND=//p' "$BACKEND_DIR/.env")"
-if [ -z "$KIND" ]; then
-  KIND=live                  # what the server takes an unnamed kind to be (settings.py)
-fi
-if [ ! -f ".env.local" ]; then
-  write_frontend_kind "$KIND"
-  echo "  Created .env.local ($KIND)"
-elif ! grep -q "^VITE_DATA_SET_KIND=['\"]*$KIND['\"]*$" .env.local; then
-  echo "ERROR: frontend/.env.local does not name the server's kind of data. Set VITE_DATA_SET_KIND='$KIND' in it." >&2
-  false
-fi
+case "$KIND" in
+  live|demo|training|dev) ;;
+  *) echo "ERROR: DATA_SET_KIND in backend/.env is '$KIND'. Set it to live, demo, training or dev." >&2; false ;;
+esac
 
 if [ "$KIND" = live ]; then
   echo "Building the screens (frontend/dist, which the web server serves)..."
