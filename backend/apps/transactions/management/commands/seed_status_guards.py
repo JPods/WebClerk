@@ -68,7 +68,7 @@ TX_STATUSES = {
         {'value': 'released', 'label': 'Released'},
         {'value': 'complete', 'label': 'Complete'},
         {'value': 'canceled', 'label': 'Canceled'},
-        {'value': 'voided', 'label': 'Voided'},
+        {'value': 'void', 'label': 'Void'},
     ],
     '_default': [
         {'value': 'new', 'label': 'New'},

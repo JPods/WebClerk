@@ -33,7 +33,7 @@ LOCKABLE_MODELS = ('quote', 'order', 'invoice', 'purchase', 'receipt')
 #: Commands a locked document still answers: its unlock, money arriving, and its totals,
 #: journal preview, packed figures and packing list (which write nothing), and its checklists: the work is
 #: often signed off after it is invoiced.
-COMMANDS_WHILE_LOCKED = frozenset({'unlock', 'add_cash', 'apply_balance', 'totals', 'journal_preview', 'packed', 'packing',
+COMMANDS_WHILE_LOCKED = frozenset({'unlock', 'add_cash', 'apply_balance', 'unapply', 'transfer_credit', 'totals', 'journal_preview', 'packed', 'packing',
                                    *CHECKLIST_COMMANDS})
 #: What a save to a locked document may carry: the record's address, its version, comments.
 SAVE_KEYS_WHILE_LOCKED = frozenset({'id', 'version', 'model_name', 'comments'})

@@ -109,3 +109,20 @@ def test_available_is_recomputed_from_the_applications_when_the_row_drifted():
     assert refresh_cash_available(cash) == Decimal('60.00')
     with pytest.raises(ValueError):
         apply_cash_to_invoice(cash.pk, inv.pk, Decimal('61'))         # the row's 99 never counted
+
+
+def test_a_reversal_is_not_unapplied(django_user_model):
+    """L2b-001: it put the money back on the invoice by a record that no delete or refund guard counts."""
+    buyer = _buyer()
+    inv = _invoice(buyer, 100)
+    cash = _cash(buyer, 100)
+    applied = apply_cash_to_invoice(cash.pk, inv.pk, Decimal('50'))
+    reversal = unapply_cash_application(applied['pending_id'], reason='wrong invoice')['reversal_id']
+    with pytest.raises(ValueError, match='apply the cash to it again'):
+        unapply_cash_application(reversal, reason='changed my mind')
+    assert _received(inv) == (Decimal('0.00'), Decimal('0.00'), 'open')
+    assert refresh_cash_available(cash) == Decimal('100.00')
+    again = apply_cash_to_invoice(cash.pk, inv.pk, Decimal('50'))        # the way the refusal names
+    assert _received(inv)[0] == Decimal('50.00')
+    unapply_cash_application(again['pending_id'], reason='and off')
+    assert _received(inv)[0] == Decimal('0.00')

@@ -117,57 +117,34 @@ def check_credit_limit(
     }
 
 
-def acknowledge_credit_override(
-    transaction_id: int,
-    model_name: str,
-    contact_id: int,
-    reason: str = '',
-) -> Dict:
-    """Store acknowledgement that a credit limit was overridden.
-
-    Writes to transaction.metadata.credit_warnings[] as an audit trail.
-    The transaction record is identified by model_name + transaction_id.
-
-    Returns: {acknowledged, transaction_id, model_name, warning_record}
-    """
-    Model = dj_apps.get_model('transactions', model_name.capitalize())
-    instance = Model.objects.get(pk=transaction_id)
-
-    # Get current credit check to record the amount_over
-    customer_id = None
-    if hasattr(instance, 'customer_id'):
-        customer_id = instance.customer_id
-    elif hasattr(instance, 'customer'):
-        customer_id = getattr(instance.customer, 'pk', None)
-
-    amount_over = 0
-    if customer_id:
-        check = check_credit_limit(customer_id)
-        amount_over = check.get('amount_over', 0)
-
-    warning_record = {
+def acknowledge_credit(ctx) -> Dict:
+    """POST /wcapi/<quote|order|invoice>/<id>/acknowledge_credit/ {reason}: the person signed in goes on past the
+    customer's credit limit. Kept in metadata.credit_warnings, with who, when, why and by how much."""
+    from apps.core.services.door import Refused
+    doc = ctx.obj
+    if not doc.customer_id:
+        raise Refused(400, 'customer_required', f'{ctx.model_key.title()} {doc.pk} names no customer, so it has no credit limit.')
+    warning = {
         'type': 'over_limit',
-        'amount_over': amount_over,
-        'acknowledged_by': contact_id,
-        'reason': reason,
+        'amount_over': check_credit_limit(doc.customer_id).get('amount_over', 0),
+        'acknowledged_by': ctx.actor.user_id,
+        'reason': str((ctx.data or {}).get('reason') or ''),
         'dt': _now_ms(),
     }
+    metadata = doc.metadata if isinstance(doc.metadata, dict) else {}
+    held = metadata.get('credit_warnings')
+    doc.metadata = {**metadata, 'credit_warnings': [*(held if isinstance(held, list) else []), warning]}
+    doc.save(update_fields=['metadata'])
+    return {'acknowledged': True}
 
-    metadata = instance.metadata if isinstance(instance.metadata, dict) else {}
-    warnings_list = metadata.get('credit_warnings', [])
-    if not isinstance(warnings_list, list):
-        warnings_list = []
-    warnings_list.append(warning_record)
-    metadata['credit_warnings'] = warnings_list
-    instance.metadata = metadata
-    instance.save(update_fields=['metadata'])
 
-    return {
-        'acknowledged': True,
-        'transaction_id': transaction_id,
-        'model_name': model_name,
-        'warning_record': warning_record,
-    }
+def register() -> None:
+    from apps.core.services import access
+    from apps.core.services.verbs import register_command
+    for model_key in ('quote', 'order', 'invoice'):
+        # Any employee decides (Bill, 2026-11-29: a credit override "is an internal company issue").
+        register_command(model_key, 'acknowledge_credit', acknowledge_credit, says=('acknowledged',),
+                         roles=access.EMPLOYEE_ROLES)
 
 
 def check_bad_check_history(customer_id: int) -> Dict:

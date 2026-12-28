@@ -77,7 +77,7 @@ class TestTransitionMatrix(TestCase):
         self.assertIn('accepted', TRANSITIONS['quote'])
 
     def test_cash_has_voided(self):
-        self.assertIn('voided', TRANSITIONS['cash'])
+        self.assertIn('void', TRANSITIONS['cash'])
 
     def test_invoice_standalone_allowed(self):
         """Over-the-counter invoice — no order required."""

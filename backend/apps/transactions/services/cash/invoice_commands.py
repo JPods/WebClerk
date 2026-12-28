@@ -1,4 +1,5 @@
-"""Commands on an invoice's money: POST /wcapi/invoice/<id>/apply_balance/.
+"""Commands on an invoice's money: POST /wcapi/invoice/<id>/apply_balance/, and beside it add_cash, unapply
+and transfer_credit. They are the only way a person applies, moves or takes back a payment (L2b-006).
 
 Bill, 2026-09-26: applying a customer's money to an invoice is ordinary commerce, "nothing
 special. Any company should be able to quickly do the same with any customer." One
@@ -10,8 +11,8 @@ Rules
   balance. What it does not cover stays open.
 - ``cash`` (``{"cash_id": n, "amount": x}``): that payment's stated amount to this invoice. The one
   rule a receipt has: a vendor's prepayment used on its bill (Bill, 2026-12-20, Q417).
-Both carry the document's sign: a credit memo (a negative invoice) is cleared by cash paid out, so its
-amounts are negative (Bill, 2026-12-20).
+Both carry the document's sign: a credit memo (a negative invoice) is cleared by cash paid out, so the
+amounts applied to it are negative (Bill, 2026-12-20). The cash's own amount is positive (Q540).
 
 Every application goes through ``apply_cash_to_invoice`` — the one checked path (the cash row
 lock, the customer match, the journal's available). received is never written here; it is
@@ -70,7 +71,8 @@ def _rule_oldest(ctx, invoice, acted_by) -> List[Dict[str, Any]]:
     # the rule picked every payment of the customer, whoever asked).
     from apps.core.services.verbs import changeable
     ids = list(changeable(ctx.actor, 'cash')
-               .filter(customer_id=invoice.customer_id, **{f"available__{'lt' if sign < 0 else 'gt'}": 0})
+               .filter(customer_id=invoice.customer_id, available__gt=0,
+                       type='cash-out' if sign < 0 else 'cash-in')
                .values_list('pk', flat=True))
     # Locked in pk order (one order for every caller), then used oldest first.
     funds = list(Cash.objects.select_for_update().filter(pk__in=ids).order_by('pk'))
@@ -82,8 +84,8 @@ def _rule_oldest(ctx, invoice, acted_by) -> List[Dict[str, Any]]:
         if cash_account_of(cash, cash.invoice) != ('AR', invoice.customer_id, None):
             continue                            # no money, an expense, or a vendor's payment
         # What the journal says it has now, less what is already queued (not the pre-read number).
-        take = sign * min(sign * (refresh_cash_available(cash, before_use=True) - _queued_net(cash)),
-                          sign * remaining)
+        refresh_cash_available(cash, before_use=True)
+        take = sign * min(sign * (cash.signed_available - _queued_net(cash)), sign * remaining)
         if take * sign <= 0:
             continue
         try:
@@ -150,12 +152,13 @@ def apply_balance(ctx) -> Dict[str, Any]:
 # ── add_cash: a Cash from the document, applied in the same transaction ─────────────
 
 #: Where the new Cash points, and how it is applied, per document (Bill, 2026-09-26, release #9).
-#: amount in the payload is what this document is paid (+) or credited (−). The Cash carries the
-#: checkbook sign of its side: AR money in is +, AP money out is −, so a receipt's Cash is −amount.
+#: amount in the payload is what this document is paid (+) or credited (−). The Cash it makes is
+#: positive and its type is the direction: ``pays`` is the type that pays this document, and an amount
+#: that credits it (a refund on a credit memo, money back from a vendor) is the other one.
 ADD_CASH_SIDES = {
-    'invoice': {'party': 'customer_id', 'link': 'invoice_id', 'cash_sign': 1, 'apply': 'invoice'},
-    'receipt': {'party': 'vendor_id', 'link': 'receipt_id', 'cash_sign': -1, 'apply': 'receipt'},
-    'order':   {'party': 'customer_id', 'link': None, 'cash_sign': 1, 'apply': None},   # a deposit
+    'invoice': {'party': 'customer_id', 'link': 'invoice_id', 'pays': 'cash-in', 'apply': 'invoice'},
+    'receipt': {'party': 'vendor_id', 'link': 'receipt_id', 'pays': 'cash-out', 'apply': 'receipt'},
+    'order':   {'party': 'customer_id', 'link': None, 'pays': 'cash-in', 'apply': None},   # a deposit
 }
 
 
@@ -201,8 +204,9 @@ def add_cash(ctx) -> Dict[str, Any]:
                           f'{model_key.title()} {doc.pk} has {balance} open; {amount} was asked. '
                           f'Nothing was added.', {'balance': float(balance), 'amount': float(amount)})
     reason = (ctx.data.get('reason') or '').strip()
-    cash_data = {'model_name': 'cash', party_key: party_id,
-                 'amount': str(amount * side['cash_sign']),
+    other = {'cash-in': 'cash-out', 'cash-out': 'cash-in'}
+    cash_data = {'model_name': 'cash', party_key: party_id, 'amount': str(abs(amount)),
+                 'type': side['pays'] if amount > 0 else other[side['pays']],
                  'method': ctx.data.get('method') or 'manual',
                  'reference_number': ctx.data.get('reference') or '',
                  'status': 'complete'}
@@ -276,7 +280,53 @@ def add_cash(ctx) -> Dict[str, Any]:
             'messages': messages}
 
 
+def _money_answer(doc) -> Dict[str, Any]:
+    doc.refresh_from_db()
+    return {k: (doc.totals or {}).get(k) for k in ('received', 'paid', 'balance', 'cash_state')}
+
+
+def unapply(ctx) -> Dict[str, Any]:
+    """POST /wcapi/<invoice|receipt>/<id>/unapply/ {pending_id, reason}: one application of this document
+    undone by a reversing record that names the person; one that still waited is closed."""
+    from apps.core.models.pending import Pending
+    from apps.transactions.services.cash import cash_door
+    from apps.transactions.services.cash.cash_pending import unapply_cash_application
+    doc = ctx.obj
+    purpose = cash_door.AP if ctx.model_key == 'receipt' else cash_door.AR
+    asked = str(ctx.data.get('pending_id') or '')
+    pending = Pending.objects.filter(pk=int(asked), purpose=purpose, **{
+        f'changes__{cash_door._target_key(purpose)}': doc.pk}).first() if asked.isdigit() else None
+    if pending is None:
+        raise Refused(404, 'not_found', f'{ctx.model_key.title()} {doc.pk} has no such application. Name one of its '
+                      f'own: {{"pending_id": n}}.', {'pending_id': ctx.data.get('pending_id')})
+    try:
+        out = unapply_cash_application(pending.pk, ctx.data.get('reason') or '', acted_by=ctx.actor.user_id)
+    except (ValueError, cash_door.CashDoorError) as e:
+        raise Refused(409, 'unapply_refused', f'Nothing was unapplied: {e}', {'pending_id': pending.pk})
+    return {'pending_id': pending.pk, 'state': out['state'], 'reversal_id': out['reversal_id'],
+            'amount': out.get('amount', 0), **_money_answer(doc)}
+
+
+def transfer_credit(ctx) -> Dict[str, Any]:
+    """POST /wcapi/invoice/<credit memo id>/transfer_credit/ {invoice_id, amount, reason}: the memo's credit used
+    on another invoice of the same customer, one the caller could change by a save."""
+    from apps.core.services.verbs import changeable
+    from apps.transactions.services.cash import cash_pending
+    memo, asked, amount = ctx.obj, str(ctx.data.get('invoice_id') or ''), _d(ctx.data.get('amount'))
+    if not amount:
+        raise Refused(400, 'amount_required', 'Say how much of the credit to use: "amount".')
+    if not asked.isdigit() or not changeable(ctx.actor, 'invoice').filter(pk=int(asked)).exists():
+        raise Refused(404, 'not_found', 'Invoice not found. Name the invoice the credit goes to: {"invoice_id": n}.',
+                      {'invoice_id': ctx.data.get('invoice_id')})
+    try:
+        out = cash_pending.transfer_credit(ctx.actor, memo.pk, int(asked), amount, ctx.data.get('reason') or '')
+    except ValueError as e:
+        raise Refused(409, 'transfer_refused', f'No credit was moved: {e}', {'invoice_id': int(asked)})
+    return {**out, 'amount': float(abs(amount)), **_money_answer(memo)}
+
+
 def register() -> None:
+    from apps.core.services import access
     from apps.core.services.verbs import PARTY_POSTS, Holds, register_command
     money = {key: f'totals.{key}' for key in ('received', 'paid', 'balance', 'cash_state')}
     # One application: of a payment the caller may read, or it is left out of the answer.
@@ -285,6 +335,13 @@ def register() -> None:
         register_command(model_key, 'apply_balance', apply_balance, says=('rule',), shows=money,
                          holds={'applied': application}, writes=('cash',),
                          posts=(*PARTY_POSTS, 'gl_journal', 'alice_observation', 'purchase'))
+        # Accounting's and an admin's, as before (whether every role that may apply may undo is Bill's, Q576).
+        register_command(model_key, 'unapply', unapply, says=('pending_id', 'reversal_id', 'state'),
+                         shows={**money, 'amount': 'totals.balance'}, writes=('cash',), roles=access.ACCOUNTING_ROLES,
+                         posts=(*PARTY_POSTS, 'gl_journal', 'alice_observation', 'purchase', 'pending'))
+    register_command('invoice', 'transfer_credit', transfer_credit, says=('cash_id', 'applications'),
+                     shows={**money, 'amount': 'totals.balance'}, makes=('cash',),
+                     roles=access.ACCOUNTING_ROLES, posts=(*PARTY_POSTS, 'pending', 'setting'))
     for model_key in ADD_CASH_SIDES:
         register_command(model_key, 'add_cash', add_cash, says=('cash_id', 'messages'), writes=('cash',),
                          posts=(*PARTY_POSTS, 'setting', 'contact'), shows={

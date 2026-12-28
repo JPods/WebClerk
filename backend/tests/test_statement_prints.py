@@ -24,6 +24,8 @@ from tests.test_settlement_from_journal import _customer, _invoice, _pay
 
 STATEMENT_COMMENTS = report('MVP-STATEMENT')['config']['statement']['comments']
 
+from tests.helpers.cash import flow
+
 pytestmark = pytest.mark.django_db
 BACKEND = Path(__file__).resolve().parents[1]
 BUNDLES = ('init-bundle.json', 'demo-bundle.json', 'settings-bundle.json')
@@ -149,7 +151,7 @@ def test_the_servers_vendor_statement_prints_with_a_payment():
     from apps.orgs.models import OrgBase
     _report('Vendor Statement', 'vendor', {'template': 'vendor_statement'})
     seller = OrgBase.objects.create(company='Bill Vendor', org_type='vendor', is_active=True)
-    Cash.objects.create(amount=Decimal('25.00'), vendor_id=seller.pk)
+    Cash.objects.create(type='cash-out', amount=Decimal('25.00'), vendor_id=seller.pk)
     html = render_report('Vendor Statement', 'vendor', seller.pk, fmt='html', actor=Actor.system('test'))['html']
     assert 'Recent Payments' in html and '25.00' in html
 
@@ -216,10 +218,11 @@ def test_a_new_company_charges_no_finance_charge_it_did_not_choose(bundle):
 
 def test_the_shipped_settings_assess_no_finance_charge():
     from apps.accounts.services.finance_charges import assess_finance_charges
+    from apps.core.services.door import Actor
     from apps.transactions.models import Invoice
     _late(_invoice(_customer('Long Overdue'), 5000.00), 400)
     before = Invoice.objects.count()
-    result = assess_finance_charges()
+    result = assess_finance_charges(Actor.system())
     assert (result['charged'], result['rate_pct'], Invoice.objects.count()) == ([], 0.0, before)
 
 
@@ -290,7 +293,7 @@ def _paid_both_ways(received, paid_out):
     buyer = _customer('Both Ways')
     _late(_invoice(buyer, 100.00), 40)
     for amount in (received, f'-{paid_out}'):
-        Cash.objects.create(amount=Decimal(amount), customer_id=buyer.pk)
+        Cash.objects.create(**flow(amount), customer_id=buyer.pk)
     return customer_statement(buyer.pk)['statement']
 
 
@@ -312,7 +315,7 @@ def test_the_notice_follows_the_oldest_invoice_the_unapplied_payments_do_not_cov
     for amount, late in ((30.00, 35), (40.00, 95), (60.00, 65)):
         _late(_invoice(buyer, amount), late)
     if unapplied:
-        Cash.objects.create(amount=Decimal(unapplied), customer_id=buyer.pk)
+        Cash.objects.create(**flow(unapplied), customer_id=buyer.pk)
     statement = customer_statement(buyer.pk)['statement']
     assert statement['days_past_due'] == days
     assert (statement['period_1'], statement['period_2'], statement['period_3']) == (0.0, 30.0, 100.0)
@@ -335,7 +338,7 @@ def test_a_credit_memo_covers_the_oldest_invoice_unless_it_was_paid_back(paid_ou
     _invoice(buyer, -500.00)
     _late(_invoice(buyer, 400.00), -10)
     if paid_out:
-        Cash.objects.create(amount=Decimal(paid_out), customer_id=buyer.pk)
+        Cash.objects.create(**flow(paid_out), customer_id=buyer.pk)
     statement = customer_statement(buyer.pk)['statement']
     assert (statement['balance_due'], statement['days_past_due']) == (900.0 if paid_out else 400.0, days)
 
@@ -352,14 +355,14 @@ def test_what_an_overpaid_invoice_leaves_covers_the_oldest():
 def test_payments_that_cancel_are_listed_though_nothing_is_owed():
     buyer = _customer('Cancels')
     for amount in ('30.00', '-30.00'):
-        Cash.objects.create(amount=Decimal(amount), customer_id=buyer.pk)
+        Cash.objects.create(**flow(amount), customer_id=buyer.pk)
     statement = customer_statement(buyer.pk)['statement']
     assert (len(statement['lines']), statement['credits'], statement['balance_due']) == (2, 0.0, 0.0)
 
 
 def test_money_paid_to_a_customer_is_owed_but_never_late():
     buyer = _customer('Refunded')
-    Cash.objects.create(amount=Decimal('-30.00'), customer_id=buyer.pk)
+    Cash.objects.create(type='cash-out', amount=Decimal('30.00'), customer_id=buyer.pk)
     statement = customer_statement(buyer.pk)['statement']
     assert (statement['balance_due'], statement['days_past_due']) == (30.0, 0)
 

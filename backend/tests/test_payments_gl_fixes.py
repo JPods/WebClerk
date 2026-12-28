@@ -13,7 +13,7 @@ from tests.utils import received_receipt_line
 from apps.transactions.models import Cash, Invoice, InvoiceLine
 
 
-def _invoice(total_unit=20.00, customer_id=None, rate=0.05):
+def _invoice(total_unit=20.00, customer_id=None, rate=5):
     inv = Invoice.objects.create(finance={"sales_tax_rate": rate}, customer_id=customer_id)
     InvoiceLine.objects.create(invoice=inv, quantity={"active": 1},
                                price={"unit": total_unit, "precision": 2}, cost={"unit": 0})
@@ -29,12 +29,11 @@ def _settle(inv, amount, method, acted_by=1):
 
 
 @pytest.mark.django_db
-def test_cash_takes_its_type_from_the_sign():
-    """#10: a receipt saved without a type is cash-in."""
-    c = Cash.objects.create(amount=Decimal("10.00"))
+def test_a_customers_payment_without_a_type_is_received():
+    """#10. What else implies a type, and when it is asked for: test_a_cash_says_which_way_it_went."""
+    from apps.orgs.models import Customer
+    c = Cash.objects.create(customer_id=Customer.objects.create(company='Ann').pk, amount=Decimal("10.00"))
     assert c.type == 'cash-in'
-    d = Cash.objects.create(amount=Decimal("-5.00"))
-    assert d.type == 'cash-out'
 
 
 @pytest.mark.django_db
@@ -45,7 +44,7 @@ def test_an_early_payment_discount_is_two_cash_records_and_the_invoice_is_unchan
     from apps.accounts.services.journalize import journalize_cash
     from apps.accounts.services.chart import role_account
     inv = _invoice(20.00)                                   # 20.00 + 1.00 tax = 21.00
-    money = Cash.objects.create(amount=Decimal("20.58"))    # 21.00 − 2%
+    money = Cash.objects.create(type='cash-in', amount=Decimal("20.58"))    # 21.00 − 2%
     apply_cash_to_invoice(money.pk, inv.pk, Decimal("20.58"))
     disc, _ = _settle(inv, "0.42", 'discount')
     inv.refresh_from_db()
@@ -78,7 +77,7 @@ def test_a_small_balance_dismissal_is_adjusted_not_received_and_posts_to_writeof
     from apps.accounts.services.journalize import journalize_cash
     from apps.accounts.services.chart import role_account
     inv = _invoice(20.00)                                   # 21.00
-    cash = Cash.objects.create(amount=Decimal("20.50"))
+    cash = Cash.objects.create(type='cash-in', amount=Decimal("20.50"))
     apply_cash_to_invoice(cash.pk, inv.pk, Decimal("20.50"))
     _settle(inv, "0.50", 'small-balance')
     inv.refresh_from_db()
@@ -97,7 +96,7 @@ def test_a_reversed_cash_can_be_posted_again(chart_of_accounts):
     """#4."""
     from apps.accounts.services.journalize import journalize_cash
     from apps.accounts.services.ledger_balance import reverse_gl_entries
-    cash = Cash.objects.create(amount=Decimal("10.00"))
+    cash = Cash.objects.create(type='cash-in', amount=Decimal("10.00"))
     assert journalize_cash(cash.pk)["created"] == 2
     assert reverse_gl_entries(cash) == 2
     assert journalize_cash(cash.pk)["created"] == 2
@@ -147,7 +146,7 @@ def test_no_adjustment_without_a_user():
     """Bill: writing off anything is a positive action by a user, never automatic."""
     from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice
     inv = _invoice(20.00)
-    cash = Cash.objects.create(amount=Decimal("20.50"))
+    cash = Cash.objects.create(type='cash-in', amount=Decimal("20.50"))
     apply_cash_to_invoice(cash.pk, inv.pk, Decimal("20.50"))
     with pytest.raises(ValueError, match="person's decision"):
         _settle(inv, "0.50", 'small-balance', acted_by=None)
@@ -157,7 +156,7 @@ def test_no_adjustment_without_a_user():
 def test_the_write_off_records_who_decided(chart_of_accounts):
     from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice
     inv = _invoice(20.00)
-    cash = Cash.objects.create(amount=Decimal("20.50"))
+    cash = Cash.objects.create(type='cash-in', amount=Decimal("20.50"))
     apply_cash_to_invoice(cash.pk, inv.pk, Decimal("20.50"))
     _, applied = _settle(inv, "0.50", 'small-balance', acted_by=7)
     from apps.core.models.pending import Pending
@@ -175,7 +174,7 @@ def test_a_write_off_is_never_limited(chart_of_accounts):
     company._setting_create_authorized = True
     company.save()
     inv = _invoice(20.00)                                   # 21.00
-    cash = Cash.objects.create(amount=Decimal("20.50"))
+    cash = Cash.objects.create(type='cash-in', amount=Decimal("20.50"))
     apply_cash_to_invoice(cash.pk, inv.pk, Decimal("20.50"))
     _settle(inv, "0.50", 'small-balance')
     inv.refresh_from_db()
@@ -295,12 +294,12 @@ def test_tax_on_shipping_and_on_costs_are_off_until_the_company_turns_them_on(ch
     from apps.transactions.models import Purchase, PurchaseLine
     call_command('seed_shipping_service', verbosity=0)
     inv = Invoice.objects.create(ship_via='test_4%',
-                                 finance={"sales_tax_rate": 0.08, "tax_on_shipping_rate": 0.08})
+                                 finance={"sales_tax_rate": 8, "tax_on_shipping_rate": 8})
     InvoiceLine.objects.create(invoice=inv, quantity={"active": 5},
                                price={"unit": 20.00, "precision": 2}, cost={"unit": 0})
     inv.refresh_from_db()
     assert inv.totals["tax"] == pytest.approx(8.00)                # shipping not taxed
-    po = Purchase.objects.create(finance={"sales_tax_rate": 0.08})
+    po = Purchase.objects.create(finance={"sales_tax_rate": 8})
     PurchaseLine.objects.create(purchase=po, quantity={"active": 2}, cost={"unit": 50.00})
     po.refresh_from_db()
     assert po.totals["tax"] == 0                                   # costs not taxed
@@ -336,7 +335,7 @@ def test_flight_simulator_reads_its_rates_from_the_records(chart_of_accounts):
     assert cash["total"] == pytest.approx(67.20)             # 60 + 2.40 + 4.80
     # the defaults the console puts on each record it creates
     d = sim_header_defaults()
-    assert d["ship_via"] == 'test_4%' and d["finance"]["sales_tax_rate"] == 0.08
+    assert d["ship_via"] == 'test_4%' and d["finance"]["sales_tax_rate"] == 8.0
 
 
 @pytest.mark.django_db
@@ -437,8 +436,8 @@ def test_ap_paid_is_derived_so_a_double_apply_cannot_double_count():
     received_receipt_line(receipt=receipt, quantity={'active': 1},
                                cost={'unit': 100.00, 'precision': 2})
     receipt.refresh_from_db()
-    cash = Cash.objects.create(vendor_id=vendor.pk, amount=Decimal('-60.00'),
-                               available=Decimal('-60.00'), status='complete')
+    cash = Cash.objects.create(type='cash-out', vendor_id=vendor.pk, amount=Decimal('60.00'),
+                               available=Decimal('60.00'), status='complete')
 
     out = apply_cash_to_receipt(cash.pk, receipt.pk, Decimal('60.00'))
 

@@ -4014,7 +4014,8 @@
           "default_rate_pct": 10,
           "calculation_basis": "revenue",
           "commission_on_amount": false,
-          "commission_on_margin": true
+          "commission_on_margin": true,
+          "any_staff_may_populate": false
         },
         "conditions": {
           "sales": [
@@ -5965,7 +5966,7 @@
           "last_check": "2026-08-14T15:46:51.210890+00:00"
         },
         "receivables": {
-          "note": "Receivables: due dates come from each document's Term (default_term when none). Finance charges are records: assess_finance_charges creates one finance-charge invoice per customer per month.",
+          "note": "Receivables: due dates come from each document's Term (default_term when none). Finance charges are records: assess_finance_charges --apply creates one finance-charge invoice per customer per month.",
           "default_term": "N30",
           "finance_charge_pct": 0,
           "finance_charge_term": "DOR",
@@ -6359,7 +6360,7 @@
                 "label": "Received",
                 "format": "currency",
                 "filters": {
-                  "amount__gt": 0
+                  "type": "cash-in"
                 },
                 "exclude": {
                   "method__in": [
@@ -6377,7 +6378,7 @@
                 "label": "Disbursed",
                 "format": "currency",
                 "filters": {
-                  "amount__lt": 0
+                  "type": "cash-out"
                 },
                 "exclude": {
                   "method__in": [
@@ -17692,12 +17693,12 @@
             "label": "type",
             "options": [
               {
-                "label": "Received (AR)",
-                "value": "received"
+                "label": "Cash In",
+                "value": "cash-in"
               },
               {
-                "label": "Disbursed (AP)",
-                "value": "disbursed"
+                "label": "Cash Out",
+                "value": "cash-out"
               }
             ]
           },
@@ -18001,14 +18002,6 @@
         "enrichment": {},
         "selectlists": {
           "type": [
-            {
-              "label": "Received (AR)",
-              "value": "received"
-            },
-            {
-              "label": "Disbursed (AP)",
-              "value": "disbursed"
-            },
             {
               "label": "Cash In",
               "value": "cash-in"
@@ -54500,6 +54493,10 @@
             {
               "value": "cash-application-receipt",
               "label": "Cash — applied to a receipt (AP)"
+            },
+            {
+              "label": "Cash — a payment recorded, corrected or deleted",
+              "value": "cash-change"
             },
             {
               "value": "ledger-sync",
@@ -230439,7 +230436,7 @@
             "lines": [
               {
                 "tax": 22.43,
-                "rate": 0.1,
+                "rate": 10.0,
                 "source": "header-rate",
                 "line_id": 365,
                 "taxable": 224.25,
@@ -230447,7 +230444,7 @@
               }
             ],
             "exempt": false,
-            "header_rate": 0.1,
+            "header_rate": 10.0,
             "jurisdiction": "Oklahoma"
           }
         },
@@ -311230,7 +311227,7 @@
             "lines": [
               {
                 "tax": 3.5,
-                "rate": 0.05,
+                "rate": 5.0,
                 "source": "header",
                 "line_id": 243,
                 "taxable": 70.0,
@@ -311238,7 +311235,7 @@
               }
             ],
             "exempt": false,
-            "header_rate": 0.05,
+            "header_rate": 5.0,
             "jurisdiction": "audit 5%"
           }
         }
@@ -312058,7 +312055,7 @@
             "lines": [
               {
                 "tax": 3.43,
-                "rate": 0.05,
+                "rate": 5.0,
                 "source": "header",
                 "line_id": 246,
                 "taxable": 68.6,
@@ -312066,7 +312063,7 @@
               }
             ],
             "exempt": false,
-            "header_rate": 0.05,
+            "header_rate": 5.0,
             "jurisdiction": "audit 5%"
           }
         }
@@ -344098,7 +344095,7 @@
           "taxable": 70.0,
           "discount": 0.0,
           "shipping": 0.0,
-          "tax_rate": 0.05,
+          "tax_rate": 5.0,
           "rate_source": "header",
           "finance_charge": 0.0,
           "discounted_unit": 10.0
@@ -344587,7 +344584,7 @@
           "taxable": 68.6,
           "discount": 1.4,
           "shipping": 0.0,
-          "tax_rate": 0.05,
+          "tax_rate": 5.0,
           "rate_source": "header",
           "finance_charge": 0.0,
           "discounted_unit": 9.8
@@ -364188,8 +364185,8 @@
         "contact_id": null,
         "customer_id": null,
         "vendor_id": 5530,
-        "amount": "-48.00",
-        "available": "-48.00",
+        "amount": "48.00",
+        "available": "48.00",
         "tendered": "48.00",
         "change": "0.00",
         "dt_cash": "2026-09-16T00:49:56.585659+00:00",

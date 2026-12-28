@@ -82,6 +82,7 @@ REPAIRS = (
     'move_keys_to_connections',
     'move_to_work',
     'rebuild_commitment_buckets',
+    'rebuild_payable_ledgers',
     'recompute_item_margin',
     'release_journalized_invoices',
     'release_received_receipts',
@@ -122,8 +123,9 @@ def test_every_command_with_apply_asks_for_a_backup_or_logs_what_it_changed():
     from django.core.management import load_command_class
     found = {name for name, app in get_commands().items() if str(app).startswith('apps.')
              and '--apply' in load_command_class(app, name).create_parser('manage.py', name).format_help()}
-    # alice_admin_update writes admin.py files, a developer's tool: no record of any kind, and git shows the change
-    assert found == {*REPAIRS, *LOGGED, 'alice_admin_update'}
+    # alice_admin_update writes admin.py files, a developer's tool: no record of any kind, and git shows the change.
+    # assess_finance_charges is not a repair: it makes the month's invoices, through the door, as the login --by names.
+    assert found == {*REPAIRS, *LOGGED, 'alice_admin_update', 'assess_finance_charges'}
 
 
 def test_a_command_that_changes_access_lists_logs_the_command_the_person_and_the_change(capsys):

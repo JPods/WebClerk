@@ -225,8 +225,12 @@ def _settle_new_line_item(line_obj, model_key: str) -> None:
     line_obj.item_fk_id = item.pk
 
 
+#: What comes off a cost, by percent or as an amount for the whole line.
+COST_DISCOUNTS = ('discount_percent', 'discount_amount')
+
+
 def filled_cost(line_obj, actor=None):
-    """The unit cost a new line gets when its caller sent none, or None for a line with no item.
+    """The cost a new line gets when its caller sent none, {unit, and a discount}, or None for a line with no item.
     The one function: the save fills with it (_fill_unsent_cost) and the cost log measures a new
     line against it (cost_log._filled).
 
@@ -244,12 +248,14 @@ def filled_cost(line_obj, actor=None):
     if is_correction(line_obj):
         return float(line_obj.found_cost().unit) if line_obj.found_qty else None
     named = named_purchase_cost(line_obj, actor)
-    return named if named is not None else float(resolve_cost(line_obj.item_fk_id).unit)
+    return named or {'unit': float(resolve_cost(line_obj.item_fk_id).unit)}
 
 
 def named_purchase_cost(line_obj, actor=None):
-    """The unit cost of the purchase line a receipt line names, or None when it names none (or
-    one of another item, or one whose purchase the caller could not read by the read door)."""
+    """The cost of the purchase line a receipt line names, its unit and the discount agreed on it, or
+    None when it names none (or one of another item, or one whose purchase the caller could not read
+    by the read door). A flat discount is the whole purchase line's: the line's save takes its share
+    (line_parent.prorate_flat_discount)."""
     from apps.core.services.record_serialize import visible_queryset
     from apps.transactions.services.line_parent import parent_line_id_from_refs
     if line_obj._meta.model_name != 'receiptline' or not line_obj.item_fk_id:
@@ -262,8 +268,10 @@ def named_purchase_cost(line_obj, actor=None):
     if actor is not None and actor.is_guarded and \
             not visible_queryset('purchase', actor=actor)[1].filter(pk=source.purchase_id).exists():
         return None
-    unit = source.cost.get('unit') if isinstance(source.cost, dict) else None
-    return None if unit in (None, '') else float(unit)
+    cost = source.cost if isinstance(source.cost, dict) else {}
+    if cost.get('unit') in (None, ''):
+        return None
+    return {'unit': float(cost['unit']), **{key: float(cost[key]) for key in COST_DISCOUNTS if cost.get(key)}}
 
 
 def _fill_unsent_cost(line_obj, line_data: dict, actor=None) -> None:
@@ -281,7 +289,10 @@ def _fill_unsent_cost(line_obj, line_data: dict, actor=None) -> None:
     sent = line_data.get('cost') if isinstance(line_data.get('cost'), dict) else {}
     if sent.get('unit') in (None, ''):
         held = line_obj.cost if isinstance(line_obj.cost, dict) else {}
-        line_obj.cost = {**held, 'unit': filled_cost(line_obj, actor)}
+        filled = filled_cost(line_obj, actor)
+        if any(sent.get(key) not in (None, '') for key in COST_DISCOUNTS):
+            filled = {'unit': filled['unit']}                      # the discount is the caller's
+        line_obj.cost = {**held, **filled}
 
 
 def _is_the_servers_cost(line: dict) -> bool:

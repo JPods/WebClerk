@@ -8,7 +8,7 @@
 import ValueLabel from '@/components/common/ValueLabel';
 import { useEffect, useState, useCallback } from 'react';
 import { useWindowManager } from '@/context/WindowManagerContext';
-import { getRecord } from '@/api/wcapi';
+import { getRecord, refusedFrom } from '@/api/wcapi';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -20,6 +20,8 @@ interface FlowNode {
   ida?: string;
   status?: string;
   isCurrent: boolean;
+  /** Why it could not be read: the strip names the document all the same, it does not leave it out. */
+  error?: string;
 }
 
 interface TransactionFlowIndicatorProps {
@@ -99,8 +101,9 @@ export default function TransactionFlowIndicator({ modelName, record, onNavigate
       if (seen.has(k)) break;
       seen.add(k);
 
+      const model: string = walkModel, id: number = walkId;
       try {
-        const resp = await getRecord(walkModel, walkId);
+        const resp = await getRecord(model, id);
         const rec = resp?.record || resp;
         chain.push({
           model: walkModel,
@@ -122,7 +125,8 @@ export default function TransactionFlowIndicator({ modelName, record, onNavigate
           else if (src.order_id) { walkModel = 'order'; walkId = src.order_id; }
           else break;
         } else break;
-      } catch {
+      } catch (err) {
+        chain.push({ model, id, isCurrent: false, error: refusedFrom(err, 'not read').message });
         break;
       }
     }
@@ -143,7 +147,9 @@ export default function TransactionFlowIndicator({ modelName, record, onNavigate
             status: rec?.status,
             isCurrent: false,
           });
-        } catch { /* child not accessible */ }
+        } catch (err) {
+          chain.push({ model: child.type, id: child.id, isCurrent: false, error: refusedFrom(err, 'not read').message });
+        }
       }
     }
 
@@ -195,9 +201,10 @@ export default function TransactionFlowIndicator({ modelName, record, onNavigate
                   : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 cursor-pointer'
                 }
               `}
-              title={`${label} ${display} — ${node.status || 'unknown'}`}
+              title={`${label} ${display} — ${node.error ? `could not be read: ${node.error}` : node.status || 'unknown'}`}
             >
               {label} {display}
+              {node.error && <span className="ml-1 text-[9px]" style={{ color: 'var(--db-accent-red)' }}>(not read)</span>}
               {node.status && (
                 <span className={`ml-1 text-[9px] opacity-70`}>
                   (<ValueLabel model={node.model} field="status" value={node.status} />)

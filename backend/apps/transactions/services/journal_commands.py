@@ -7,8 +7,8 @@ preventable." And: "Keep the capacity to unjournalize."
 
 So a journalized record refuses change and coaches toward an amending document
 (transactions/behaviours.refuse_if_journalized), and unjournalizing stays possible:
-``POST /wcapi/<model>/<id>/unjournalize/ {"reason": "..."}``. It reverses the record's GL postings
-(mirror entries; nothing is erased), clears the journal lock, and stamps who and why in the
+``POST /wcapi/<model>/<id>/unjournalize/ {"reason": "..."}``. It reverses the record's GL postings,
+an invoice's commission with them (mirror entries; nothing is erased), clears the journal lock, and stamps who and why in the
 record's ``comments.process`` with source ``unjournalize`` — the entry Alice's weekly scrub counts
 as a fault signal. Frequent use is the defect to find.
 ~/Allie/readmes/assessments/2026-09-24-one-route-per-verb.md §16d
@@ -44,11 +44,17 @@ def unjournalize(ctx) -> Dict[str, Any]:
     if not is_journalized(obj):
         raise Refused(409, 'not_journalized', f'{ctx.model_key} {obj.pk} is not journalized.', obj.pk)
 
+    # The GL first: a reversal re-reads the record's comments, so its own note is written after.
     reversed_count = reverse_gl_entries(obj, reason=reason)
+    fields = ['dt_journaled', 'comments', 'dt_modified', 'version']
+    if ctx.model_key == 'invoice':
+        from apps.transactions.services.pricing.commission_compute import reverse_commission
+        reversed_count += reverse_commission(obj, reason)
+        fields.append('commission')
     user = getattr(ctx.actor, 'user', None)
     append_comment(obj, 'process', f'Unjournalized: {reason}', user=user, source='unjournalize')
     obj.dt_journaled = 0
-    obj.save(update_fields=['dt_journaled', 'comments', 'dt_modified', 'version'])
+    obj.save(update_fields=fields)
     _clear_movement_marks(obj)
     logger.warning('[unjournalize] %s %s by %s: %s (%d GL rows reversed)', ctx.model_key, obj.pk,
                    getattr(user, 'pk', ctx.actor.kind), reason, reversed_count)

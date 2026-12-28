@@ -18,15 +18,14 @@ from decimal import Decimal
 from django.core.management.base import BaseCommand
 
 from apps.core.services import named_backup
-
-LEFT_ALONE = ('canceled', 'void', 'voided')
+from apps.transactions.services.validate_status import GONE
 
 
 def status_from_facts(doc, model_key: str):
     """The status its facts say, or None to leave it (and why)."""
     from apps.transactions.models import InvoiceLine, ReceiptLine
     from apps.transactions.services.cash.cash_pending import cash_state
-    if (doc.status or '') in LEFT_ALONE:
+    if (doc.status or '') in GONE:
         return None, (doc.status or '')
     totals = doc.totals if isinstance(doc.totals, dict) else {}
     settled = Decimal(str(totals.get('received' if model_key == 'invoice' else 'paid') or 0))

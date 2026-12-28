@@ -8,7 +8,7 @@
  * The roles are the contact definition's selectlists.transaction_role.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { getRecords } from '@/api/wcapi';
+import { getRecords, refusedFrom } from '@/api/wcapi';
 
 export interface LineContact {
   role: string;
@@ -44,6 +44,8 @@ const LineContactsPanel: React.FC<LineContactsPanelProps> = ({ line, canEdit, on
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
+  const [error, setError] = useState('');
+  const [rolesError, setRolesError] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -55,12 +57,13 @@ const LineContactsPanel: React.FC<LineContactsPanelProps> = ({ line, canEdit, on
         if (stale) return;
         setRoles(list);
         setRole((r) => r || String(list[0]?.value ?? ''));
-      } catch { if (!stale) setRoles([]); }
+      } catch (err) { if (!stale) { setRoles([]); setRolesError(refusedFrom(err, 'The roles were not read').message); } }
     })();
     return () => { stale = true; };
   }, []);
 
   useEffect(() => {
+    setError('');
     if (query.length < 2) { setResults([]); return; }
     let stale = false;
     const timer = setTimeout(async () => {
@@ -68,7 +71,7 @@ const LineContactsPanel: React.FC<LineContactsPanelProps> = ({ line, canEdit, on
       try {
         const res: any = await getRecords('contact', { keyword: query, limit: 10 });
         if (!stale) setResults(res?.results || []);
-      } catch { if (!stale) setResults([]); }
+      } catch (err) { if (!stale) { setResults([]); setError(refusedFrom(err, 'Search of contacts failed').message); } }
       if (!stale) setSearching(false);
     }, 300);
     return () => { stale = true; clearTimeout(timer); };
@@ -129,7 +132,7 @@ const LineContactsPanel: React.FC<LineContactsPanelProps> = ({ line, canEdit, on
           <select data-wc="line-contact-role" value={role} onChange={(e) => setRole(e.target.value)}
             className="db-font-sm px-1 py-0.5 rounded" aria-label="Role"
             style={{ border: '1px solid var(--db-border, #dee2e6)', background: 'var(--db-input-bg, #fff)', color: 'var(--db-text, #212529)' }}>
-            {roles.length === 0 && <option value="">no roles listed</option>}
+            {roles.length === 0 && <option value="">{rolesError ? 'roles not read' : 'no roles listed'}</option>}
             {roles.map((r) => <option key={String(r.value)} value={String(r.value)}>{r.label || String(r.value)}</option>)}
           </select>
           <input ref={inputRef} type="text" data-wc="line-contact-search" value={query} placeholder="search contacts…"
@@ -151,10 +154,11 @@ const LineContactsPanel: React.FC<LineContactsPanelProps> = ({ line, canEdit, on
                 </button>
               ))}
               {results.length === 0 && (
-                <div className="px-3 py-2 db-font-sm" style={{ color: 'var(--db-text-muted)' }}>No contacts found</div>
+                <div className="px-3 py-2 db-font-sm" style={{ color: 'var(--db-text-muted)' }}>{error ? `The search failed: ${error}` : 'No contacts found'}</div>
               )}
             </div>
           )}
+          {rolesError && <span className="db-font-xs" style={{ color: 'var(--db-accent-red)' }}>{rolesError}</span>}
         </div>
       )}
     </div>

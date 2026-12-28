@@ -30,7 +30,7 @@ def people():
 
 def test_digits_are_matched_as_they_were_typed(client):
     for amount in (96.70, 24.19, 5.00):
-        Cash.objects.create(amount=amount)
+        Cash.objects.create(type='cash-in', amount=amount)
     assert client.get('/wcapi/cash/', {'amount__icontains': '9'}).json()['data']['total'] == 2
     assert client.get('/wcapi/cash/', {'amount__icontains': '96.70'}).json()['data']['total'] == 1
 

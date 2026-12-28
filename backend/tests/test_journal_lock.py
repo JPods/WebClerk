@@ -53,6 +53,20 @@ def test_a_line_of_a_journalized_header_stays_locked_whatever_the_header_instanc
         line.save()
 
 
+def test_a_line_whose_document_cannot_be_read_is_not_saved(monkeypatch):
+    """L2a-004: the guard returned without checking when reading the document raised."""
+    from apps.transactions.models import InvoiceLine
+    invoice, line = _invoice_with_line()
+    _journalize(invoice)
+    line = InvoiceLine.objects.get(pk=line.pk)
+
+    def unreadable(self):
+        raise RuntimeError('document not read')
+    monkeypatch.setattr(InvoiceLine, 'parent', property(unreadable))
+    with pytest.raises(RuntimeError):
+        line._assert_parent_not_journalized()
+
+
 def test_an_open_invoice_still_saves():
     invoice, line = _invoice_with_line()
     invoice.totals = {**invoice.totals, 'total': 120}
@@ -121,7 +135,7 @@ def test_journalizing_cash_sets_its_mark_and_the_report_selects_by_it():
 
 def test_a_journalized_cash_cannot_be_deleted():
     from apps.transactions.models import Cash
-    cash = Cash.objects.create(amount=Decimal('5.00'), purpose='payment')
+    cash = Cash.objects.create(type='cash-in', amount=Decimal('5.00'), purpose='payment')
     _journalize(cash)
     with pytest.raises(Exception):
         cash.delete()
@@ -173,7 +187,7 @@ def test_a_journalized_invoice_receipt_or_cash_cannot_be_deleted(django_user_mod
     actor = Actor(user=django_user_model.objects.create_superuser(
         email='lock@example.com', password=get_random_string(20), name_first='L', name_last='U'))
     model = resolve_model(model_key)[0]
-    record = model.objects.create(**({'amount': 10} if model_key == 'cash' else {}))
+    record = model.objects.create(**({'amount': 10, 'type': 'cash-in'} if model_key == 'cash' else {}))
     model.objects.filter(pk=record.pk).update(dt_journaled=1792900000000)
     with pytest.raises(Refused) as caught:
         delete_record(actor, model_key, record.pk)

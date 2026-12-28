@@ -514,7 +514,7 @@ def test_a_cash_whose_follow_on_fails_is_not_saved(fails):
 
 
 def test_a_cash_that_names_an_order_since_deleted_is_saved():
-    cash = Cash.objects.create(amount=Decimal('40.00'), method='check', status='complete',
+    cash = Cash.objects.create(type='cash-in', amount=Decimal('40.00'), method='check', status='complete',
                                refs={'order_ids': [999999], 'source': None})
     assert Cash.objects.filter(pk=cash.pk).exists()
 

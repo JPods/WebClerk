@@ -17,6 +17,7 @@ from apps.transactions.services.cash import cash_door
 from apps.transactions.services.cash.cash_pending import (
     CASH_PURPOSE, apply_cash_to_invoice, note_application, unapply_cash_application)
 from apps.transactions.services.cash.cash_pending_receipt import apply_cash_to_receipt
+from tests.helpers.cash import flow
 
 pytestmark = pytest.mark.django_db
 
@@ -44,7 +45,7 @@ def _invoice(customer_id, total='50.00'):
 
 def _cash(amount='10.00', customer_id=None, vendor_id=None):
     return Cash.objects.create(
-        amount=Decimal(amount), available=Decimal(amount), status='complete',
+        **flow(amount), status='complete',
         method='check', customer_id=customer_id, vendor_id=vendor_id)
 
 

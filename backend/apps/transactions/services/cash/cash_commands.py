@@ -180,6 +180,7 @@ def pay(ctx) -> Dict[str, Any]:
     meta['payservice'] = {'amount': float(amount), 'fee': float(fee), 'charge': float(charge),
                           'requested_at': timezone.now().isoformat(), 'by': ctx.user_id}
     cash.metadata = meta
+    cash.type = 'cash-in'       # a card charge is money received
     cash.status = 'processing'
     cash.gateway = 'spreedly'
     cash.contact_id = cash.contact_id or ctx.user_id
@@ -323,7 +324,7 @@ def record_outcome(cash_id: int, *, state: str, txn: Dict[str, Any]) -> Optional
         cash.status = 'failed'
         cash.gateway_response = {'succeeded': False, 'state': state,
                                  'message': txn.get('message', '')}
-        cash.add_audit_entry('gateway_failed', {'state': state})
+        cash.add_audit_entry('gateway_failed', {'state': state, 'message': txn.get('message', '')})
         cash.save()
         return 'failed'
 
@@ -331,6 +332,7 @@ def record_outcome(cash_id: int, *, state: str, txn: Dict[str, Any]) -> Optional
     # A card Cash claimed before metadata.payservice existed carries its amount already (Fable:
     # one in flight across the deploy must not settle as 0).
     held = _held(cash) or {'charge': cash.amount, 'fee': cash.fee_amount}
+    cash.type = 'cash-in'       # one in flight across a release may have been saved before its type was
     cash.amount = _d(held.get('charge'))
     cash.fee_amount = _d(held.get('fee'))
     cash.purpose = PAYMENT
@@ -339,9 +341,7 @@ def record_outcome(cash_id: int, *, state: str, txn: Dict[str, Any]) -> Optional
     # The money arrived: nothing could apply while it was processing (holds_money was
     # false), so all of it is available. Left at 0, every card payment read as drift (Fable).
     cash.available = _d(cash.amount)
-    cash.gateway_response = {'succeeded': True, 'spreedly_token': event_id,
-                             'gateway_transaction_id': txn.get('gateway_transaction_id', ''),
-                             'message': txn.get('message', '')}
+    cash.gateway_response = {'succeeded': True, 'message': txn.get('message', '')}
     cash.add_audit_entry('gateway_completed', {'amount_cents': _cents(cash.amount)})
     cash.save()
 
@@ -477,11 +477,11 @@ def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = Non
         return Decimal('0')
     other = sum(int(r.get('amount_cents') or 0) for r in refunds
                 if r is not entry) / Decimal(100)
-    unapplied = (_d(cash.amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
+    unapplied = (_d(cash.signed_amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
                  - other)
     left = _d(entry['amount_cents']) / 100 - max(unapplied, Decimal('0'))
     reversed_total = Decimal('0')
-    for n, application in enumerate(reversed(cash_door._applications(cash_id=cash.pk))):
+    for n, application in enumerate(reversed(cash_door._applications(cash=cash))):
         if left <= 0:
             break
         live = cash_door.live(application)

@@ -23,7 +23,8 @@ from django.db import models
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast
 
-from apps.accounts.services.aging import GROUPS, age_group, days_late
+from apps.accounts.services.aging import GROUPS, age_group, days_late, company_today
+from apps.accounts.services.finance_charges import charged_for, charges_by_row, receivables_config
 
 
 def _to_date(dt) -> Optional[date]:
@@ -88,7 +89,7 @@ def unapplied_payments(customer_ids: Optional[list] = None) -> list:
         if customer_ids is not None and org_id not in customer_ids:
             continue
         rows.append({'org_id': org_id, 'model_name': 'cash', 'parent_id': cash.pk, 'dt_due': None,
-                     'value_original': -cash.amount, 'value_available': -cash.available})
+                     'value_original': -cash.signed_amount, 'value_available': -cash.signed_available})
     return rows
 
 
@@ -125,7 +126,6 @@ def get_company_receivables_config() -> dict:
     """company profile config.receivables — finance charge rate, grace periods,
     dunning headings. Raises when the section is missing: a report must not
     quietly print a 0% finance charge and blank headings."""
-    from apps.accounts.services.finance_charges import receivables_config
     return receivables_config()
 
 
@@ -182,7 +182,7 @@ def aged_receivables_report(
                             'future': 0, 'current': 0,
                             'period_1': 0, 'period_2': 0, 'period_3': 6148.60,
                             'days': 5676,
-                            'finance': 12796.47,
+                            'finance': 67.63,            # its part of the month's finance charge, if one is made
                         },
                         ...
                     ],
@@ -201,10 +201,9 @@ def aged_receivables_report(
     Setting = dj_apps.get_model('core', 'Setting')
 
     if as_of_date is None:
-        as_of_date = date.today()
+        as_of_date = company_today()
 
     receivables_config = get_company_receivables_config()
-    finance_pct = Decimal(str(receivables_config.get('finance_charge_pct', 0)))
 
     # Get company info for header
     company_info = {}
@@ -229,7 +228,7 @@ def aged_receivables_report(
 
     # Group ledgers by org
     org_ledgers: dict[int, list] = {}
-    for ledger in [*ledger_qs.values('org_id', 'model_name', 'parent_id',
+    for ledger in [*ledger_qs.values('id', 'org_id', 'model_name', 'parent_id',
                                      'value_original', 'value_available', 'dt_due'),
                    *unapplied_payments(customer_ids)]:
         org_id = ledger['org_id']
@@ -270,10 +269,15 @@ def aged_receivables_report(
         for row in open_orders_qs
     }
 
+    charged = charged_for(as_of_date, [pk for pk in org_ids if pk])
+
     for org_id in sorted(org_ids, key=lambda pk: pk or 0):
         org = orgs[org_id] if org_id is not None else None
 
         ledgers = org_ledgers[org_id]
+
+        # What this month's finance charge would be; nothing once it is made (it is an invoice then)
+        finance = {} if org_id is None or org_id in charged else charges_by_row(ledgers, as_of_date, receivables_config)
 
         # Build detail lines and customer totals
         lines = []
@@ -301,12 +305,6 @@ def aged_receivables_report(
             days = max(late or 0, 0)
             bucket = 'credits' if model_name == 'cash' else age_group(late)
 
-            # Finance charge: monthly rate × months past due × balance
-            finance = Decimal('0')
-            if finance_pct > 0 and days > 0 and val_available > 0:
-                months = Decimal(str(max(days, 0))) / Decimal('30')
-                finance = val_available * (finance_pct / Decimal('100')) * months
-
             # Build per-bucket amounts for this line
             line_buckets = {part: Decimal('0') for part in PARTS}
             line_buckets[bucket] = val_available
@@ -328,7 +326,7 @@ def aged_receivables_report(
                 'balance': float(val_available),
                 **{part: float(amount) for part, amount in line_buckets.items()},
                 'days': days,
-                'finance': float(finance.quantize(Decimal('0.01'))),
+                'finance': float(finance.get(led.get('id'), 0)),
             })
 
         # Skip customers below minimum balance, but never one with a payment to apply,

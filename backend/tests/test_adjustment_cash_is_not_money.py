@@ -12,6 +12,7 @@ from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
 from apps.transactions.models import Cash
 from apps.transactions.services.cash.cash_pending import ADJUSTMENT_METHODS
+from tests.helpers.cash import flow
 from tests.shipped_reports import dd_cards
 from tests.test_statement_prints import receivables_settings  # noqa: F401  (autouse)
 
@@ -25,7 +26,7 @@ def admin(django_user_model):
 
 
 def _cash(amount, method='check', **kw):
-    return Cash.objects.create(amount=Decimal(str(amount)), available=Decimal(str(amount)), method=method,
+    return Cash.objects.create(**flow(amount), method=method,
                                status='complete', **kw)
 
 
@@ -42,7 +43,7 @@ def test_the_cash_card_counts_money_only(admin):
     card = dd_cards()['cards']['cash']
     out = card_metrics({'model': 'cash', 'filters': card.get('filters') or {}, 'metrics': card['metrics']}, admin)
     by_label = {m['label']: m['value'] for m in out['metrics']}
-    assert by_label['Received'] == 150.0 and by_label['Disbursed'] == -20.0
+    assert by_label['Received'] == 150.0 and by_label['Disbursed'] == 20.0
 
 
 def test_a_metric_may_exclude(admin):
@@ -51,7 +52,7 @@ def test_a_metric_may_exclude(admin):
         {'field': 'amount', 'agg': 'sum', 'label': 'All', 'exclude': {'method__in': list(ADJUSTMENT_METHODS)}},
         {'field': 'id', 'agg': 'count', 'label': 'Adjustments', 'filters': {'method__in': list(ADJUSTMENT_METHODS)}},
     ]}, admin)
-    assert [m['value'] for m in out['metrics']] == [130.0, 5]
+    assert [m['value'] for m in out['metrics']] == [170.0, 5]
 
 
 def test_the_commerce_dashboard_counts_money_only():

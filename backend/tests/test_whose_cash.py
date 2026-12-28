@@ -17,12 +17,13 @@ from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice
 from tests.helpers.auth import make_authenticated_client
 from tests.test_customer_unapplied import _invoice, customer, receivables  # noqa: F401  (receivables: autouse)
 from tests.test_vendor_prepayment import _receipt, _use
+from tests.helpers.cash import flow
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 
 
 def _cash(amount, **fields):
-    return Cash.objects.create(amount=Decimal(amount), method='check', status='complete', **fields)
+    return Cash.objects.create(**flow(amount), method='check', status='complete', **fields)
 
 
 @pytest.fixture

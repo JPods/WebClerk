@@ -23,7 +23,6 @@ Actions:
     resolve_price              — sell price for item+customer+qty+level, with its cost and margin
     resolve_cost               — buy-side unit cost for item, with the list price it feeds
     get_price_matrix           — every level's price, qty breaks and cost for the item grid
-    apply_line_pricing         — resolve and write price on a saved sell line
   Tax Calculation:
     get_tax_jurisdictions      — list active tax jurisdictions with rates
     lookup_tax_jurisdiction    — resolve the rate for a ZIP/state/jurisdiction id (record → company default → state rates)
@@ -730,15 +729,6 @@ _ACTION_DISPATCH = {
     "reject_small_sting": _reject_small_sting,
     "get_orphan_counts": _get_orphan_counts,
     "get_orphan_detail": _get_orphan_detail,
-    "get_sales_pipeline": lambda params: __import__(
-        'apps.transactions.services.pipeline_report',
-        fromlist=['get_sales_pipeline']
-    ).get_sales_pipeline(
-        year=int(params['year']) if params.get('year') else None,
-        month=int(params['month']) if params.get('month') else None,
-        months=int(params.get('months', 1)),
-        customer_id=int(params['customer_id']) if params.get('customer_id') else None,
-    ),
     "get_cash_conversion": lambda params: __import__(
         'apps.accounts.services.cash_conversion',
         fromlist=['get_cash_conversion']
@@ -844,15 +834,7 @@ _ACTION_DISPATCH = {
     #    (journal_commands). The Journalize report's run posts the ticked rows, each through that
     #    door on its own (Bill, 2026-11-07: never automatic — a person chooses and posts). ──
     "journalize_selected": lambda p: __import__('apps.accounts.services.journalize_report', fromlist=['post_selected']).post_selected(_acting_actor(p), p['model'], p.get('ids') or [], p.get('options') or {}),
-    # ── Cash Pending (One Path) ──
-    "apply_cash_to_invoice": lambda p: __import__('apps.transactions.services.cash.cash_pending', fromlist=['apply_cash_to_invoice']).apply_cash_to_invoice(p['cash_id'], p['invoice_id'], p['amount'], p.get('reason', ''), p.get('contact_id'), acted_by=p.get('_acting_user_id')),
-    "apply_pending_cash_entries": lambda p: __import__('apps.transactions.services.cash.cash_pending', fromlist=['apply_pending_for_invoice']).apply_pending_for_invoice(p['invoice_id']),
-    "apply_cash_to_receipt": lambda p: __import__('apps.transactions.services.cash.cash_pending_receipt', fromlist=['apply_cash_to_receipt']).apply_cash_to_receipt(p['cash_id'], p['receipt_id'], p['amount'], p.get('reason', ''), acted_by=p.get('_acting_user_id')),
-    "unapply_cash_application": lambda p: __import__('apps.transactions.services.cash.cash_pending', fromlist=['unapply_cash_application']).unapply_cash_application(p['pending_id'], p.get('reason', ''), acted_by=p.get('_acting_user_id')),
-    "transfer_credit": lambda p: __import__('apps.transactions.services.cash.cash_pending', fromlist=['transfer_credit']).transfer_credit(p['credit_invoice_id'], p['invoice_id'], p['amount'], p.get('reason', '')),
     # ── Commission ──
-    "populate_commission": lambda p: __import__('apps.transactions.services.pricing.commission_compute', fromlist=['populate_transaction_commission']).populate_transaction_commission(p['transaction_id'], p['model_name']),
-    "accrue_commission": lambda p: __import__('apps.transactions.services.pricing.commission_compute', fromlist=['accrue_commission']).accrue_commission(p['transaction_id'], p['model_name']),
     "get_commission_report": lambda p: __import__('apps.transactions.services.pricing.commission_compute', fromlist=['get_commission_report']).get_commission_report(p['period_start'], p['period_end'], p.get('rep_id'), p.get('model_name', 'invoice')),
     # ── Vendor Scorecard ──
     "compute_vendor_scorecard": lambda p: __import__('apps.orgs.services.vendor_scorecard', fromlist=['compute_vendor_scorecard']).compute_vendor_scorecard(p['vendor_id'], p.get('period_days', 90)),
@@ -865,7 +847,6 @@ _ACTION_DISPATCH = {
                                                      {'items': p.get('items') or []}),
     # ── Credit Check ──
     "check_credit_limit": lambda p: __import__('apps.transactions.services.validate_credit', fromlist=['check_credit_limit']).check_credit_limit(p['customer_id'], p.get('new_amount', 0)),
-    "acknowledge_credit_override": lambda p: __import__('apps.transactions.services.validate_credit', fromlist=['acknowledge_credit_override']).acknowledge_credit_override(p['transaction_id'], p['model_name'], p['contact_id'], p.get('reason', '')),
     # ── Manufacturer Rebate (ORG-07) ──
     "accrue_manufacturer_rebate": lambda p: __import__('apps.orgs.services.rebate_accrual', fromlist=['accrue_manufacturer_rebate']).accrue_manufacturer_rebate(p['manufacturer_id'], p.get('period_start_ms'), p.get('period_end_ms')),
     "get_rebate_summary": lambda p: __import__('apps.orgs.services.rebate_accrual', fromlist=['get_rebate_summary']).get_rebate_summary(),
@@ -878,7 +859,6 @@ _ACTION_DISPATCH = {
     "resolve_price": lambda p: __import__('apps.products.services.price_resolver', fromlist=['price_answer']).price_answer(_acting_actor(p), p['item_id'], customer_id=p.get('customer_id'), qty=p.get('qty', 1), level=p.get('price_level')),
     "resolve_cost": lambda p: __import__('apps.products.services.price_resolver', fromlist=['cost_answer']).cost_answer(_acting_actor(p), p['item_id'], basis=p.get('basis')),
     "get_price_matrix": lambda p: __import__('apps.products.services.price_resolver', fromlist=['get_price_matrix']).get_price_matrix(_acting_actor(p), p['item_id']),
-    "apply_line_pricing": lambda p: __import__('apps.products.services.price_resolver', fromlist=['apply_line_pricing']).apply_line_pricing(_acting_actor(p), p['model_name'], p['line_id'], p.get('customer_id'), p.get('qty')),
     # ── Tax Calculation ──
     # calculate_transaction_tax removed — use recalculate_totals (single engine)
     "lookup_tax_jurisdiction": lambda p: __import__('apps.transactions.services.pricing.tax_resolve', fromlist=['lookup_tax_jurisdiction']).lookup_tax_jurisdiction(zip_code=p.get('zip_code', ''), state=p.get('state', ''), jurisdiction_id=int(p.get('jurisdiction_id') or 0)) or {},
@@ -1066,12 +1046,10 @@ ADMIN_ROLES = ('superuser', 'admin')
 
 #: Actions that move money or write journals: admin, accounting and superuser.
 ACCOUNTS_WRITE_ACTIONS = frozenset({
-    "apply_cash_to_invoice", "apply_pending_cash_entries", "apply_cash_to_receipt",
-    "unapply_cash_application", "transfer_credit",
     "journalize_selected",
     "close_period", "reopen_period", "send_period", "reconcile_period",
     "approve_small_sting", "reject_small_sting",
-    "populate_commission", "accrue_commission", "accrue_manufacturer_rebate",
+    "accrue_manufacturer_rebate",
 })
 
 #: Actions that read accounts (receivables, payables, journals, cash, commissions): employees.
@@ -1082,17 +1060,11 @@ ACCOUNTS_READ_ACTIONS = frozenset({
     "get_commission_report", "get_rebate_summary", "check_credit_limit",
 })
 
-#: Company decisions any employee may make (Bill, 2026-11-29: a credit override "is an internal
-#: company issue"): employees, not rep, agent or portal.
-EMPLOYEE_DECISION_ACTIONS = frozenset({
-    "acknowledge_credit_override",
-})
-
 #: Reports over every customer, vendor or user, with no row scope (ruling 1): employees, no rep.
 #: A rep's door scope is their own customers; these return everyone's.
 ALL_RECORD_REPORT_ACTIONS = frozenset({
     "get_sales_by_customer_month", "get_sales_by_customer_year", "get_sales_by_manufacturer_month",
-    "get_summary_by_period", "get_sales_pipeline", "get_sales_dashboard",
+    "get_summary_by_period", "get_sales_dashboard",
     "find_serials_by_customer", "get_vendor_summary", "get_all_vendor_scores",
     "compute_vendor_scorecard", "get_purchasing_dashboard", "get_map_violations_report",
     "get_inventory_usage_by_month", "get_inventory_yearly_summary", "analyze_user_patterns",
@@ -1134,7 +1106,7 @@ OPERATIONS_WRITE_ACTIONS = frozenset({
     "allocate_inventory", "release_allocation", "create_serial_on_receive", "assign_serial_on_ship",
     "return_serial", "spawn_workorder", "record_production_action", "close_transaction",
     "create_draft_purchase", "update_vendor_scorecard", "recalculate_totals", "recalculate_line",
-    "apply_line_pricing", "lifecycle_record", "clone_record", "reassign_project",
+    "lifecycle_record", "clone_record", "reassign_project",
 })
 
 #: Carrier requests that spend money (ruling 4).
@@ -1182,7 +1154,6 @@ UNCALLED_ACTIONS = frozenset({
 _ACTION_GROUPS = (
     (ACCOUNTS_WRITE_ACTIONS, ACCOUNTING_ROLES, 'moves money or writes journals'),
     (ACCOUNTS_READ_ACTIONS, EMPLOYEE_ROLES, 'reads the accounts'),
-    (EMPLOYEE_DECISION_ACTIONS, EMPLOYEE_ROLES, 'is a company decision'),
     (frozenset({"get_connection_console"}), CONNECTION_CONSOLE_ROLES, 'is the Connection Console, for employees'),
     (ALL_RECORD_REPORT_ACTIONS, EMPLOYEE_ROLES, "reports on every customer's or vendor's records"),
     (CONTACT_EXPORT_ACTIONS, EMPLOYEE_ROLES, 'exports the address book'),

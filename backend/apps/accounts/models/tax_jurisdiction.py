@@ -29,6 +29,7 @@ class TaxJurisdiction(BaseModel):
         choices=TAX_SERVICE_PROVIDER_CHOICES,
     )
     tax_name = models.CharField(max_length=255, blank=True, null=True)
+    # Percents: 7.25 is 7.25%, and 1 is 1% (Bill, Q556).
     tax_rate_cost = models.FloatField(blank=True, null=True)
     tax_rate_on_shipping = models.FloatField(blank=True, null=True)
     tax_rate_sales = models.FloatField(blank=True, null=True)

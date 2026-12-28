@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatCell, recordLinkHref } from './cellFormat';
+import { formatField } from '@/utils/fieldFormatters';
+import { formatValue } from '@/components/print/UniversalPrint';
 
 describe('formatCell — money keeps its cents', () => {
   it('a column saved as currency shows .00 even when the behavior typed it number', () => {
@@ -15,6 +17,16 @@ describe('formatCell — money keeps its cents', () => {
     // a line's columns have short names, and the company's qty_precision is the fewest shown
     expect(formatCell(32.5, 'remaining', { type: 'number', precision: 0, quantity: true })).toBe('32.5');
     expect(formatCell(7.5, 'qty', { type: 'number', precision: 2, quantity: true })).toBe('7.50');
+  });
+});
+
+describe('a percent is shown as it is stored', () => {
+  it('half a percent is not fifty, and a quarter is not dropped', () => {
+    expect(formatCell(0.5, 'tax_rate_sales', { format: 'percent' })).toBe('0.5%');
+    expect(formatCell(7.25, 'tax_rate_sales', { format: 'percent' })).toBe('7.25%');
+    expect(formatCell(8, 'tax_rate_sales', { format: 'percent' })).toBe('8.0%');
+    expect(formatField(0.5, 'percent')).toBe('0.5%');
+    expect(formatValue(7.25, 'percent')).toBe('7.25%');
   });
 });
 

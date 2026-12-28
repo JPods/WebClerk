@@ -4015,7 +4015,8 @@
           "default_rate_pct": 10,
           "calculation_basis": "revenue",
           "commission_on_amount": false,
-          "commission_on_margin": true
+          "commission_on_margin": true,
+          "any_staff_may_populate": false
         },
         "conditions": {
           "sales": [
@@ -6357,7 +6358,7 @@
                 "label": "Received",
                 "format": "currency",
                 "filters": {
-                  "amount__gt": 0
+                  "type": "cash-in"
                 },
                 "exclude": {
                   "method__in": [
@@ -6375,7 +6376,7 @@
                 "label": "Disbursed",
                 "format": "currency",
                 "filters": {
-                  "amount__lt": 0
+                  "type": "cash-out"
                 },
                 "exclude": {
                   "method__in": [
@@ -16442,12 +16443,12 @@
             "source": "inline",
             "options": [
               {
-                "label": "Received (AR)",
-                "value": "received"
+                "label": "Cash In",
+                "value": "cash-in"
               },
               {
-                "label": "Disbursed (AP)",
-                "value": "disbursed"
+                "label": "Cash Out",
+                "value": "cash-out"
               }
             ]
           },
@@ -16752,12 +16753,12 @@
         "selectlists": {
           "type": [
             {
-              "label": "Received (AR)",
-              "value": "received"
+              "label": "Cash In",
+              "value": "cash-in"
             },
             {
-              "label": "Disbursed (AP)",
-              "value": "disbursed"
+              "label": "Cash Out",
+              "value": "cash-out"
             }
           ],
           "method": [

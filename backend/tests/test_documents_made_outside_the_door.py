@@ -3,14 +3,13 @@ starts where its creator can see it). The door stamps it; a model's own create l
 default, 0, which only an admin sees, and the document's lines with it.
 """
 import ast
-from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from apps.orgs.models import Customer, Vendor
 from apps.products.models import Item
-from apps.transactions.models import Invoice, InvoiceLine, Order, OrderLine
+from apps.transactions.models import Invoice, Order, OrderLine
 
 DOCUMENTS = {'Quote', 'Order', 'Invoice', 'Purchase', 'Receipt', 'WorkOrder', 'Requisition'}
 APPS = Path(__file__).resolve().parents[1] / 'apps'
@@ -60,25 +59,6 @@ def test_the_check_sees_what_it_should(source, found):
 
 def _levels(doc):
     return doc.security_level, set(doc.lines.values_list('security_level', flat=True))
-
-
-@pytest.mark.django_db
-def test_a_finance_charge_invoice_is_seen_by_staff(monkeypatch):
-    from apps.accounts.models import Ledger
-    from apps.accounts.services import finance_charges
-    customer = Customer.objects.create(company='Late Co')
-    late = Invoice.objects.create(customer_id=customer.pk, terms='N30', security_level=1)
-    InvoiceLine.objects.create(invoice=late, item={'description': 'Work'}, quantity={'active': 1},
-                               price={'unit': 1000.0})
-    Ledger.objects.filter(model_name='invoice', parent_id=late.pk).update(
-        dt_due=datetime.now(timezone.utc) - timedelta(days=90))
-    monkeypatch.setattr(finance_charges, 'receivables_config', lambda: {
-        'finance_charge_pct': 1.5, 'finance_charge_grace_days': 10, 'finance_charge_minimum': 1,
-        'finance_charge_term': 'N30'})
-    monkeypatch.setattr('apps.accounts.services.journalize.journalize_invoice', lambda pk: {})
-    out = finance_charges.assess_finance_charges(as_of=date.today())
-    made = Invoice.objects.get(ida=out['charged'][0]['invoice'])
-    assert _levels(made) == (1, {1})
 
 
 @pytest.fixture

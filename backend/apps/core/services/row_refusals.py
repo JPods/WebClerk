@@ -207,7 +207,7 @@ def _not_history(label: str, row: dict):
 def is_history(purpose, dt_processed, changes) -> bool:
     """Whether a Pending is history a file may carry. False: another kind of work, none of a
     file's. ValueError: stock or cash still waiting to be applied, which would be applied again,
-    or never, where it is loaded."""
+    or never, where it is loaded. A cash-change is not carried: it says what a person did to a payment here."""
     from apps.core.models.pending import CASH_PURPOSES, DEFICIT_PURPOSE, INVENTORY_PURPOSES
     if purpose == DEFICIT_PURPOSE:
         return True             # open: the shelf is short by it. Filled: its receipt's journal reads it

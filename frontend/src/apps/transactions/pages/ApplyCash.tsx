@@ -8,8 +8,8 @@
  *          amounts are negative (Bill, 2026-12-20). Per-invoice apply amount.
  *
  * Workflow: Select cash -> see invoices -> enter amounts (or Auto Apply) ->
- *           review summary -> Submit -> backend creates a Pending application record
- *           records via apply_cash_to_invoice.
+ *           review summary -> Submit -> invoice~apply_balance on each invoice, which writes
+ *           its Pending application record.
  */
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useDispatch } from 'react-redux';
@@ -116,7 +116,7 @@ const ApplyCash: React.FC = () => {
       const records: CashRecord[] = await everyRecord('cash', params);
 
       // Money in (and its adjustments: a discount, a write-off), or out to a customer, with some left
-      const unapplied = records.filter((p) => p.type === 'cash-in' ? p.available > 0.005 : !!p.customer && p.available < -0.005);
+      const unapplied = records.filter((p) => p.available > 0.005 && (p.type === 'cash-in' || !!p.customer));
       setCashEntries(unapplied);
       // Opened from a cash record (?cash=<id>): that cash, selected
       const asked = Number(askedCash.current);
@@ -165,7 +165,7 @@ const ApplyCash: React.FC = () => {
       }
       setLoadingInvoices(true);
       try {
-        const inv = await getUnpaidInvoices(String(orgId), cash.available < 0);
+        const inv = await getUnpaidInvoices(String(orgId), cash.type === 'cash-out');
         setInvoices(inv);
       } finally {
         setLoadingInvoices(false);
@@ -213,7 +213,7 @@ const ApplyCash: React.FC = () => {
     : 0;
 
   const remaining = cashAvailable - totalApplied;
-  /** Cash paid out clears credit memos: every amount is negative. */
+  /** Cash paid out clears credit memos: every amount applied is negative, as the memo is. */
   const sign = cashAvailable < 0 ? -1 : 1;
   const overApplied = remaining * sign < -0.005;
 
@@ -340,7 +340,7 @@ const ApplyCash: React.FC = () => {
     { key: 'reference', label: 'Reference', render: (c) => <span className="font-mono">{c.reference_number || c.ida || `PAY-${c.id}`}</span> },
     { key: 'customer', label: 'Customer', render: (c) => customerName(c) },
     { key: 'available', label: 'Available', align: 'right', width: 90,
-      render: (c) => <span className="font-mono" style={{ color: 'var(--db-accent-green)' }}>{formatCurrency(getCashAvailable(c))}</span> },
+      render: (c) => <span className="font-mono" style={{ color: 'var(--db-accent-green)' }}>{formatCurrency(c.available)}</span> },
     { key: 'amount', label: 'Original', align: 'right', width: 90, render: (c) => <span className="font-mono">{formatCurrency(c.amount)}</span> },
     { key: 'dt_cash', label: 'Date', width: 90, render: (c) => formatDate(c.dt_cash || c.dt_created) },
     { key: 'method', label: 'Method', width: 90, render: (c) => (c.method || '').replace('-', ' ') || '--' },

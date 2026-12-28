@@ -5,6 +5,7 @@
 import React from 'react';
 import { formatCurrency, formatPercent } from '@/utils/stringUtils';
 import { given, sumGiven } from '@/utils/given';
+import { lineKey } from '../../utils/lineHelpers';
 import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbColumns';
 
 interface CommissionPanelProps {
@@ -41,7 +42,7 @@ const CommissionPanel: React.FC<CommissionPanelProps> = ({ lines, selectedIds })
       // A line with no rep earns no commission: 0, not missing.
       const total = reps.length ? given(comm.total) : 0;
       const basis = comm.basis || '';
-      const id = line.line_number ?? line.id ?? idx;
+      const id = lineKey(line, idx);        // as the grid's selection names it
 
       return { id, itemCode, description, extended, reps, total, basis };
     });

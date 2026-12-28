@@ -106,12 +106,12 @@ describe('Charge a card', () => {
 
 describe("A vendor's payment already made (Bill, 2026-12-20, Q417, Q422)", () => {
   it('is listed on the receipt and used for what is open', async () => {
-    vi.mocked(getRecords).mockResolvedValueOnce({ results: [{ id: 12, ida: '12', method: 'check', available: -100 }] } as any);
+    vi.mocked(getRecords).mockResolvedValueOnce({ results: [{ id: 12, ida: '12', method: 'check', available: 100 }] } as any);
     applyBalance.mockResolvedValue({});
     render(<AddCashDialog isOpen onClose={() => {}} model="receipt" id={2} balance={60} vendorId={5} />);
     expect(await screen.findByText('Or use a payment already made')).toBeTruthy();
     expect(screen.getByText(/\$100\.00 available/)).toBeTruthy();
-    expect(vi.mocked(getRecords)).toHaveBeenCalledWith('cash', expect.objectContaining({ vendor_id: 5, available__lt: 0 }));
+    expect(vi.mocked(getRecords)).toHaveBeenCalledWith('cash', expect.objectContaining({ vendor_id: 5, type: 'cash-out', available__gt: 0 }));
     fireEvent.click(screen.getByText('Apply'));
     await waitFor(() => expect(applyBalance).toHaveBeenCalledWith('receipt', 2, { cash_id: 12, amount: 60 }));
   });
@@ -119,11 +119,11 @@ describe("A vendor's payment already made (Bill, 2026-12-20, Q417, Q422)", () =>
 
 describe('A credit memo (Bill, 2026-12-20)', () => {
   it('is cleared by cash paid out: listed, and applied as a negative amount', async () => {
-    vi.mocked(getRecords).mockResolvedValueOnce({ results: [{ id: 14, ida: '14', method: 'check', available: -80 }] } as any);
+    vi.mocked(getRecords).mockResolvedValueOnce({ results: [{ id: 14, ida: '14', method: 'check', available: 80 }] } as any);
     applyBalance.mockResolvedValue({});
     render(<AddCashDialog isOpen onClose={() => {}} model="invoice" id={3} balance={-50} customerId={9} />);
     expect(await screen.findByText('Or use a payment already made')).toBeTruthy();
-    expect(vi.mocked(getRecords)).toHaveBeenLastCalledWith('cash', expect.objectContaining({ customer_id: 9, available__lt: 0 }));
+    expect(vi.mocked(getRecords)).toHaveBeenLastCalledWith('cash', expect.objectContaining({ customer_id: 9, type: 'cash-out', available__gt: 0 }));
     fireEvent.click(screen.getByText('Apply'));
     await waitFor(() => expect(applyBalance).toHaveBeenCalledWith('invoice', 3, { cash_id: 14, amount: -50 }));
   });
@@ -137,7 +137,7 @@ describe('A credit memo (Bill, 2026-12-20)', () => {
   });
 
   it('lists every payment, not the first page of them', async () => {
-    const some = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: from + i, ida: String(from + i), method: 'check', available: -1 }));
+    const some = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: from + i, ida: String(from + i), method: 'check', available: 1 }));
     vi.mocked(getRecords).mockResolvedValueOnce({ results: some(1, 1000), total: 1002 } as any)
       .mockResolvedValueOnce({ results: some(1001, 2), total: 1002 } as any);
     render(<AddCashDialog isOpen onClose={() => {}} model="invoice" id={3} balance={-50} customerId={9} />);

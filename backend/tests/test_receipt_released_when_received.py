@@ -49,7 +49,7 @@ def _received(qty=7, ordered=10):
 
 def _cash_out(vendor, amount):
     from apps.transactions.models import Cash
-    return Cash.objects.create(amount=Decimal(f'-{amount}'), available=Decimal(f'-{amount}'),
+    return Cash.objects.create(type='cash-out', amount=Decimal(amount), available=Decimal(amount),
                                status='complete', method='check', vendor_id=vendor.pk)
 
 

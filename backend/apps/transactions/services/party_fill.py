@@ -32,6 +32,8 @@ from common.schemas.aspects import party_roles, roles_filled_by
 
 #: What each party gives: the document fields and the org fields they come from.
 SCALARS = {'customer': ('terms', 'price_level', 'source_name'), 'vendor': ('terms', 'source_name')}
+#: What the person is told by name when a change of party changes it.
+SAID = {'terms': 'Terms', 'price_level': 'Price level'}
 ASPECTS = ('addresses', 'emails', 'phones')
 _ZIP = re.compile(r'\b(\d{5})(?:-\d{4})?\s*$')
 
@@ -40,9 +42,36 @@ def take_party(ctx) -> None:
     """The document's before_save: when its customer or vendor changed in this save, take it."""
     obj = ctx.obj
     names = {f.name for f in obj._meta.concrete_fields}
+    if ctx.model_key == 'order' and 'customer' in ctx.changed:
+        _refuse_if_invoiced(ctx)
     for party in ('customer', 'vendor'):
         if party in names and party in ctx.changed and getattr(obj, f'{party}_id', None):
-            _take(obj, getattr(obj, party), party, ctx.model_key, ctx.data, names)
+            _take(ctx, getattr(obj, party), party, names)
+
+
+def _was_party(ctx, party: str):
+    """The id of the party the stored document had, or None."""
+    return (ctx.was.get(party) or ctx.was.get(f'{party}_id')) if ctx.is_update else None
+
+
+def _refuse_if_invoiced(ctx) -> None:
+    """An order's customer changes only while the order has no invoice (Bill, 2026-12-28, Q810: "only if there are
+    no invoices"): the invoice was made to the customer the order had."""
+    from apps.core.services.door import Refused
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.transactions.services.order_invoices import invoices_of
+    if not _was_party(ctx, 'customer'):
+        return
+    made = list(invoices_of(ctx.obj.pk).order_by('pk').values_list('pk', flat=True))
+    if not made:
+        return
+    named = [ida or f'#{pk}' for pk, ida in visible_queryset('invoice', actor=ctx.actor)[1].filter(pk__in=made)
+             .order_by('pk').values_list('pk', 'ida')[:8]]           # the count is the order's; the names, those they may read
+    which = f' ({", ".join(named)})' if named else ''
+    raise Refused(409, 'order_has_invoices',
+                  f'This order has {len(made)} invoice{"" if len(made) == 1 else "s"}{which}, '
+                  f'so its customer was not changed: an invoice goes to the customer the order was for. '
+                  f'Make a new order for the other customer.', {'invoices': len(made)})
 
 
 #: What a party block may be taken from (the ship-to search's tick box picks which is searched;
@@ -107,9 +136,61 @@ def take_party_from(ctx) -> None:
     _write_block(obj, names, role, block)
     if (role == 'ship_to' and 'customer' in names and getattr(obj, 'customer_id', None)
             and 'finance' in names and 'finance' not in ctx.data):
-        _tax(obj, obj.customer, block['addresses'].get('full_address') or '')
+        _tax(ctx, obj.customer, block['addresses'].get('full_address') or '')
     who = block['addresses'].get('company') or block['addresses'].get('attention') or f'{model} #{pk}'
     ctx.messages.append(f'{label} set from {model} {who}.')
+
+
+def take_exchange_rate(ctx) -> None:
+    """A document made in another currency takes the company's current rate; after that it changes only when
+    a person changes it (Bill, 2026-12-28, Q805: "Transaction records created in foreign currencies take the
+    current approved value. It is to change, users must change it.").
+
+    The currency is the one the document names (finance.exchange_currency), else its party's
+    (config.defaults.formatting.currency). ``dt_exchange`` marks a rate the server took: a typed one has none,
+    so a document converted or cloned from this one carries a typed rate and takes the day's in place of a taken one."""
+    from apps.accounts.services.exchange_rates import NoRate, stamp
+    obj = ctx.obj
+    names = {f.name for f in obj._meta.concrete_fields}
+    if 'finance' not in names or getattr(obj, 'dt_journaled', 0):
+        return
+    finance = obj.finance if isinstance(obj.finance, dict) else {}
+    was = (ctx.was.get('finance') or {}) if ctx.is_update else {}
+    rate, currency = finance.get('exchange_rate'), str(finance.get('exchange_currency') or '')
+    renamed = ctx.is_update and currency != str(was.get('exchange_currency') or '')
+    typed = rate and (rate != was.get('exchange_rate') if ctx.is_update else not finance.get('dt_exchange'))
+    if typed:
+        if finance.get('dt_exchange'):
+            obj.finance = {**finance, 'dt_exchange': None}       # a person's now
+        return
+    moved = [p for p in ('customer', 'vendor') if p in names and p in ctx.changed]
+    if ctx.is_update and not renamed and not moved:
+        return
+    party = next((org for org in (getattr(obj, p, None) for p in ('customer', 'vendor') if p in names) if org), None)
+    if not currency or (ctx.is_update and moved and not renamed):
+        currency = _party_currency(party)
+    none = {'exchange_rate': None, 'exchange_currency': '', 'dt_exchange': None}
+    if not currency:
+        if finance.get('exchange_rate') or finance.get('exchange_currency'):
+            obj.finance = {**finance, **none}
+        return
+    try:
+        taken = stamp(currency)
+    except NoRate as e:
+        obj.finance = {**finance, **none, 'exchange_currency': currency.upper()}
+        ctx.messages.append(f'{e} Then type it on this document: without a rate, no exchange gain or loss is recorded.')
+        return
+    if taken or finance.get('exchange_currency'):
+        obj.finance = {**finance, **(taken or none)}
+    if taken:
+        ctx.messages.append(f"Exchange rate {taken['exchange_rate']:g} {taken['exchange_currency']}, the company's rate "
+                            f"now, was taken. To use another, change it on the document.")
+
+
+def _party_currency(org) -> str:
+    """The currency a customer or vendor deals in, or '' for the company's own."""
+    defaults = ((getattr(org, 'config', None) or {}).get('defaults') or {}) if org else {}
+    return str((defaults.get('formatting') or {}).get('currency') or '')
 
 
 def take_company_blocks(ctx) -> None:
@@ -147,8 +228,9 @@ def _write_block(obj, names: set, role: str, block: Dict[str, Dict]) -> None:
             setattr(obj, aspect, current)
 
 
-def _take(obj, org, party: str, model_key: str, data: Dict[str, Any], names: set) -> None:
+def _take(ctx, org, party: str, names: set) -> None:
     from apps.core.services.defaults import model_defaults, named_term
+    obj, model_key, data = ctx.obj, ctx.model_key, ctx.data
     company = model_defaults(model_key)
     for field in SCALARS[party]:
         if field not in names or field in data:
@@ -157,7 +239,16 @@ def _take(obj, org, party: str, model_key: str, data: Dict[str, Any], names: set
         if field == 'source_name':
             value = _listed(model_key, field, value)          # the document list's spelling, else none
         if value:
-            setattr(obj, field, named_term(value) if field == 'terms' else value)
+            value = named_term(value) if field == 'terms' else value
+        elif field != 'source_name' and _was_party(ctx, party):
+            value = obj._meta.get_field(field).get_default() or ''    # never the last party's (Q810)
+        else:
+            continue
+        held = getattr(obj, field, None) or ''
+        setattr(obj, field, value)
+        if field != 'source_name' and value != held and _was_party(ctx, party):
+            ctx.messages.append(f'{SAID[field]} changed from {held or "none"} to {value or "none"}, '
+                                f"as {org.company or f'the new {party}'} has.")
 
     snapshot = org.build_company_snapshot()          # contact-driven: attention, address, phone, email
     # The blocks this party fills on this document (the one table: aspects.DOCUMENT_PARTIES).
@@ -186,7 +277,7 @@ def _take(obj, org, party: str, model_key: str, data: Dict[str, Any], names: set
         if value not in (None, ''):
             setattr(obj, field, value)
     if party == 'customer' and 'finance' in names and 'finance' not in data:
-        _tax(obj, org, blocks.get('ship_to', party_block)['addresses'].get('full_address', ''))
+        _tax(ctx, org, blocks.get('ship_to', party_block)['addresses'].get('full_address', ''))
 
 
 def _listed(model_key: str, field: str, value: Any) -> Optional[str]:
@@ -224,19 +315,32 @@ def _block(org, role: str, snapshot: Dict[str, Any], fallback: Optional[Dict[str
     }
 
 
-def _tax(obj, org, ship_address: str) -> None:
+#: What the tax lookup writes on a sale's finance, and what each is when there is no rate.
+NO_TAX = {'sales_tax_id': 0, 'sales_tax_name': '', 'sales_tax_rate': None, 'cost_tax_rate': None,
+          'tax_on_shipping_rate': None}
+
+
+def _tax(ctx, org, ship_address: str) -> None:
     """Sales tax from the customer: exempt, else the jurisdiction it names, else the ship-to ZIP
-    (one lookup for every case, tax_resolve); the previous customer's jurisdiction never wins."""
+    (one lookup for every case, tax_resolve). The previous customer's tax never stays: when no rate
+    is found the document holds none, and a person whose document loses its rate is told."""
     from apps.transactions.services.pricing.tax_resolve import apply_tax_to_finance
-    finance = dict(obj.finance or {})
+    obj = ctx.obj
+    tax: Dict[str, Any] = dict(NO_TAX)
     code = getattr(org, 'tax_exempt_code', '') or ''
     if code and code != 'DoTax':
-        finance.update({'sales_tax_rate': 0, 'sales_tax_name': 'Exempt', 'sales_tax_id': 0})
+        tax.update(sales_tax_rate=0, sales_tax_name='Exempt')
     else:
-        probe: Dict[str, Any] = {'sales_tax_id': getattr(org, 'tax_jurisdiction_id', None) or 0}
+        tax['sales_tax_id'] = getattr(org, 'tax_jurisdiction_id', None) or 0
         match = _ZIP.search(ship_address or '')
-        apply_tax_to_finance(probe, zip_code=match.group(1) if match else '', force=True)
-        if probe.get('sales_tax_rate') is None:
-            return                                   # nothing found: the finance stays as it was
-        finance.update(probe)
-    obj.finance = finance
+        apply_tax_to_finance(tax, zip_code=match.group(1) if match else '', force=True)
+        if tax['sales_tax_rate'] is None:
+            if not any((obj.finance or {}).get(key) for key in NO_TAX):
+                return                               # it holds no tax: there is nothing to take off
+            tax = dict(NO_TAX)
+            if obj.finance.get('sales_tax_rate'):
+                ctx.messages.append(
+                    f'No sales tax rate was found for {org.company or "this customer"}, so the last rate was taken '
+                    f'off. Give the customer a tax jurisdiction, end the ship-to address with a ZIP code, or type '
+                    f'the rate.')
+    obj.finance = {**(obj.finance or {}), **tax}

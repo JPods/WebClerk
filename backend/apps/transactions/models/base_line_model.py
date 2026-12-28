@@ -343,6 +343,21 @@ def assert_discount_percent(line) -> None:
                           f"To raise the {what}, change {unit}.")
 
 
+def assert_commission_names_a_rep(line) -> None:
+    """A commission typed on a line names the rep it is owed to (L2p-005). One already stored without a rep
+    does not stop another change to the line: the post refuses it (commission_compute.accrue_commission)."""
+    from apps.core.services.door import Refused
+    from apps.transactions.services.pricing.commission_compute import NO_REP, names_no_rep
+    held = getattr(line, 'commission', None)
+    bad = [r for r in (held.get('reps') or []) if names_no_rep(r)] if isinstance(held, dict) else []
+    if not bad:
+        return
+    stored = None if line._state.adding else type(line).objects.filter(pk=line.pk).values_list('commission', flat=True).first()
+    rates = [r.get('rate_pct') for r in (stored or {}).get('reps') or [] if names_no_rep(r)]
+    if [r.get('rate_pct') for r in bad] != rates:
+        raise Refused(400, 'commission_names_no_rep', f'{NO_REP}.')
+
+
 def normalize_cost_map(c: Dict[str, Any] | None) -> Dict[str, Any]:
     """Normalize line.cost to a strict, JSON-serializable shape."""
     base = default_cost()
@@ -362,9 +377,12 @@ def normalize_cost_map(c: Dict[str, Any] | None) -> Dict[str, Any]:
             pass
     out["precision"] = prec
 
-    # money-like values coerced to floats with given precision
+    # money-like values coerced to floats with given precision. The cost's own discount is kept as the
+    # price's is (Bill, Q555): the totals engine takes it off the line, so losing it here billed it in full.
     for key, places in (
         ("unit", prec),
+        ("discount_amount", prec),
+        ("discount_percent", 2),
         ("shipping", prec),
         ("handling", prec),
         ("freight", prec),
@@ -750,6 +768,7 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
 
         self._children_sum = line_parent.children_active_sum(self)
         assert_discount_percent(self)
+        assert_commission_names_a_rep(self)
         self.ensure_json_defaults()
         status_changed = line_parent.apply_transferred_status(self)
 
@@ -802,10 +821,9 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
         (journal_lock.LINE). Comments and operational fields stay open (Bill, 2026-09-17)."""
         if self._state.adding or self.pk is None:
             return
-        try:
-            header = self.parent
-        except Exception:
-            return
+        # No try/except: a line whose document cannot be read is not saved, as it is not deleted
+        # (hard_delete); a fault passed over here would let a journalized document change (L2a-004).
+        header = self.parent
         # Read the header's stored mark, not an instance that may carry a pending change (C2-01).
         if header is None or header.pk is None or not type(header).objects.filter(
                 pk=header.pk, dt_journaled__gt=0).exists():
@@ -835,6 +853,7 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
             if hasattr(self, 'price') else type(self).objects.filter(pk=self.pk).values('cost').first()
         if not stored:
             return
+        from apps.core.services.door import Refused
         for envelope in ('price', 'cost'):
             if envelope not in stored:
                 continue
@@ -844,7 +863,10 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
                        if k in was or k in now
                        if _num(was.get(k)) != _num(now.get(k))]
             if changed:
-                raise FixedLineError(self.pk, envelope, changed)
+                raise Refused(409, 'line_fixed',
+                              f"Line {self.line_number or self.pk} is fixed: {envelope}.{', '.join(changed)} cannot be "
+                              f"changed. Clear quantity.is_fixed first, or change the quantity instead.",
+                              {'line_id': self.pk, 'fields': [f'{envelope}.{k}' for k in changed]})
 
 
 class JournalizedLineError(Refused, ValueError):

@@ -4148,7 +4148,8 @@
           "default_rate_pct": 10,
           "calculation_basis": "revenue",
           "commission_on_amount": false,
-          "commission_on_margin": true
+          "commission_on_margin": true,
+          "any_staff_may_populate": false
         },
         "conditions": {
           "sales": [
@@ -6073,7 +6074,7 @@
           "last_check": "2026-08-14T15:46:51.210890+00:00"
         },
         "receivables": {
-          "note": "Receivables: due dates come from each document's Term (default_term when none). Finance charges are records: assess_finance_charges creates one finance-charge invoice per customer per month.",
+          "note": "Receivables: due dates come from each document's Term (default_term when none). Finance charges are records: assess_finance_charges --apply creates one finance-charge invoice per customer per month.",
           "default_term": "N30",
           "finance_charge_pct": 0,
           "finance_charge_term": "DOR",
@@ -6467,7 +6468,7 @@
                 "label": "Received",
                 "format": "currency",
                 "filters": {
-                  "amount__gt": 0
+                  "type": "cash-in"
                 },
                 "exclude": {
                   "method__in": [
@@ -6485,7 +6486,7 @@
                 "label": "Disbursed",
                 "format": "currency",
                 "filters": {
-                  "amount__lt": 0
+                  "type": "cash-out"
                 },
                 "exclude": {
                   "method__in": [
@@ -17734,12 +17735,12 @@
             "label": "type",
             "options": [
               {
-                "label": "Received (AR)",
-                "value": "received"
+                "label": "Cash In",
+                "value": "cash-in"
               },
               {
-                "label": "Disbursed (AP)",
-                "value": "disbursed"
+                "label": "Cash Out",
+                "value": "cash-out"
               }
             ]
           },
@@ -18035,14 +18036,6 @@
         "enrichment": {},
         "selectlists": {
           "type": [
-            {
-              "label": "Received (AR)",
-              "value": "received"
-            },
-            {
-              "label": "Disbursed (AP)",
-              "value": "disbursed"
-            },
             {
               "label": "Cash In",
               "value": "cash-in"
@@ -60360,6 +60353,10 @@
             {
               "label": "Cash — applied to a receipt (AP)",
               "value": "cash-application-receipt"
+            },
+            {
+              "label": "Cash — a payment recorded, corrected or deleted",
+              "value": "cash-change"
             },
             {
               "label": "Ledger — a document to post to an outside ledger",
@@ -104584,7 +104581,7 @@
           {
             "step": 4,
             "title": "Apply $50 to Invoice",
-            "action": "apply_cash_to_invoice",
+            "action": "apply_balance",
             "amount": 50.0,
             "expected_gl": [],
             "explanation": "Partial application. We take $50 of the $80 and apply it to the $67.20 invoice.\n\nWhat changes:\n• Cash.available: $80 → $30 (decremented by apply amount)\n• Invoice.totals.received: $0 → $50\n• Invoice.totals.balance: $67.20 → $17.20\n• Invoice status: \"sent\" → \"partially-paid\"\n• Ledger value_available: -$80 → -$30 (on next cash save)\n\nWhat does NOT change:\n• Cash.amount stays $80 (immutable — the original cash)\n• Cash.tendered stays $100\n• Cash.change stays $20\n\nWC2: This is the ApplyCash dialog. The user picks invoices and allocates cash dollars across them. amountAvailable tracked how much was left to allocate.",
@@ -104640,7 +104637,7 @@
           {
             "step": 7,
             "title": "Apply remaining $17.20 — close the invoice",
-            "action": "apply_cash_to_invoice",
+            "action": "apply_balance",
             "amount": 17.2,
             "explanation": "Invoice is fully paid. The $12.80 remaining on the cash is unapplied.\n\nThis is common in commerce: customer overpays, or pays a round number. The excess stays on account as available_cash_entries. It can be:\n• Applied to the next invoice\n• Refunded\n• Left on account as a credit\n\nWC2 tracked this with balanceAvailableCashEntries on Customer. WC3 tracks it with Cash.available and org.financial.available_cash_entries.",
             "instruction": "Apply $17.20 more of the cash to the invoice.\n\nAfter this step:\n• Cash.available: $30 → $12.80\n• Invoice balance: $17.20 → $0\n• Invoice status: \"partially-paid\" → \"paid\"\n• $12.80 remains unapplied on account",

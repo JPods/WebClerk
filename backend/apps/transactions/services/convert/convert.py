@@ -260,8 +260,11 @@ def _target_lines(source_lines, source_type: str, target_type: str,
         cost = copy.deepcopy(getattr(src_line, "cost", None) or {})
         if target_type == "purchase":
             # A purchase is what we pay the vendor: the item's cost at the company default,
-            # never the sell line's estimate.
+            # never the sell line's estimate, nor a discount on it: what the vendor takes off is the
+            # purchase's own to say.
             cost["unit"] = float(_item_unit_cost_for_line(src_line))
+            for key in ("discount_percent", "discount_amount"):
+                cost.pop(key, None)
         # A receipt keeps the purchase line's whole cost: what was bought is what lands on the
         # layer (Bill, 2026-09-27). Copied once; the two costs are independent after that.
         line = {

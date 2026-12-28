@@ -68,7 +68,7 @@ def test_cash_added_to_a_receipt_pays_the_vendor_with_the_ap_sign(admin_client):
     r = _post(admin_client, 'receipt', receipt.pk, {'amount': '60.00', 'method': 'ach'})
     assert r.status_code == 200, r.content
     cash = Cash.objects.get(pk=_data(r)['cash_id'])
-    assert cash.amount == Decimal('-60.00') and cash.vendor_id == vendor.pk and cash.receipt_id == receipt.pk
+    assert cash.amount == Decimal('60.00') and cash.type == 'cash-out' and cash.vendor_id == vendor.pk and cash.receipt_id == receipt.pk
     receipt.refresh_from_db()
     assert (float(receipt.totals['paid']), float(receipt.totals['balance'])) == (60.0, 40.0)
 

@@ -23,6 +23,8 @@ from decimal import Decimal
 from django.test import TestCase
 from django.apps import apps
 
+from apps.core.services.door import Actor
+
 
 def _now_ms():
     return int(time.time() * 1000)
@@ -146,7 +148,7 @@ class TestSequence002(TestCase):
 
         self.test_01_create_quote()
 
-        result = populate_transaction_commission(self.quote.pk, 'quote')
+        result = populate_transaction_commission(Actor.system(), self.quote.pk, 'quote')
         self.assertGreater(result.get('header_total', 0), 0, 'Commission should be > 0')
         self.assertEqual(result.get('lines_updated', 0), 2, 'Both lines should have commission')
 
@@ -238,7 +240,7 @@ class TestSequence002(TestCase):
 
         # Create a cash entry
         Cash = apps.get_model('transactions', 'Cash')
-        cash = Cash.objects.create(
+        cash = Cash.objects.create(type='cash-in',
             ida='t-pay-002',
             amount=Decimal('200'),
             status='active',
@@ -354,7 +356,7 @@ class TestSequence002(TestCase):
         # Re-create quote for the full chain (setUp runs fresh each test)
         self.test_01_create_quote()
         from apps.transactions.services.pricing.commission_compute import populate_transaction_commission
-        populate_transaction_commission(self.quote.pk, 'quote')
+        populate_transaction_commission(Actor.system(), self.quote.pk, 'quote')
 
         from apps.transactions.services.convert.convert import convert_quote_to_order, convert_order_to_invoice
         from apps.accounts.services.journalize import journalize_invoice

@@ -40,7 +40,7 @@ SYS_FXDIFF = 'SYS-FXDIFF'
 # ── Balances: one rule ───────────────────────────────────────────────
 # invoice received  = Σ applied cash-application amounts for the invoice
 # invoice balance   = total − received
-# cash available    = amount − Σ applied amounts from that cash
+# cash available    = amount − Σ applied amounts from that cash (each in the cash's own direction)
 # Nothing increments; everything is recomputed from the application records.
 
 def _d(value) -> Decimal:
@@ -249,8 +249,10 @@ def refresh_invoice_cash(invoice) -> Dict[str, Any]:
 def available_by_journal(cash) -> Decimal:
     """What a cash still has to give: its amount less what its applications and refunds took."""
     from apps.transactions.services.cash.cash_pending_receipt import _applied as _applied_ap
-    return (_d(cash.amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
-            - refunded(cash)) if cash.holds_money else Decimal('0')
+    if not cash.holds_money:
+        return Decimal('0')
+    left = _d(cash.signed_amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
+    return (-left if cash.is_paid_out else left) - refunded(cash)
 
 
 def refresh_cash_available(cash, *, before_use: bool = False) -> Decimal:
@@ -260,14 +262,14 @@ def refresh_cash_available(cash, *, before_use: bool = False) -> Decimal:
     ignored AP applications entirely, so a cash that had paid a vendor still reported the
     money as available. Both reviewers found it independently in the recheck-3 audit.
 
-    An application carries its *document's* sign. On AR the invoice points the same way as
-    the cash, so an application is subtracted. On AP they are opposed — a payable is stored
-    positive and the payment out that settles it is negative — so an AP application is
-    **added**, and available moves toward zero on both sides.
+    An application carries its *document's* sign, and the cash its type's (``signed_amount``). On AR
+    the two point the same way, so an application is subtracted. On AP they are opposed — a payable
+    is positive and the payment out that settles it is money out — so an AP application is
+    **added**, and available moves toward zero on both sides. What is stored is positive.
     """
     # Compare the row, not the instance: a caller may hold a copy loaded before this
     # application applied (reverse_application does), which read as false drift (Fable).
-    cash.refresh_from_db(fields=['available', 'version', 'dt_modified', 'amount', 'metadata'])
+    cash.refresh_from_db(fields=['available', 'version', 'dt_modified', 'amount', 'type', 'metadata'])
     available = available_by_journal(cash)
     if _d(cash.available) != available:
         # After an application the recompute is meant to move available by its amount.
@@ -332,8 +334,8 @@ def _check_application(cash, target, amount: Decimal, *,
     whenever one cash carries both (defect B-5).
 
     The amount carries the **document's** sign — the convention the AP path has always
-    had: a +100 payable takes a +60 application even though the -60 payment that settles it
-    is negative, and ``paid``/``balance`` are derived from those applications. The document
+    had: a +100 payable takes a +60 application even though the 60 that settles it
+    is money out, and ``paid``/``balance`` are derived from those applications. The document
     therefore carries the sign check and the cash bounds magnitude only.
     """
     if amount == 0:
@@ -351,9 +353,9 @@ def _check_application(cash, target, amount: Decimal, *,
         target_applied = _committed(invoice_id=target.pk)
 
     # The document carries the sign. An application is in its document's convention — a
-    # +100 invoice takes +60, a -40 credit memo takes -40 (which is why a *positive* cash
-    # cannot settle a credit memo), and a +100 payable takes +60 even though the payment
-    # out that settles it is negative.
+    # +100 invoice takes +60, a -40 credit memo takes -40 (which is why cash received
+    # cannot settle a credit memo), and a +100 payable takes +60 even though what settles it
+    # is money out.
     total = _d((target.totals or {}).get('total'))
     after = _d(target_applied) + amount
     if (_sign(after) not in (0, _sign(total))) or abs(after) > abs(total):
@@ -370,18 +372,19 @@ def _check_application(cash, target, amount: Decimal, *,
     # A credit transfer carries no money of its own (amount 0) and its two legs net to
     # zero, so there is no cash to bound — only the two documents.
     if bound_cash:
-        cash_amount = _d(cash.amount)
+        cash_amount = _d(cash.signed_amount)
         take = -amount if is_ap else amount
         if cash_spent is None:
-            available = refresh_cash_available(cash, before_use=True)
-            free = available - _queued_net(cash)
+            refresh_cash_available(cash, before_use=True)
+            free = _d(cash.signed_available) - _queued_net(cash)
         else:                                        # pure tests pass what is spent
             free = cash_amount - _d(cash_spent)
         left = free - take
         if _sign(left) not in (0, _sign(cash_amount)) or abs(left) > abs(cash_amount):
             raise ValueError(
                 f"cannot apply {amount} from cash {cash.pk}: it has {abs(free)} available "
-                f"to apply (of {abs(cash_amount)} received), so this would leave {left}.")
+                f"to apply (of {abs(cash_amount)} {'paid out' if cash.is_paid_out else 'received'}), and this asks "
+                f"for {abs(amount)}{'' if _sign(take) in (0, _sign(cash_amount)) else ' the other way'}.")
 
     party = getattr(cash, party_attr, None)
     target_party = getattr(target, party_attr, None)
@@ -408,8 +411,8 @@ def apply_cash_to_invoice(
     ``gateway_event_id`` names the gateway event this application answers (a card charge
     settling). Pending holds it unique, so a retried event cannot apply twice.
 
-    Amounts are signed: a positive amount pays an invoice, a negative amount
-    settles a credit memo (refund cash is negative). If the invoice is not
+    The amount carries the invoice's sign: a positive amount pays an invoice, a negative amount
+    settles a credit memo (with cash paid out). If the invoice is not
     locked, applies immediately; if locked, queues for celery.
 
     The one path for applying cash (Bill, 2026-11-02). A 2% early-payment discount is two Cash
@@ -569,6 +572,13 @@ def unapply_cash_application(pending_id: int, reason: str = '', acted_by=None) -
                .get(pk=pending_id, purpose__in=cash_door.CASH_PURPOSES))
     changes = pending.changes if isinstance(pending.changes, dict) else {}
 
+    if changes.get('reverses'):
+        # Reversed again, it would put the money back by a record that no guard counts
+        # (cash_door._applications and live read an application and its reversals, not theirs).
+        raise ValueError(
+            f"{pending_id} is the reversal of application {changes['reverses']}, not an application, so it is not "
+            f"unapplied. To put the money back on the document, apply the cash to it again.")
+
     if (changes.get('kind') or '') in ADJUSTMENT_METHODS:
         raise ValueError(
             f"application {pending_id} is a {changes['kind']} adjustment, not money received. "
@@ -608,13 +618,15 @@ def unapply_cash_application(pending_id: int, reason: str = '', acted_by=None) -
 
 
 @transaction.atomic
-def transfer_credit(credit_invoice_id: int, invoice_id: int, amount, reason: str = '') -> Dict[str, Any]:
+def transfer_credit(actor, credit_invoice_id: int, invoice_id: int, amount, reason: str = '') -> Dict[str, Any]:
     """Use a credit memo's credit on another invoice of the same customer.
 
     A non-bank cash record (method credit-transfer, amount 0) carries two
-    applications: −amount to the credit memo, +amount to the invoice.
+    applications: −amount to the credit memo, +amount to the invoice. The record is saved
+    through the door as ``actor``, and both applications name that person (L2b-008).
     """
-    from apps.transactions.models import Invoice, Cash
+    from apps.core.services.save import save_record
+    from apps.transactions.models import Invoice
 
     amount = abs(_d(amount))
     memo = Invoice.objects.select_for_update().get(pk=credit_invoice_id)
@@ -622,19 +634,17 @@ def transfer_credit(credit_invoice_id: int, invoice_id: int, amount, reason: str
     if memo.customer_id != invoice.customer_id:
         raise ValueError("credit can only move between invoices of the same customer")
 
-    transfer = Cash.objects.create(
-        amount=Decimal('0'), available=Decimal('0'), status='complete',
-        method='credit-transfer', customer_id=memo.customer_id,
-        reference_number=f'CREDIT-{memo.pk}-{invoice.pk}',
-        metadata={'type': 'credit-transfer', 'reason': reason,
-                  'credit_invoice_id': memo.pk, 'invoice_id': invoice.pk},
-    )
-    out = _apply_now(transfer, memo, -amount, reason)
-    into = _apply_now(transfer, invoice, amount, reason)
+    transfer = save_record(actor, {
+        'model_name': 'cash', 'type': 'cash-in', 'amount': '0', 'status': 'complete', 'customer': memo.customer_id,
+        'reference_number': f'CREDIT-{memo.pk}-{invoice.pk}',
+    }, server_set={'method': 'credit-transfer', 'metadata': {
+        'type': 'credit-transfer', 'reason': reason, 'credit_invoice_id': memo.pk, 'invoice_id': invoice.pk}}).obj
+    out = _apply_now(transfer, memo, -amount, reason, actor.user_id)
+    into = _apply_now(transfer, invoice, amount, reason, actor.user_id)
     return {'cash_id': transfer.pk, 'applications': [out, into]}
 
 
-def _apply_now(cash, invoice, amount: Decimal, reason: str) -> int:
+def _apply_now(cash, invoice, amount: Decimal, reason: str, acted_by) -> int:
     """One leg of a transfer, applied through the same door as everything else.
 
     This used to write a Pending already marked ``applied``, which is the one thing no
@@ -653,7 +663,7 @@ def _apply_now(cash, invoice, amount: Decimal, reason: str) -> int:
         model_name='cash', record_id=str(cash.pk), purpose=CASH_PURPOSE,
         name=f'Cash #{cash.pk} → Invoice #{invoice.pk} ${amount}',
         changes={'cash_id': cash.pk, 'invoice_id': invoice.pk, 'amount': float(amount),
-                 'reason': reason, 'kind': 'credit-transfer',
+                 'reason': reason, 'acted_by': acted_by, 'kind': 'credit-transfer',
                  'state': 'pending', 'dt_applied': None},
     )
     pending.refresh_from_db()

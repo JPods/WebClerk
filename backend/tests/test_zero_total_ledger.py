@@ -130,8 +130,8 @@ def _paid_invoice(applied, terms='N30'):
 def _paid_receipt(applied, total=25.0):
     from apps.transactions.services.cash.cash_pending_receipt import apply_cash_to_receipt
     receipt = _receipt(total)
-    cash = Cash.objects.create(vendor_id=receipt.vendor_id, amount=Decimal('-100.00'),
-                               available=Decimal('-100.00'), method='check', status='complete')
+    cash = Cash.objects.create(type='cash-out', vendor_id=receipt.vendor_id, amount=Decimal('100.00'),
+                               available=Decimal('100.00'), method='check', status='complete')
     apply_cash_to_receipt(cash.pk, receipt.pk, Decimal(applied))
     receipt.refresh_from_db()
     return receipt, cash

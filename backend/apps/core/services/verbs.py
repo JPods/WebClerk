@@ -91,6 +91,10 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'value_found': _command('value_found'),     # item~value_found: the cost of found stock in at 0 (found_stock_cost.py)
     'apply_balance': _command('apply_balance'),
     'add_cash': _command('add_cash'),
+    'populate_commission': _command('populate_commission'),   # quote|order|invoice~populate_commission: from its customer's reps
+    'unapply': _command('unapply'),             # invoice|receipt~unapply: one application undone, by a reversing record
+    'acknowledge_credit': _command('acknowledge_credit'),   # quote|order|invoice~acknowledge_credit: over the limit, and a person says go on
+    'transfer_credit': _command('transfer_credit'),   # invoice~transfer_credit: a credit memo's credit used on another invoice
     # Import on one route (plan §17.13): Alice's pre-import, the approvals, the import.
     'preview': _command('preview'),
     'approve': _command('approve'),

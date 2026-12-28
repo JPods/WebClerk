@@ -8,7 +8,7 @@
  * the customer's available cash is listed and applied through apply_balance; on a receipt, the
  * vendor's payments with money left are: prepayments, and ones already posted as an expense
  * (Bill, 2026-12-20, Q417 and Q422). On a credit memo (a negative balance) the money goes out: the
- * customer's cash paid out is listed, and every amount is negative (Bill, 2026-12-20).
+ * customer's cash paid out is listed, and what is applied to the memo is negative, as it is (Bill, 2026-12-20).
  * Replaces CashDialog and AddCashModal, which sent non-fields (cash_method_id, notes).
  * "Charge a card" (invoice only; never for reps — Bill, 2026-09-26) opens SpreedlyCardForm:
  * processGatewayCash makes a connection-payservice Cash, then pays it through the gateway.
@@ -78,14 +78,14 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
 
   const loadAvailable = useCallback(async () => {
     // Only cash with money left, asked of the server (Fable: 50 then a client filter could miss them).
-    // Cash paid out is stored negative, so what is left of a payment is too.
-    const ask = model === 'invoice' && customerId ? { customer_id: customerId, ...(isCredit ? { available__lt: 0 } : { available__gt: 0 }) }
-      : model === 'receipt' && vendorId ? { vendor_id: vendorId, available__lt: 0 } : null;
+    // The type says which way it went: a credit memo and a bill take cash paid out.
+    const ask = model === 'invoice' && customerId ? { customer_id: customerId, type: isCredit ? 'cash-out' : 'cash-in', available__gt: 0 }
+      : model === 'receipt' && vendorId ? { vendor_id: vendorId, type: 'cash-out', available__gt: 0 } : null;
     setAvailable([]);
     setUnread('');
     if (!ask) return;
     try {
-      setAvailable((await everyRecord('cash', ask)).filter((c: any) => Math.abs(c.available ?? 0) > 0.005));
+      setAvailable((await everyRecord('cash', ask)).filter((c: any) => (c.available ?? 0) > 0.005));
     } catch (e: any) {
       setUnread(e?.message || 'the server did not answer');
     }
@@ -134,7 +134,7 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
   };
 
   const applyExisting = async (cash: any) => {
-    const amount = (isCredit ? -1 : 1) * Math.min(Math.abs(Number(cash.available)) || 0, Math.abs(balance));
+    const amount = (isCredit ? -1 : 1) * Math.min(Number(cash.available) || 0, Math.abs(balance));
     try {
       await applyBalance(model as 'invoice' | 'receipt', id, { cash_id: cash.id, amount });
       dispatch(showToast({ message: `${formatCurrency(amount)} applied from cash ${cash.ida || cash.id}`, type: 'success' }));
@@ -194,7 +194,7 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
           </div>
           {available.map((c) => (
             <div key={c.id} className="flex items-center justify-between py-1 text-sm db-text">
-              <span>{c.ida || c.id} · {c.method ? <ValueLabel model="cash" field="method" value={c.method} /> : 'cash'}{model === 'receipt' && c.category ? <> · <ValueLabel model="cash" field="category" value={c.category} /></> : ''} · {formatCurrency(Math.abs(c.available))} available</span>
+              <span>{c.ida || c.id} · {c.method ? <ValueLabel model="cash" field="method" value={c.method} /> : 'cash'}{model === 'receipt' && c.category ? <> · <ValueLabel model="cash" field="category" value={c.category} /></> : ''} · {formatCurrency(c.available)} available</span>
               <button onClick={() => applyExisting(c)} className="px-2 py-0.5 text-xs rounded"
                       style={{ background: 'var(--db-btn-primary)', color: 'var(--db-btn-primary-text)' }}>
                 Apply

@@ -20,7 +20,7 @@
 import React, { useState, useCallback, useRef, useMemo } from 'react';
 import MDEditor from '@uiw/react-md-editor';
 import { createRecord } from '@/api/wcapi';
-import { formatDt } from '@/utils/fieldFormatters';
+import { formatDt, percentText } from '@/utils/fieldFormatters';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -83,8 +83,7 @@ function formatValue(v: unknown, format?: string): string {
     return isNaN(n) ? String(v) : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
   if (format === 'percent') {
-    const n = Number(v);
-    return isNaN(n) ? String(v) : (n * 100).toFixed(1) + '%';
+    return percentText(v);
   }
   return String(v);
 }

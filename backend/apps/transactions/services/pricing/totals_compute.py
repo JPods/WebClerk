@@ -452,17 +452,14 @@ def compute_totals(header, lines, model_name: str) -> Dict[str, Any]:
     lines = [l for l in lines if getattr(l, 'is_active', True)]
 
     finance = getattr(header, 'finance', None) or {}
+    # Every tax rate is a percent, stored, typed and answered: 8.25 is 8.25% and 1 is 1% (Bill, Q556).
     header_tax_rate = _d(finance.get('sales_tax_rate', 0), places=6)
-    if header_tax_rate > 1:                      # 8.25 is read as 8.25%
-        header_tax_rate = header_tax_rate / 100
     tax_envelope = getattr(header, 'tax', None) or {}
     is_exempt = bool(tax_envelope.get('exempt_code') or finance.get('tax_exempt_id') or finance.get('tax_exempt'))
     if not is_exempt:
         is_exempt = _customer_is_exempt(getattr(header, 'customer_id', None))
     tax_jurisdiction_name = finance.get('sales_tax_name', '')
     shipping_tax_rate = _d(tax_envelope.get('shipping', 0) or finance.get('tax_on_shipping_rate', 0), places=6)
-    if shipping_tax_rate > 1:
-        shipping_tax_rate = shipping_tax_rate / 100
     policy = _tax_policy()
     if is_exempt or not policy['tax_on_shipping']:
         shipping_tax_rate = Decimal(0)
@@ -554,7 +551,7 @@ def compute_totals(header, lines, model_name: str) -> Dict[str, Any]:
         if is_exempt:
             rate, source = Decimal(0), 'exempt'
         elif source == 'line':
-            rate, source = (typed / 100 if typed > 1 else typed), 'line'
+            rate, source = typed, 'line'
         elif not is_sell and not policy['tax_on_costs']:
             rate, source = Decimal(0), 'costs-not-taxed'
         elif tax_code in ('EXEMPT', 'NONTAXABLE', 'NON-TAXABLE'):
@@ -569,7 +566,7 @@ def compute_totals(header, lines, model_name: str) -> Dict[str, Any]:
             'taxable': amount if rate > 0 else Decimal(0),
             'tax_rate': float(rate),
             'rate_source': source,
-            'tax': _d(amount * rate),
+            'tax': _d(amount * rate / 100),
             'shipping': num(cost_env, 'shipping') + num(cost_env, 'handling'),
             'other': Decimal(0),
             'finance_charge': Decimal(0),
@@ -577,7 +574,7 @@ def compute_totals(header, lines, model_name: str) -> Dict[str, Any]:
         }
         tax_decisions.append({'line_id': getattr(line, 'pk', None), 'rate': float(rate),
                               'taxable': float(amount if rate > 0 else 0),
-                              'tax': float(_d(amount * rate)), 'source': source,
+                              'tax': float(_d(amount * rate / 100)), 'source': source,
                               'jurisdiction': tax_jurisdiction_name})
 
     # ── Document shipping (+ ship-via % of goods) and other: exact cents by amount ──
@@ -641,7 +638,7 @@ def compute_totals(header, lines, model_name: str) -> Dict[str, Any]:
         for k in LINE_TOTAL_KEYS:
             t.setdefault(k, Decimal(0))
         if t['shipping'] and shipping_tax_rate:
-            t['tax'] += _d(t['shipping'] * shipping_tax_rate)
+            t['tax'] += _d(t['shipping'] * shipping_tax_rate / 100)
             t['taxable'] += t['shipping']
         t['margin'] = t['amount'] - t['cost'] if is_sell else Decimal(0)
         t['total'] = t['amount'] + t['tax'] + t['shipping'] + t['other'] + t['finance_charge']
@@ -713,9 +710,14 @@ def settle_paid_status(header, was_state: Optional[str], now_state: str) -> bool
     only when the figure crosses paid, so a status the person set is never overwritten: becoming
     paid moves a PAID_FROM status to 'paid'; no longer paid moves 'paid' back to 'released'. The
     system never writes partially-paid or open: the partial state is totals.cash_state. No message.
+    Money, a credit or a write-off must have settled it: a total of 0.00 with nothing received owes nothing
+    and was not paid. (A new invoice's total is worked out once before its lines are saved: it became paid
+    at 0.00, then released when the lines came, though nobody released it.)
     Returns whether the status changed (the caller saves it with the totals)."""
     status = getattr(header, 'status', '') or ''
-    if now_state == 'paid' and was_state != 'paid' and status in PAID_FROM:
+    totals = header.totals or {}
+    settled = any(_d(totals.get(k, 0)) for k in ('received', 'paid', 'adjusted'))
+    if now_state == 'paid' and was_state != 'paid' and settled and status in PAID_FROM:
         header.status = 'paid'
         return True
     if was_state == 'paid' and now_state != 'paid' and status == 'paid':

@@ -10,7 +10,8 @@ Data comes from Ledger records (single source of truth for payables).
 It read model_name='purchase' until 2026-10-22, but payables are written by the receipt
 (model_name='receipt'), so the report never showed a payable (Bill: fix on the Small-Sting
 branch). A payee is the vendor org, else the contact a payable is owed to (a Small-Sting's
-filer); each section says which (payee_model 'org' or 'contact').
+filer); each section says which (payee_model 'org' or 'contact'). A payable that names no payee,
+or one whose record is gone, is listed under NO_PAYEE, so the total is the whole payables ledger.
 """
 from __future__ import annotations
 
@@ -23,7 +24,11 @@ from django.db import models
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast
 
-from apps.accounts.services.aging import age_group, days_late
+from apps.accounts.services.aging import age_group, days_late, company_today
+
+
+#: The line for payables that name no payee, or a payee whose record is gone.
+NO_PAYEE = '(no payee)'
 
 
 def _to_date(dt) -> Optional[date]:
@@ -37,7 +42,7 @@ def _to_date(dt) -> Optional[date]:
 def aged_payables_report(
     as_of_date: Optional[date] = None,
     vendor_ids: Optional[list] = None,
-    min_balance: Decimal = Decimal('0.01'),
+    min_balance: Decimal = Decimal('0'),
 ) -> dict:
     """Generate aged payables data for all vendors (or a subset).
 
@@ -66,14 +71,12 @@ def aged_payables_report(
     Purchase = dj_apps.get_model('transactions', 'Purchase')
 
     if as_of_date is None:
-        as_of_date = date.today()
+        as_of_date = company_today()
 
-    # The open payables: every AP row with a balance and a payee.
-    ledger_qs = (Ledger.objects.filter(source='AP', value_available__isnull=False)
-                 .exclude(value_available=0)
-                 .filter(models.Q(org_id__isnull=False) | models.Q(contact_id__isnull=False)))
+    # The open payables: every AP row with a balance.
+    ledger_qs = Ledger.objects.filter(source='AP', value_available__isnull=False).exclude(value_available=0)
 
-    if vendor_ids:
+    if vendor_ids is not None:                 # an empty list is a limit too: no vendor
         ledger_qs = ledger_qs.filter(org_id__in=vendor_ids)
 
     # Group by payee: the org when there is one, else the contact.
@@ -83,7 +86,8 @@ def aged_payables_report(
         'value_original', 'value_available', 'dt_due', 'dt_recorded',
         'ida',
     ):
-        payee = ('org', ledger['org_id']) if ledger['org_id'] else ('contact', ledger['contact_id'])
+        payee = (('org', ledger['org_id']) if ledger['org_id'] else
+                 ('contact', ledger['contact_id']) if ledger['contact_id'] else ('', None))
         vendor_ledgers.setdefault(payee, []).append(ledger)
 
     # Build vendor sections
@@ -118,11 +122,9 @@ def aged_payables_report(
         for row in open_po_qs
     }
 
-    for payee_key in sorted(vendor_ledgers, key=lambda k: (k[0], k[1])):
+    for payee_key in sorted(vendor_ledgers, key=lambda k: (k[0], k[1] or 0)):
         payee_model, payee_id = payee_key
         org = payees.get(payee_key)
-        if not org:
-            continue
 
         ledgers = vendor_ledgers[payee_key]
         lines = []
@@ -173,7 +175,9 @@ def aged_payables_report(
         lines.sort(key=lambda x: x['date'])
         vend_open_po = open_po_map.get(payee_id, Decimal('0')) if payee_model == 'org' else Decimal('0')
 
-        if payee_model == 'org':
+        if org is None:
+            name = NO_PAYEE
+        elif payee_model == 'org':
             name = getattr(org, 'display_name', '') or getattr(org, 'company', '')
         else:
             name = (' '.join(p for p in (org.name_first, org.name_last) if p) or org.email or '')
@@ -192,7 +196,7 @@ def aged_payables_report(
         for k in ('future', 'current', 'period_1', 'period_2', 'period_3'):
             grand[k] += vend_aging[k]
 
-    vendors.sort(key=lambda v: v['name'].lower())
+    vendors.sort(key=lambda v: (v['name'] == NO_PAYEE, v['name'].lower()))
 
     return {
         'as_of_date': as_of_date.isoformat(),

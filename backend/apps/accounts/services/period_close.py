@@ -208,7 +208,7 @@ def aging_at(source: str, end_date: str, through: int) -> Dict[str, Any]:
 
 def unapplied_cash(through: int) -> Dict[str, Any]:
     """The cash made by ``through`` with money left to apply, for receivables and for payables
-    (Bill, 2026-12-20, Q426). Amounts carry cash's own sign: money paid out is negative. Whose it is, and
+    (Bill, 2026-12-20, Q426). The figures are as money moved: paid out is negative. Whose it is, and
     that an expense is nobody's, is cash_account_of's answer, as it is the ledger's.
 
     {receivables|payables: {count, total, parties: [{model, id, name, count, total, cash: [...]}]}}
@@ -226,7 +226,7 @@ def unapplied_cash(through: int) -> Dict[str, Any]:
         side, org_id, contact_id = account
         sides[side].setdefault((org_id, contact_id), []).append({
             "id": cash.pk, "ida": cash.ida, "dt_created": cash.dt_created,
-            "method": cash.method or "", "amount": float(cash.amount), "available": float(cash.available)})
+            "method": cash.method or "", "amount": float(cash.signed_amount), "available": float(cash.signed_available)})
 
     def total(rows):
         return round(sum(row["available"] for row in rows), 2)
@@ -328,12 +328,13 @@ def period_summary(period: Dict[str, Any]) -> Dict[str, Any]:
     # the adjustments. Each adjustment kind is also reported on its own line, so accounting can
     # put it in another pocket.
     from apps.transactions.services.cash.cash_pending import ADJUSTMENT_METHODS
+    from apps.transactions.models.cash import signed_sum
     cash_entries = Cash.objects.filter(**in_period)
     money = cash_entries.exclude(method__in=ADJUSTMENT_METHODS)
     adjustments = {row['method']: float(row['t'] or 0) for row in
                    cash_entries.filter(method__in=ADJUSTMENT_METHODS)
-                   .values('method').annotate(t=Sum('amount'))}
-    summary["total_cash_entries"] = float(money.aggregate(t=Sum("amount"))["t"] or 0) - sum(adjustments.values())
+                   .values('method').annotate(t=signed_sum())}
+    summary["total_cash_entries"] = float(money.aggregate(t=signed_sum())["t"] or 0) - sum(adjustments.values())
     summary["adjustments"] = adjustments
     summary["cash_count"] = cash_entries.count()
 
@@ -361,15 +362,15 @@ REFUND_EXPENSE = "refund-expense"
 def _refunds(cash_entries) -> Dict[str, Any]:
     """Money paid back to customers, by count and amount, the two kinds apart (Bill, 2026-12-20, Q431):
     ``credit_memo`` waits for or cleared a credit memo, on the customer's account; ``expense`` had nothing
-    returned and is an expense. Amounts carry cash's own sign: paid out is negative."""
+    returned and is an expense. The figures are as money moved: paid out is negative."""
     from apps.accounts.services.terms_ledger import cash_account_of
     from apps.transactions.services.cash.cash_pending import ADJUSTMENT_METHODS
     kinds = {"credit_memo": [], "expense": []}
-    for cash in cash_entries.filter(amount__lt=0).exclude(method__in=ADJUSTMENT_METHODS).select_related("invoice"):
+    for cash in cash_entries.filter(type="cash-out", amount__gt=0).exclude(method__in=ADJUSTMENT_METHODS).select_related("invoice"):
         if cash.category == REFUND_EXPENSE:
-            kinds["expense"].append(cash.amount)
+            kinds["expense"].append(cash.signed_amount)
         elif (cash_account_of(cash, cash.invoice) or ("",))[0] == "AR":
-            kinds["credit_memo"].append(cash.amount)
+            kinds["credit_memo"].append(cash.signed_amount)
     return {kind: {"count": len(amounts), "amount": float(sum(amounts))} for kind, amounts in kinds.items()}
 
 

@@ -84,10 +84,8 @@ def refresh_receipt_paid(receipt) -> Dict[str, Any]:
 def _check_receipt_application(cash, receipt, amount: Decimal) -> None:
     """AP's call into the one application check (``cash_pending._check_application``).
 
-    An application carries its document's sign: a +100 payable takes +60 even though the
-    payment out that settles it is -60. That was never the defect — ``refresh_cash_available``
-    subtracted AP applications from a negative amount, so a 60.00 payment reported 120.00
-    spent after paying 60.00 of it.
+    An application carries its document's sign: a +100 payable takes +60 even though the 60 that
+    settles it is money out.
 
     What AP genuinely lacked was any check at all beyond "amount must be positive": no bound
     against the receipt, none against the cash, and no party check. Both sides spend the same
@@ -142,7 +140,7 @@ def apply_cash_to_receipt(
     positive — no bound against the receipt, none against the cash, and no party check.
 
     The amount is in the receipt's convention: a +100.00 payable takes +60.00 even though
-    the cash-out that settles it is -60.00, and ``paid``/``balance`` are derived from those
+    the 60.00 that settles it is a cash-out, and ``paid``/``balance`` are derived from those
     applications. A *negative* amount unwinds part of an earlier one — which the old
     "amount must be positive" made impossible to record.
 

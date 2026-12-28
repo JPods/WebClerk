@@ -15,6 +15,7 @@ from apps.orgs.models import Customer, Vendor
 from apps.products.models import Item
 from apps.transactions.models import Cash, Invoice, InvoiceLine
 from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice
+from tests.helpers.cash import flow
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 
@@ -25,7 +26,7 @@ def customer():
 
 
 def _cash(amount, **fields):
-    return Cash.objects.create(amount=Decimal(amount), method='check', status='complete', **fields)
+    return Cash.objects.create(**flow(amount), method='check', status='complete', **fields)
 
 
 def _invoice(customer, total=60.0, **line):

@@ -291,7 +291,7 @@ class TransactionFinance(BaseModel):
     )
     sales_tax_rate: Optional[float] = Field(
         None, title="Sales Tax Rate",
-        description="Tax rate as decimal (0.0825 = 8.25%)",
+        description="A percent: 8.25 is 8.25%, and 1 is 1%",
         json_schema_extra={'widget': 'number', 'precision': 6},
     )
     sales_tax: Optional[float] = Field(
@@ -308,7 +308,7 @@ class TransactionFinance(BaseModel):
         json_schema_extra={'widget': 'text'},
     )
     cost_tax_rate: Optional[float] = Field(
-        None, title="Cost Tax Rate",
+        None, title="Cost Tax Rate", description="A percent",
         json_schema_extra={'widget': 'number', 'precision': 6},
     )
     cost_tax: Optional[float] = Field(
@@ -388,7 +388,7 @@ class TransactionCost(BaseModel):
         json_schema_extra={'widget': 'currency', 'precision': 2},
     )
     tax_rate: Optional[float] = Field(
-        None, title="Cost Tax Rate",
+        None, title="Cost Tax Rate", description="A percent",
         json_schema_extra={'widget': 'number', 'precision': 6},
     )
     tax: Optional[float] = Field(
@@ -424,7 +424,7 @@ class TransactionTax(BaseModel):
     """
     sales_rate: Optional[float] = Field(
         None, title="Sales Tax Rate",
-        description="Tax rate as decimal (0.0825 = 8.25%)",
+        description="A percent: 8.25 is 8.25%, and 1 is 1%",
         json_schema_extra={'widget': 'number', 'precision': 6},
     )
     sales: Optional[float] = Field(
@@ -433,7 +433,7 @@ class TransactionTax(BaseModel):
         json_schema_extra={'widget': 'currency', 'precision': 2},
     )
     cost_rate: Optional[float] = Field(
-        None, title="Cost Tax Rate",
+        None, title="Cost Tax Rate", description="A percent",
         json_schema_extra={'widget': 'number', 'precision': 6},
     )
     cost: Optional[float] = Field(
@@ -746,7 +746,7 @@ class LineCost(BaseModel):
         json_schema_extra={'widget': 'currency', 'precision': 2},
     )
     tax_rate: float = Field(
-        0.0, ge=0, title="Cost Tax Rate",
+        0.0, ge=0, title="Cost Tax Rate", description="A percent",
         json_schema_extra={'widget': 'number', 'precision': 6},
     )
     tax: float = Field(
@@ -789,7 +789,7 @@ class LineTax(BaseModel):
     """Line-level tax envelope — per-line tax overrides and results."""
     sales_rate: Optional[float] = Field(
         None, title="Sales Tax Rate",
-        description="Per-line tax rate override (decimal, not percentage)",
+        description="The rate typed on this line, a percent: 8.25 is 8.25%, and 1 is 1%",
         json_schema_extra={'widget': 'number', 'precision': 6},
     )
     rate_source: Optional[str] = Field(
@@ -798,7 +798,7 @@ class LineTax(BaseModel):
         json_schema_extra={'widget': 'text'},
     )
     cost_rate: Optional[float] = Field(
-        None, title="Cost Tax Rate",
+        None, title="Cost Tax Rate", description="A percent",
         json_schema_extra={'widget': 'number', 'precision': 6},
     )
     cost: Optional[float] = Field(
@@ -856,11 +856,11 @@ class LineTotals(BaseModel):
     amount: float = _money("Amount", "qty.active × discounted_unit: the line's total before tax; adds into totals.amount")
     discount: float = _money("Discount", "r2(qty × unit) − amount: every discount on this line, including its share of a document discount")
     taxable: float = _money("Taxable", "The amount the tax was computed on (0 when the rate is 0)")
-    tax_rate: float = Field(0.0, title="Tax Rate", description="The rate used: typed on the line, else 0 if exempt or non-taxable, else the header's",
+    tax_rate: float = Field(0.0, title="Tax Rate", description="The percent used: typed on the line, else 0 if exempt or non-taxable, else the header's",
         json_schema_extra={'widget': 'number', 'precision': 6, 'readonly': True})
     rate_source: str = Field('', title="Rate Source", description="line, header, exempt or item-exempt",
         json_schema_extra={'widget': 'text', 'readonly': True})
-    tax: float = _money("Tax", "r2(amount × tax_rate) + tax on this line's shipping")
+    tax: float = _money("Tax", "r2(amount × tax_rate / 100) + tax on this line's shipping")
     shipping: float = _money("Shipping", "The line's own shipping and handling + its share of the document's shipping")
     other: float = _money("Other", "Its share of the document's other charges (landed costs)")
     finance_charge: float = _money("Finance Charge", "A finance-charge line's amount")

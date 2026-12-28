@@ -19,7 +19,7 @@ from typing import Any, Dict, List
 
 from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
-from apps.transactions.services.party_fill import take_company_blocks, take_party, take_party_from
+from apps.transactions.services.party_fill import take_company_blocks, take_party, take_party_from, take_exchange_rate
 from apps.transactions.services.reprice import reprice_lines
 from apps.transactions.services.browser_totals import check_preview
 
@@ -144,6 +144,7 @@ class DocumentBehaviour(ModelBehaviour):
     def before_save(self, ctx: HookContext) -> None:
         take_party(ctx)
         take_party_from(ctx)
+        take_exchange_rate(ctx)
         take_company_blocks(ctx)          # the blocks the party table gives to the company
         lines = ctx.data.get('lines')
         parent_model = getattr(ctx.obj, 'parent_model', None)
@@ -151,7 +152,7 @@ class DocumentBehaviour(ModelBehaviour):
             check_transfer(ctx.model_key, str(parent_model), lines)
         # Release is a money step: an incomplete document is refused with coaching; the same
         # document saves as it is (validate_status.REQUIRES; the team, 2026-11-06).
-        if ctx.is_update and 'status' in ctx.changed and ctx.obj.status == 'released':
+        if 'status' in ctx.changed and ctx.obj.status == 'released':
             from apps.transactions.services import validate_status
             missing = validate_status.incomplete(ctx.obj, ctx.model_key, lines)
             if missing:
@@ -210,7 +211,7 @@ class CashBehaviour(ModelBehaviour):
     #: What a save may not change once money has moved on this Cash (Fable review): a
     #: charged Cash reset to empty could be charged again; a re-pointed one names one
     #: document while its money sits on another.
-    SETTLED_FIELDS = frozenset({'purpose', 'status', 'gateway_transaction_id',
+    SETTLED_FIELDS = frozenset({'purpose', 'status', 'type', 'gateway_transaction_id',
                                 'gateway_payment_intent_id', 'amount', 'fee_amount',
                                 'invoice', 'receipt', 'purchase'})
     #: Whose money it is and what kind, which the application copied when it was made: moved while one
@@ -232,13 +233,13 @@ class CashBehaviour(ModelBehaviour):
         return (bool(stored.get('gateway_transaction_id'))
                 or stored.get('status') == 'processing'
                 or stored.get('purpose') == 'payment'
-                or bool(cash_door._applications(cash_id=obj.pk)))
+                or bool(cash_door._applications(cash=obj)))
 
     @staticmethod
     def _standing(obj) -> list:
         """Its applications that still count: applied and not fully taken back, or queued to apply."""
         from apps.transactions.services.cash import cash_door
-        return [p for p in cash_door._applications(cash_id=obj.pk)
+        return [p for p in cash_door._applications(cash=obj)
                 if (p.changes or {}).get('state') == 'pending' or cash_door.live(p)]
 
     @staticmethod

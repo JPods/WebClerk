@@ -66,7 +66,7 @@ def test_a_vendor_with_an_open_purchase_or_unapplied_payment_is_refused(actor):
     v = Vendor.objects.create(company='Supplier Co')
     p = Purchase.objects.create(vendor=v)
     PurchaseLine.objects.create(purchase=p, quantity={'active': 5, 'remaining': 5})
-    Cash.objects.create(vendor=v, amount=-40, available=-40)
+    Cash.objects.create(type='cash-out', vendor=v, amount=40, available=40)
     message = _refusal(actor, 'vendor', v)
     assert 'open purchases' in message and 'unapplied vendor payments' in message
 

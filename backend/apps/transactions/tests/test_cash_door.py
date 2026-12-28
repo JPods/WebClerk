@@ -11,6 +11,7 @@ from django.db import transaction
 from apps.core.models.pending import Pending
 from apps.transactions.models import Cash, Invoice, Receipt
 from apps.transactions.services.cash import cash_door
+from tests.helpers.cash import flow
 from apps.transactions.services.cash.cash_pending import (
     CASH_PURPOSE, apply_cash_to_invoice, refresh_cash_available, unapply_cash_application)
 from apps.transactions.services.cash.cash_pending_receipt import (
@@ -44,16 +45,16 @@ def _invoice(customer_id, total='100.00'):
                 'balance': float(Decimal(total))})
 
 
-def _receipt(vendor_id, total='80.00'):
+def _receipt(vendor_id, total='80.00', **fields):
     return Receipt.objects.create(
-        vendor_id=vendor_id, status='open',
+        vendor_id=vendor_id, status='open', **fields,
         totals={'total': float(Decimal(total)), 'paid': 0.0,
                 'balance': float(Decimal(total))})
 
 
 def _cash(amount='100.00', customer_id=None, vendor_id=None):
     return Cash.objects.create(
-        amount=Decimal(amount), available=Decimal(amount), status='complete',
+        **flow(amount), status='complete',
         method='check', customer_id=customer_id, vendor_id=vendor_id)
 
 
@@ -181,6 +182,25 @@ def test_deleting_a_receipt_with_a_payment_is_refused(buyer, seller):
             receipt.delete()
 
     assert Receipt.objects.filter(pk=receipt.pk).exists()
+
+
+def test_a_receipt_with_the_same_id_as_a_paid_invoice_is_deleted(buyer, seller):
+    """L2b-003: an invoice and a receipt can have the same id. The invoice's payment neither stops the
+    receipt's delete nor is touched by it, queued or applied."""
+    invoice, cash = _invoice(buyer.pk), _cash(customer_id=buyer.pk)
+    pending = apply_cash_to_invoice(cash.pk, invoice.pk, Decimal('75.00'))['pending_id']
+    queued = Pending.objects.create(
+        model_name='cash', record_id=str(cash.pk), purpose=CASH_PURPOSE, name='queued', dt_processed=0, changes={})
+    Pending.objects.filter(pk=queued.pk).update(dt_processed=0, changes={
+        'cash_id': cash.pk, 'invoice_id': invoice.pk, 'amount': 10.0, 'state': 'pending'})
+    receipt = _receipt(seller.pk, pk=invoice.pk)
+
+    receipt.delete()
+
+    assert not Receipt.objects.filter(pk=invoice.pk).exists()
+    assert cash_door.live(Pending.objects.get(pk=pending)) == Decimal('75.00')
+    queued.refresh_from_db()
+    assert queued.changes['state'] == 'pending'
 
 
 def test_deleting_a_purchase_a_cash_points_at_is_refused(buyer, seller):
@@ -312,4 +332,4 @@ def test_available_counts_both_sides_of_the_house(buyer, seller):
     cash.refresh_from_db()
 
     # -80.00 paid out, 30.00 of it spent on a payable: 50.00 left to give.
-    assert refresh_cash_available(cash) == Decimal('-50.00')
+    assert refresh_cash_available(cash) == Decimal('50.00')

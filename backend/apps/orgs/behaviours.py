@@ -30,6 +30,11 @@ class OrgBehaviour(ModelBehaviour):
     def after_save(self, ctx: HookContext) -> None:
         if ctx.is_update and 'company' in ctx.changed:    # at birth the contact's own save takes the name
             _rename_contacts(ctx)
+            from apps.transactions.services.party_rename import documents_take_the_name
+            n = documents_take_the_name(ctx.obj, ctx.was.get('company') or '')
+            if n:
+                ctx.messages.append(f'{n} unposted document{"" if n == 1 else "s"} renamed to {ctx.obj.company}. '
+                                    f'Posted ones keep the name they were posted with.')
         source = getattr(ctx.obj, '_from_contact', None)
         if source is None:
             return

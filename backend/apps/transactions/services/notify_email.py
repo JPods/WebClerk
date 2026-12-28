@@ -186,12 +186,12 @@ class TransactionEmailService:
         if method in ADJUSTMENT_METHODS:
             what = method.replace('-', ' ')
             # The email never names the kind: "write off" could read as forgiving a debt (Q448).
-            return ('cash_adjusted', 'Adjustment to Your Account', {'size': abs(cash.amount)},
+            return ('cash_adjusted', 'Adjustment to Your Account', {'size': cash.amount},
                     f'This is an adjustment ({what}). No money was received.')
-        if cash.amount < 0:
+        if cash.is_paid_out:
             refund = bool(customer_of(cash)) and not settles_payable(cash)
             return ('cash_paid_out', 'Refund Sent to You' if refund else 'Payment Sent to You',
-                    {'refund': refund, 'size': abs(cash.amount),
+                    {'refund': refund, 'size': cash.amount,
                      'memo': bool(cash.invoice_id) and bool(cls._amounts(cash.invoice)['credit'])},
                     'This is a refund: money paid out, not received.' if refund else 'This is money paid out, not received.')
         from_vendor = cash.vendor_id and not customer_of(cash)

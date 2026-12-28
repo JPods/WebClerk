@@ -84,7 +84,7 @@ def sim_rates() -> Dict[str, Any]:
     return {
         'tax_jurisdiction': SIM_TAX_JURISDICTION,
         'tax_name': tj.tax_name,
-        'tax_rate': Decimal(str(tj.tax_rate_sales or 0)),
+        'tax_rate': Decimal(str(tj.tax_rate_sales or 0)) / 100,      # the simulator multiplies by both rates
         'ship_via': SIM_SHIP_VIA,
         'shipping_rate': Decimal(str(svc.get('rate_percent') or 0)) / 100,
     }
@@ -445,6 +445,7 @@ def _get_cash_rows(tx_lines: list) -> List[Dict[str, Any]]:
         applied = amount - available
         method = getattr(pay, 'method', '') or ''
         status = getattr(pay, 'status', '') or ''
+        out = '-' if pay.type == 'cash-out' else ''      # the list mixes both directions
 
         rows.append({
             'type': 'cash',
@@ -452,9 +453,9 @@ def _get_cash_rows(tx_lines: list) -> List[Dict[str, Any]]:
             'model': 'cash',
             'record_id': pay.pk,
             'values': {
-                'amount': f'${amount:.2f}',
-                'applied': f'${applied:.2f}' if applied else '',
-                'available': f'${available:.2f}',
+                'amount': f'{out}${amount:.2f}',
+                'applied': f'{out}${applied:.2f}' if applied else '',
+                'available': f'{out}${available:.2f}' if available else '$0.00',
                 'method': method,
                 'status': status,
             },
@@ -568,7 +569,7 @@ def sim_header_defaults() -> Dict[str, Any]:
     R = sim_rates()
     return {
         'ship_via': R['ship_via'],
-        'finance': {'sales_tax_rate': float(R['tax_rate']), 'sales_tax_name': R['tax_name'],
+        'finance': {'sales_tax_rate': float(R['tax_rate'] * 100), 'sales_tax_name': R['tax_name'],
                     'tax_jurisdiction': R['tax_jurisdiction']},
     }
 

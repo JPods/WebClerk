@@ -29,7 +29,7 @@ UNREAD_CURRENCY_KEYS = ('code', 'locale', 'symbol')
 
 #: Documents past the point the sweep may touch: the lock (status locked, metadata.health.lock),
 #: the journal (dt_journaled), release and the terminal statuses.
-KEPT_STATUSES = ('locked', 'released', 'complete', 'canceled', 'paid', 'voided')
+KEPT_STATUSES = ('locked', 'released', 'complete', 'canceled', 'paid', 'void')
 
 
 @dataclass

@@ -4,7 +4,7 @@
      "dt_updated": <ms>, "rates": {"EUR": {"rate": 0.92, "dt_updated": <ms>, "source": "manual"}}}
 
 A rate is base to foreign: 1 USD is 0.92 EUR. Every stored amount is base currency. The rate of the day is
-stamped on an order or invoice (capture_rate); when its payment is journalized, the difference to today's
+stamped on a document when it is made (transactions/services/party_fill.take_exchange_rate); when its payment is journalized, the difference to today's
 rate posts to the fx_gain_loss account (journalize._exchange_difference).
 """
 from __future__ import annotations
@@ -58,12 +58,11 @@ def set_rate(currency_code: str, rate: float, source: str = 'manual') -> None:
     profile.save()
 
 
-def capture_rate(currency_code: str, transaction) -> float:
-    """Stamp today's rate on an order or invoice of a customer who pays in another currency."""
-    rate = get_rate(currency_code)
+def stamp(currency_code: str) -> dict:
+    """What a document in this currency carries: today's rate, and when it was taken. {} for the base
+    currency. Raises NoRate, which says where to enter one, when there is none."""
+    code, rate = currency_code.upper(), get_rate(currency_code)
     if rate is None:
-        raise NoRate(f'No exchange rate for {currency_code}. Enter it in the company profile (config.exchange_rates.rates).')
-    transaction.finance = {**(transaction.finance or {}), 'exchange_rate': float(rate),
-                           'exchange_currency': currency_code, 'dt_exchange': _now_ms()}
-    transaction.save(update_fields=['finance', 'dt_modified', 'version'])
-    return float(rate)
+        raise NoRate(f'No exchange rate for {code}. Enter it in the company profile (config.exchange_rates.rates).')
+    return {} if rate == 1 and code == _rates(_profile())['base_currency'].upper() else {
+        'exchange_rate': float(rate), 'exchange_currency': code, 'dt_exchange': _now_ms()}

@@ -11,7 +11,9 @@ for wholesale = 7% effective rate. This handles the reality that margins differ
 by price level, so commissions should too.
 
 Commission flows: quote → order → invoice. Set on quote, carried forward.
-Accrued on invoice journalize. Reversed on return/credit.
+Posted to the GL in one place, when the invoice is journalized (accrue_commission), and taken back in
+one place, when it is unjournalized (reverse_commission). Its rows carry source_model
+'invoice_commission'; while any of them stands, commission is not set again nor posted again.
 
 Users WILL override defaults. Design for it — every field is overridable at
 the line level, and the header aggregates from lines.
@@ -24,6 +26,10 @@ import time
 
 from django.apps import apps as dj_apps
 from django.db import transaction
+
+
+#: The documents a sale's commission is set on; it posts with the invoice.
+POPULATED = ('quote', 'order', 'invoice')
 
 
 def _now_ms():
@@ -94,6 +100,17 @@ def effective_rate(rate_pct, level_factor=1, split_pct=100) -> float:
     from decimal import ROUND_HALF_UP
     rate = _dec(rate_pct) * _dec(level_factor) * _dec(split_pct) / 100
     return float(rate.quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP))
+
+
+#: The browser says the same words (lineFields comm_rate).
+NO_REP = ('A commission is owed to a rep and this one names none. Set the rep on the document and use '
+          'Populate Commission, or set comm% to 0')
+
+
+def names_no_rep(entry) -> bool:
+    """A commission entry with a rate or an amount, and no rep it is owed to (L2p-005)."""
+    return isinstance(entry, dict) and not entry.get('rep_id') and bool(
+        _dec(entry.get('rate_pct') or 0) or _dec(entry.get('amount') or 0))
 
 
 def settle_line_commission(commission, line_totals):
@@ -290,139 +307,128 @@ def calculate_line_commission(
     }
 
 
-def populate_transaction_commission(transaction_id: int, model_name: str) -> dict:
-    """Auto-populate commission on a transaction from customer's rep assignments.
+def standing_commission(model_name: str, pk: int) -> list:
+    """The commission rows this document posted to the GL that no reversal has taken back."""
+    GlJournal = dj_apps.get_model('accounts', 'GlJournal')
+    rows = GlJournal.objects.filter(source_model=f'{model_name}_commission', source_id=pk)
+    taken_back = GlJournal.objects.filter(reversal_of__in=rows.values('pk')).values('reversal_of')
+    return list(rows.exclude(pk__in=taken_back).order_by('pk'))
 
-    Reads customer → reps → rep configs → calculates per line → aggregates to header.
-    Does NOT overwrite lines that already have override=True.
 
-    Args:
-        transaction_id: PK of the transaction (order, quote, invoice, purchase)
-        model_name: 'order', 'quote', 'invoice', 'purchase'
+def _refuse_if_posted(header, model_name: str) -> None:
+    """Commission that is in the GL is not set again: the document would say one figure and the GL
+    another, and the next journalize would post it a second time."""
+    from apps.core.services.door import Refused
+    if not (getattr(header, 'dt_journaled', 0) or (header.commission or {}).get('accrued')
+            or standing_commission(model_name, header.pk)):
+        return
+    if model_name != 'invoice':
+        coach = ('Set the commission on its invoice. What this document posted stays in the GL until accounting corrects '
+                 'it there: tell them this document and the amount.')
+    elif getattr(header, 'dt_journaled', 0):
+        coach = 'Unjournalize the invoice first, with the reason; that takes its commission back out of the GL.'
+    else:                    # unjournalized before 2026-12-28, when that left its commission in the GL
+        coach = ('It is not journalized, but its commission still stands in the GL: journalize it, then unjournalize '
+                 'it with the reason, and all of its commission is taken back.')
+    raise Refused(409, 'commission_posted',
+                  f'{model_name} {header.ida or header.pk} has posted its commission or is journalized, so its '
+                  f'commission was not changed. {coach}', {'model_name': model_name, 'id': header.pk})
+
+
+@transaction.atomic
+def populate_transaction_commission(actor, transaction_id: int, model_name: str) -> dict:
+    """Set the commission of a quote, order or invoice, and of its lines, from its customer's reps.
+
+    Reads customer → reps → rep configs → calculates per line → aggregates to header, and saves it
+    through the door as ``actor``, so a locked document refuses it and the log names the person
+    (L2p-004). A line a person set by hand (override) stands. Refused once the commission is posted.
 
     Returns: {header_total, lines_updated, reps: [{rep_id, name, total}]}
     """
-    # Resolve models
-    model_map = {
-        'order': ('transactions', 'Order', 'transactions', 'OrderLine', 'order_id'),
-        'quote': ('transactions', 'Quote', 'transactions', 'QuoteLine', 'quote_id'),
-        'invoice': ('transactions', 'Invoice', 'transactions', 'InvoiceLine', 'invoice_id'),
-        'purchase': ('transactions', 'Purchase', 'transactions', 'PurchaseLine', 'purchase_id'),
-    }
+    from apps.core.services.door import Refused
+    from apps.core.services.save import save_record
+    if model_name not in POPULATED:
+        raise Refused(400, 'no_commission', f'A {model_name} has no sales commission.', {'model_name': model_name})
+    Header = dj_apps.get_model('transactions', model_name.capitalize())
+    header = Header.objects.select_for_update().filter(pk=transaction_id).first()
+    if header is None:
+        raise Refused(404, 'not_found', f'{model_name.capitalize()} {transaction_id} not found.')
+    _refuse_if_posted(header, model_name)
+    if not header.customer_id:
+        raise Refused(400, 'customer_required',
+                      f'{model_name.capitalize()} {header.ida or header.pk} names no customer, so it has no reps.')
 
-    if model_name not in model_map:
-        return {'error': f'Unknown model: {model_name}'}
-
-    h_app, h_model, l_app, l_model, l_fk = model_map[model_name]
-    HeaderModel = dj_apps.get_model(h_app, h_model)
-    LineModel = dj_apps.get_model(l_app, l_model)
-
-    try:
-        header = HeaderModel.objects.get(pk=transaction_id)
-    except HeaderModel.DoesNotExist:
-        return {'error': f'{model_name} {transaction_id} not found'}
-
-    # Get reps for this customer
-    customer_id = header.customer_id
-    if not customer_id:
-        return {'error': 'No customer on transaction', 'header_total': 0}
-
-    rep_ids = get_customer_rep_ids(customer_id)
-    if not rep_ids:
-        return {'header_total': 0, 'lines_updated': 0, 'reps': [], 'message': 'No reps assigned to customer'}
-
-    # Load rep configs
     OrgBase = dj_apps.get_model('orgs', 'OrgBase')
-    rep_configs = []
-    for rep_id in rep_ids:
-        config = get_rep_commission_config(rep_id)
-        try:
-            rep = OrgBase.objects.get(pk=rep_id)
-            config['rep_id'] = rep_id
-            config['rep_ida'] = rep.ida
-            config['name'] = rep.company
-        except OrgBase.DoesNotExist:
-            continue
-        # If multiple reps, default split evenly
-        config['split_pct'] = round(100.0 / len(rep_ids), 2)
-        rep_configs.append(config)
-
+    rep_ids = list(dict.fromkeys(int(r) for r in get_customer_rep_ids(header.customer_id) if r))
+    rep_configs = [
+        # Several reps share evenly until someone says otherwise.
+        {**get_rep_commission_config(rep.pk), 'rep_id': rep.pk, 'rep_ida': rep.ida, 'name': rep.company,
+         'split_pct': round(100.0 / len(rep_ids), 2)}
+        for rep in sorted(OrgBase.objects.filter(pk__in=rep_ids), key=lambda rep: rep_ids.index(rep.pk))]
     if not rep_configs:
         return {'header_total': 0, 'lines_updated': 0, 'reps': []}
 
-    # Calculate per line
-    lines = LineModel.objects.filter(**{l_fk: transaction_id})
-    header_total = 0.0
-    lines_updated = 0
+    header_total, lines = 0.0, []
     rep_totals = {rc['rep_id']: 0.0 for rc in rep_configs}
+    for line in header.lines.order_by('pk'):
+        existing = line.commission or {}
+        if any(r.get('override') for r in existing.get('reps') or []):
+            header_total += existing.get('total', 0)
+            continue
+        totals = line.totals or {}
+        price_ext = float(totals.get('amount', 0) or 0)
+        if price_ext == 0:
+            continue
+        commission = calculate_line_commission(price_ext, float(totals.get('cost', 0) or 0),
+                                               header.price_level or 'retail', rep_configs)
+        lines.append({'id': line.pk, 'commission': commission})
+        header_total += commission['total']
+        for entry in commission['reps']:
+            if entry['rep_id'] in rep_totals:
+                rep_totals[entry['rep_id']] += entry['amount']
 
-    price_level = header.price_level or 'retail'
-
-    with transaction.atomic():
-        for line in lines:
-            existing = line.commission or {}
-            # Don't overwrite manual overrides
-            if existing.get('reps') and any(r.get('override') for r in existing.get('reps', [])):
-                header_total += existing.get('total', 0)
-                continue
-
-            price_data = line.price or {}
-            cost_data = line.cost or {}
-            line_totals = line.totals or {}
-            price_ext = float(line_totals.get('amount', 0) or 0)
-            cost_ext = float(line_totals.get('cost', 0) or 0)
-
-            if price_ext == 0:
-                continue
-
-            line_commission = calculate_line_commission(
-                price_ext, cost_ext, price_level, rep_configs
-            )
-
-            line.commission = line_commission
-            line.save(update_fields=['commission'])
-            lines_updated += 1
-            header_total += line_commission['total']
-
-            for rep_entry in line_commission['reps']:
-                rid = rep_entry['rep_id']
-                if rid in rep_totals:
-                    rep_totals[rid] += rep_entry['amount']
-
-        # Update header
-        header_commission = {
-            'reps': [
-                {
-                    'rep_id': rc['rep_id'],
-                    'rep_ida': rc['rep_ida'],
-                    'name': rc['name'],
-                    'rate_pct': rc['rate_pct'],
-                    'split_pct': rc['split_pct'],
-                    'basis': rc.get('basis', 'revenue'),
-                    'amount': round(rep_totals.get(rc['rep_id'], 0), 2),
-                }
-                for rc in rep_configs
-            ],
-            'total': round(header_total, 2),
-            'basis': rep_configs[0].get('basis', 'revenue'),
-            'accrued': False,
-            'dt_accrued': 0,
-        }
-        header.commission = header_commission
-        header.save(update_fields=['commission'])
-
+    # The server worked these out, so they pass the role's field list (as a converted document's do).
+    save_record(actor, {'id': header.pk}, model_key=model_name, server_set={'lines': lines, 'commission': {
+        'reps': [{**{k: rc[k] for k in ('rep_id', 'rep_ida', 'name', 'rate_pct', 'split_pct')},
+                  'basis': rc.get('basis', 'revenue'), 'amount': round(rep_totals[rc['rep_id']], 2)}
+                 for rc in rep_configs],
+        'total': round(header_total, 2), 'basis': rep_configs[0].get('basis', 'revenue'),
+        'accrued': False, 'dt_accrued': 0}})
     return {
         'header_total': round(header_total, 2),
-        'lines_updated': lines_updated,
-        'reps': [
-            {'rep_id': rc['rep_id'], 'name': rc['name'], 'total': round(rep_totals.get(rc['rep_id'], 0), 2)}
-            for rc in rep_configs
-        ],
+        'lines_updated': len(lines),
+        'reps': [{'rep_id': rc['rep_id'], 'name': rc['name'], 'total': round(rep_totals[rc['rep_id']], 2)}
+                 for rc in rep_configs],
     }
 
 
-def accrue_commission(transaction_id: int, model_name: str) -> dict:
-    """Accrue commission to GL — fires after invoice journalize.
+def populate_commission(ctx) -> dict:
+    """POST /wcapi/<quote|order|invoice>/<id>/populate_commission/: accounting and admins, and any employee
+    where the company allows it (Bill, Q566: "Yes with a setting.company boolean to allow any staff")."""
+    from apps.core.services import access
+    from apps.core.services.company_profile import any_staff_sets_commission
+    from apps.core.services.door import Refused
+    actor = ctx.actor
+    if actor.is_guarded and actor.role not in access.ACCOUNTING_ROLES and not any_staff_sets_commission():
+        raise Refused(403, 'accounting_sets_commission',
+                      'Setting the commission is for accounting and admins. The company profile\'s '
+                      'commission.any_staff_may_populate opens it to every employee.')
+    out = populate_transaction_commission(actor, ctx.obj.pk, ctx.model_key)
+    ctx.obj.refresh_from_db()
+    return {**out, 'reps': ctx.obj.commission.get('reps') or []}
+
+
+def register() -> None:
+    from apps.core.services import access
+    from apps.core.services.verbs import register_command
+    for model_key in POPULATED:
+        register_command(model_key, 'populate_commission', populate_commission, says=('lines_updated',),
+                         roles=access.EMPLOYEE_ROLES, shows={'header_total': 'commission.total', 'reps': 'commission.reps'})
+
+
+def accrue_commission(invoice_id: int) -> dict:
+    """Post an invoice's commission to the GL. Called by journalize_invoice, and by nothing else: a
+    sale's commission is posted once, with its invoice, so an order never posts any (L2p-002).
 
     Creates GL entries: Commission Expense (debit) / Commission Payable (credit)
     per rep. Marks commission as accrued.
@@ -430,21 +436,12 @@ def accrue_commission(transaction_id: int, model_name: str) -> dict:
     Returns: {created: int, entries: [{rep, account, debit, credit}]}
     """
     GlJournal = dj_apps.get_model('accounts', 'GlJournal')
-
-    model_map = {
-        'invoice': ('transactions', 'Invoice'),
-        'order': ('transactions', 'Order'),
-    }
-    if model_name not in model_map:
-        return {'created': 0, 'error': 'Commission accrual only on invoices/orders'}
-
-    app, model = model_map[model_name]
-    Model = dj_apps.get_model(app, model)
-
-    try:
-        header = Model.objects.get(pk=transaction_id)
-    except Model.DoesNotExist:
-        return {'created': 0, 'error': f'{model_name} {transaction_id} not found'}
+    Invoice = dj_apps.get_model('transactions', 'Invoice')
+    header = Invoice.objects.get(pk=invoice_id)
+    if not header.dt_journaled:
+        return {'created': 0, 'error': f'Invoice {header.ida} is not journalized; its commission posts with it'}
+    if standing_commission('invoice', invoice_id):
+        return {'created': 0, 'error': f'The commission of invoice {header.ida} is already in the GL'}
 
     comm = header.commission or {}
     if comm.get('accrued'):
@@ -453,6 +450,8 @@ def accrue_commission(transaction_id: int, model_name: str) -> dict:
     reps = comm.get('reps', [])
     if not reps:
         return {'created': 0, 'error': 'No commission to accrue'}
+    if any(names_no_rep(rep) for rep in reps):
+        return {'created': 0, 'error': NO_REP}
 
     # Resolve GL accounts: commission object → rep record → commission_config setting → gl_account_defaults setting → hardcoded
     comm_gl = comm.get('gl', {})
@@ -509,8 +508,8 @@ def accrue_commission(transaction_id: int, model_name: str) -> dict:
                 credit=None,
                 source='automation',
                 type='general',
-                source_id=transaction_id,
-                source_model=f'{model_name}_commission',
+                source_id=invoice_id,
+                source_model='invoice_commission',
                 metadata=rep_meta,
             )
             entries.append({'rep': rep_name, 'account': comm_expense, 'debit': amount, 'credit': 0})
@@ -523,8 +522,8 @@ def accrue_commission(transaction_id: int, model_name: str) -> dict:
                 credit=amount,
                 source='automation',
                 type='general',
-                source_id=transaction_id,
-                source_model=f'{model_name}_commission',
+                source_id=invoice_id,
+                source_model='invoice_commission',
                 metadata=rep_meta,
             )
             entries.append({'rep': rep_name, 'account': comm_payable, 'debit': 0, 'credit': amount})
@@ -534,9 +533,21 @@ def accrue_commission(transaction_id: int, model_name: str) -> dict:
         comm['accrued'] = True
         comm['dt_accrued'] = _now_ms()
         header.commission = comm
-        Model.objects.filter(pk=transaction_id).update(commission=comm, dt_modified=_now_ms())
+        Invoice.objects.filter(pk=invoice_id).update(commission=comm, dt_modified=_now_ms())
 
     return {'created': created, 'entries': entries, 'total_accrued': comm.get('total', 0)}
+
+
+def reverse_commission(invoice, reason: str) -> int:
+    """Take an invoice's standing commission rows back out of the GL (mirror entries) and clear its
+    posted mark on the record given, which the caller saves: the lines' commission is then worked
+    out again as the invoice is corrected, and journalizing posts the corrected figure. Every
+    standing row goes, so a commission an older version posted twice is taken back whole."""
+    from apps.accounts.services.ledger_balance import reverse_gl_entries
+    count = reverse_gl_entries(invoice, reason=reason, source_model='invoice_commission')
+    if isinstance(invoice.commission, dict) and invoice.commission.get('accrued'):
+        invoice.commission = {**invoice.commission, 'accrued': False, 'dt_accrued': 0}
+    return count
 
 
 # ---------------------------------------------------------------------------

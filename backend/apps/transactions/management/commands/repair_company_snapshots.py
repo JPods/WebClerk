@@ -4,7 +4,8 @@
     manage.py repair_company_snapshots --apply --backup <pg_dump>  # write, after a backup that exists
 
 A document's ``company`` {id, ida, name, is_individual} is taken from its customer (its vendor, on a purchase or
-receipt) at every save, a posted document's too: the journal lock holds its totals, not its party. The demo data's
+receipt) at every save until it is posted; a posted document keeps the name it was posted with (Bill, Q798). This
+command writes the posted ones too, which is why it is for demo data only. The demo data's
 companies were given invented names with no save of their documents, so a document's own bill-to said one company
 and the Add cash heading, which reads ``company.name``, another (D2). The shipped bundle is corrected in the
 file; this corrects a database that was loaded from it before.

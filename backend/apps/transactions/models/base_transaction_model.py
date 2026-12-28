@@ -267,14 +267,19 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
         """Refuse a save that changes what journalizing locked (journal_lock.py says what that is)."""
         # The lock is the STORED dt_journaled, never the incoming value: a request that
         # sets the mark to 0 must not unlock the save that carries it (C2-01).
+        self._posted_company = None
         if self._state.adding or self.pk is None:
             return
         fields = journal_lock.locked_on(type(self), journal_lock.DOCUMENT)
         if update_fields is not None:
             fields = [f for f in fields if f in update_fields or f'{f}_id' in update_fields]
         columns = journal_lock.columns(type(self), fields)
-        stored = columns and type(self).objects.filter(pk=self.pk, dt_journaled__gt=0).values(*columns).first()
-        changed = journal_lock.changed(stored, self, columns) if stored else []
+        stored = type(self).objects.filter(pk=self.pk, dt_journaled__gt=0).values('company', *columns).first()
+        if not stored:
+            return
+        # Read whatever the save names: a posted document keeps the name it was posted with (Bill, Q798).
+        self._posted_company = stored.pop('company')
+        changed = journal_lock.changed(stored, self, columns)
         if changed:
             raise JournalizedLockError(getattr(self, 'ida', None) or self.pk, changed)
 
@@ -297,7 +302,7 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
 
     def _stamp_completed(self, kwargs) -> None:
         """dt_completed is when the document reached a terminal status (complete, canceled, paid,
-        voided): stamped once on the way in, cleared on the way out (Q528, Bill 2026-12-23). The
+        void): stamped once on the way in, cleared on the way out (Q528, Bill 2026-12-23). The
         server writes it; no payload does (save.py SERVER_KEPT_LEAVES). A save limited to certain
         fields that moves the status carries dt_completed with it."""
         from apps.transactions.services.validate_status import TERMINAL
@@ -345,9 +350,14 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
         The counterparty is the party the table names for this document (the vendor on a
         purchase or receipt, else the customer). Their contact details live in the party
         block, filled when the party is picked (services/party_fill) — not here.
+        A posted document keeps the name it was posted with (Bill, Q798); an unposted one takes a new
+        name here, and when its party is renamed (services/party_rename).
         (The field's help_text still lists the old keys: changing it is a schema migration
         on six tables for a comment.)
         """
+        if self._posted_company:
+            self.company = self._posted_company
+            return
         identity = self.company_identity()
         if identity and self.company != identity:
             self.company = identity

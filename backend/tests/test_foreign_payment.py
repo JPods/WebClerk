@@ -107,7 +107,7 @@ def test_a_payment_over_two_invoices_uses_each_ones_rate_and_share(rates, chart_
     from apps.core.models import Pending
     rates(EUR=0.90)
     a, b = _invoice(0.92), _invoice(0.88)
-    cash = Cash.objects.create(amount=Decimal('100.00'), status='complete')
+    cash = Cash.objects.create(type='cash-in', amount=Decimal('100.00'), status='complete')
     for inv, share in ((a, 60.0), (b, 40.0)):
         Pending.objects.create(model_name='cash', record_id=str(cash.pk), purpose='cash-application', dt_processed=1,
                                changes={'cash_id': cash.pk, 'invoice_id': inv.pk, 'amount': share, 'state': 'applied'})
@@ -126,8 +126,8 @@ def test_without_todays_rate_it_does_not_post_and_says_so(rates):
     assert not cash.dt_journaled
 
 
-def test_a_rate_is_kept_in_the_company_profile_and_stamped_on_a_document(rates):
-    from apps.accounts.services.exchange_rates import NoRate, capture_rate, get_rate, set_rate
+def test_a_rate_is_kept_in_the_company_profile(rates):
+    from apps.accounts.services.exchange_rates import NoRate, get_rate, set_rate, stamp
     from apps.core.models import Setting
     rates()
     set_rate('eur', 0.91)
@@ -135,12 +135,10 @@ def test_a_rate_is_kept_in_the_company_profile_and_stamped_on_a_document(rates):
     assert held['rates']['EUR']['rate'] == 0.91 and held['base_currency'] == 'USD'
     assert not Setting.objects.filter(purpose='wc:exchange_rates').exists()
     assert (get_rate('USD'), get_rate('EUR'), get_rate('JPY')) == (1, Decimal('0.91'), None)
-    invoice = Invoice.objects.create()
-    assert capture_rate('EUR', invoice) == 0.91
-    invoice.refresh_from_db()
-    assert (invoice.finance['exchange_rate'], invoice.finance['exchange_currency']) == (0.91, 'EUR')
+    taken = stamp('eur')
+    assert (taken['exchange_rate'], taken['exchange_currency'], stamp('USD')) == (0.91, 'EUR', {})
     with pytest.raises(NoRate, match='No exchange rate for JPY. Enter it in the company profile'):
-        capture_rate('JPY', invoice)
+        stamp('JPY')
     with pytest.raises(NoRate, match='must be above zero'):
         set_rate('EUR', 0)
 

@@ -17,6 +17,7 @@ from apps.core.services.save import save_record
 from apps.orgs.models import Customer, OrgBase, Vendor
 from apps.transactions.models import Cash, Invoice, InvoiceLine
 from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice
+from tests.helpers.cash import flow
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 
@@ -38,7 +39,8 @@ def customer():
 
 
 def _cash(customer, amount, **fields):
-    saved = save_record(Actor.system(), {'model_name': 'cash', 'customer': customer.pk, 'amount': amount,
+    moved = flow(amount)
+    saved = save_record(Actor.system(), {'model_name': 'cash', 'customer': customer.pk, **moved, 'amount': str(moved['amount']),
                                          'method': 'check', 'status': 'complete', **fields})
     return Cash.objects.get(pk=saved.obj_id)
 
@@ -78,7 +80,7 @@ def test_received_only(customer):
 
 def test_paid_out_only_raises_what_they_owe(customer):
     cash = _cash(customer, '-30.00')
-    assert (cash.type, cash.available) == ('cash-out', Decimal('-30.00'))
+    assert (cash.type, cash.available) == ('cash-out', Decimal('30.00'))
     _everywhere(customer, -30.0)
 
 
@@ -113,7 +115,7 @@ def test_edited_saved_again_and_deleted(customer):
     for _ in range(2):
         Cash.objects.get(pk=out.pk).save()
         _everywhere(customer, 70.0)
-    save_record(Actor.system(), {'model_name': 'cash', 'id': out.pk, 'amount': '-50.00'})
+    save_record(Actor.system(), {'model_name': 'cash', 'id': out.pk, 'amount': '50.00'})
     _everywhere(customer, 50.0)
     Cash.objects.get(pk=out.pk).delete()
     _everywhere(customer, 100.0)
@@ -145,6 +147,6 @@ def test_money_that_never_moved_and_a_vendors_prepayment_are_not_counted(custome
     _cash(customer, '-30.00')
     failed = _cash(customer, '100.00')
     Cash.objects.get(pk=failed.pk).mark_as_failed()
-    Cash.objects.create(vendor_id=Vendor.objects.create(company='V').pk, customer_id=customer.pk,
-                        amount=Decimal('-40.00'), category='prepayment', status='complete', method='check')
+    Cash.objects.create(type='cash-out', vendor_id=Vendor.objects.create(company='V').pk, customer_id=customer.pk,
+                        amount=Decimal('40.00'), category='prepayment', status='complete', method='check')
     _everywhere(customer, -30.0)

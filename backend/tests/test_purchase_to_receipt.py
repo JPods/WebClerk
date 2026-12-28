@@ -150,7 +150,7 @@ def test_a_received_cost_is_corrected_by_a_save_until_journalized(admin_client):
     line = ReceiptLine.objects.get(receipt_id=receipt_id)
     layer = line.inventory_layer
     was = layer.cost['landed']
-    assert was != 5.0
+    assert was == 3.6, 'the line keeps its 10% discount on cost (Bill, Q555)'
     r = admin_client.patch(f'/wcapi/receipt/{receipt_id}/',
                            {'lines': [{'id': line.pk, 'cost': {'unit': 5.0}}]},
                            content_type='application/json')
@@ -158,11 +158,11 @@ def test_a_received_cost_is_corrected_by_a_save_until_journalized(admin_client):
     line.refresh_from_db()
     layer.refresh_from_db()
     assert line.cost['unit'] == 5.0 and line.inventory_layer_id == layer.pk
-    assert layer.cost['unit_po'] == 5.0 and layer.cost['landed'] == 5.0
+    assert layer.cost['unit_po'] == 4.5 and layer.cost['landed'] == 4.5, '5.00 less the 10%'
     assert layer.quantity['received'] == 10 and _stock(a) == (10, 10, 0), 'a cost change moves no stock'
     move = InventoryMovement.objects.get(inventory_layer=layer, movement_type='adjust')
     assert move.quantity == 0 and move.metadata['recost'] == {
-        'from': was, 'to': 5.0, 'left_at_old_cost': 0.0, 'difference': 0.0}
+        'from': was, 'to': 4.5, 'left_at_old_cost': 0.0, 'difference': 0.0}
     pa.refresh_from_db()
     assert pa.cost == before, 'a receipt cost never writes back to the purchase'
 
@@ -173,7 +173,7 @@ def test_a_received_cost_is_corrected_by_a_save_until_journalized(admin_client):
     assert r.status_code == 200, r.content
     assert InventoryMovement.objects.filter(inventory_layer=layer, movement_type='adjust').count() == 1
 
-    # Journalized: the receipt has posted at 5.00 and its cost is closed.
+    # Journalized: the receipt has posted at 4.50 and its cost is closed.
     from apps.accounts.services.journalize import journalize_receipt
     posted = journalize_receipt(receipt_id)
     assert not posted.get('error'), posted
@@ -182,7 +182,7 @@ def test_a_received_cost_is_corrected_by_a_save_until_journalized(admin_client):
                            content_type='application/json')
     assert r.status_code in (400, 409), r.content
     layer.refresh_from_db()
-    assert layer.cost['landed'] == 5.0
+    assert layer.cost['landed'] == 4.5
 
 
 def test_a_received_quantity_is_corrected_by_a_save(admin_client):

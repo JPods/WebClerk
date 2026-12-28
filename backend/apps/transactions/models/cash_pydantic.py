@@ -139,7 +139,7 @@ class DualPricingProjection(BaseModel):
 
 class CashSettingDefaults(BaseModel):
     """What a new cash is born with when nobody says (config.defaults.fields; core/services/defaults.py)."""
-    type: str = 'cash-out'
+    type: str = ''          # Cash.implied_type says it, or the save asks
     method: str = ''
     category: str = ''
     status: str = ''

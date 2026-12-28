@@ -122,3 +122,28 @@ def test_the_preview_is_refused_to_a_role_that_reads_nothing_of_the_journal(clie
         assert _result(_command(client, 'invoice', inv.pk, 'journal_preview'))['entries']
     finally:
         access.clear_cache()
+
+
+# ── the headline's figure (L2c-043) ───────────────────────────────────
+
+def test_the_headline_is_right_for_a_customer_with_their_own_receivables_account(admin_client):
+    from apps.accounts.models import GlAccount
+    GlAccount.objects.get_or_create(ida='1190-ar_big_buyer', defaults={'name': 'Big Buyer', 'type': 'asset',
+                                                                      'category': 'receivables', 'is_active': True})
+    inv = _invoice(100.0)
+    OrgBase.objects.filter(pk=inv.customer_id).update(gl_accounts={'ar': '1190-ar_big_buyer'})
+    before = _result(_command(admin_client, 'invoice', inv.pk, 'journal_preview'))
+    assert ('1190-ar_big_buyer', 100.0, 0.0) in _lines(before['entries'])
+    assert (before['headline'], before['headline_amount']) == ('customer_owes', 100.0)
+    _result(_command(admin_client, 'invoice', inv.pk, 'journalize'))
+    after = _result(_command(admin_client, 'invoice', inv.pk, 'journal_preview'))
+    assert after['posted'] and (after['headline'], after['headline_amount']) == ('customer_owes', 100.0)
+
+
+@pytest.mark.parametrize('way, method, headline', [
+    ('cash-in', 'check', 'customer_paid'), ('cash-out', 'check', 'paid_out'), ('cash-in', 'write-off', 'written_off')])
+def test_a_cash_headline_is_its_amount(admin_client, way, method, headline):
+    buyer = OrgBase.objects.create(company='Cash Headline', org_type='customer', is_active=True)
+    cash = Cash.objects.create(type=way, amount=40, available=40, method=method, status='complete', customer_id=buyer.pk)
+    got = _result(_command(admin_client, 'cash', cash.pk, 'journal_preview'))
+    assert (got['headline'], got['headline_amount']) == (headline, 40.0)

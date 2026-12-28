@@ -24,6 +24,9 @@ ALLOCATION_PURPOSE = 'inventory-allocation'
 DEFICIT_PURPOSE = 'inventory-deficit'
 CASH_PURPOSE = 'cash-application'
 RECEIPT_CASH_PURPOSE = 'cash-application-receipt'
+# A payment recorded, corrected or deleted (Bill, Q557). Written processed, with the cash itself
+# (cash_door): it moves nothing, so it is no application and is not one of CASH_PURPOSES.
+CASH_CHANGE_PURPOSE = 'cash-change'
 LEDGER_SYNC_PURPOSE = 'ledger-sync'
 BUNDLE_OUT_PURPOSE = 'sync-bundle-out'
 # A Log entry whose write failed inside a business save (audit_signals): applied to the log later.
@@ -41,6 +44,7 @@ PURPOSES = {
     DEFICIT_PURPOSE: 'Inventory — a shortage open until receipts fill it',
     CASH_PURPOSE: 'Cash — applied to an invoice (AR)',
     RECEIPT_CASH_PURPOSE: 'Cash — applied to a receipt (AP)',
+    CASH_CHANGE_PURPOSE: 'Cash — a payment recorded, corrected or deleted',
     LEDGER_SYNC_PURPOSE: "Ledger — an invoice's ledger rebuilt, with its customer's balance",
     BUNDLE_OUT_PURPOSE: 'Sync — a bundle to send over a connection',
     LOG_WRITE_PURPOSE: 'Log — an entry whose first write failed',

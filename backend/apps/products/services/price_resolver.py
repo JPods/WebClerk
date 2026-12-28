@@ -502,50 +502,10 @@ def get_price_matrix(actor, item_id: int) -> dict:
     return grid
 
 
-def apply_line_pricing(actor, line_model_name: str, line_id: int, customer_id: Optional[int] = None,
-                       qty=None) -> dict:
-    """Reprice a saved sell line: resolve, write price.unit, flag below margin.
-
-    Item from item_fk, quantity from quantity.active, customer from the parent document,
-    level from the line else the header. The totals engine writes line.totals on save.
-    The answer is shown as this actor may see it; a customer the caller names must be theirs.
-    """
-    customer_id = _party(actor, customer_id)
-    from apps.core.constants.model_registry import get_model_meta
-
-    meta = get_model_meta(line_model_name)
-    if not meta:
-        raise ValueError(f'Unknown line model: {line_model_name}')
-    LineModel = meta.import_model()
-    line = LineModel.objects.filter(pk=line_id).first()
-    if line is None:
-        raise ValueError(f'{line_model_name} #{line_id} not found')
-
-    item_id = getattr(line, 'item_fk_id', None) or (getattr(line, 'item', None) or {}).get('item_id')
-    if not item_id:
-        raise ValueError(f'Line #{line_id} has no item reference')
-    qty = qty or (getattr(line, 'quantity', None) or {}).get('active') or 1
-    parent = getattr(line, 'parent', None)
-    if customer_id is None and parent is not None:
-        customer_id = getattr(parent, 'customer_id', None)
-    level = getattr(line, 'price_level', None) or getattr(parent, 'price_level', None)
-
-    result = resolve_price(item_id, customer_id=customer_id, qty=qty, level=level)
-    flag_below_margin(item_id, result, customer_id)
-    if not isinstance(line.price, dict):
-        line.price = {}
-    line.price['unit'] = float(result.price)
-    line.save(update_fields=['price'])
-
-    out = _shown(sees_cost_and_margin(actor), result.as_dict())
-    out.update(line_id=line_id, quantity=float(qty), amount=(line.totals or {}).get('amount', 0))
-    return out
-
-
 __all__ = [
     'PRICE_LEVELS', 'COST_BASES', 'named_price_level',
     'PriceResolution', 'CostResolution', 'list_price',
     'resolve_price', 'resolve_cost', 'cost_basis_default', 'flag_below_margin',
-    'price_lines', 'price_answer', 'cost_answer', 'get_price_matrix', 'apply_line_pricing',
+    'price_lines', 'price_answer', 'cost_answer', 'get_price_matrix',
     'sees_cost_and_margin',
 ]

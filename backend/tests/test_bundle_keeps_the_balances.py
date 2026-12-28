@@ -41,7 +41,7 @@ def books():
     money_in = Cash.objects.create(amount=Decimal('50'), available=Decimal('50'), status='complete', method='check',
                                    customer_id=invoice.customer_id)
     apply_cash_to_invoice(money_in.pk, invoice.pk, Decimal('30'))
-    money_out = Cash.objects.create(amount=Decimal('-15'), available=Decimal('-15'), status='complete', method='check',
+    money_out = Cash.objects.create(type='cash-out', amount=Decimal('15'), available=Decimal('15'), status='complete', method='check',
                                     vendor_id=receipt.vendor_id or receipt.purchase.vendor_id)
     apply_cash_to_receipt(money_out.pk, receipt.pk, Decimal('15'))
     return {'item': item.pk, 'receipt': receipt.pk, 'invoice': invoice.pk, 'in': money_in.pk, 'out': money_out.pk}

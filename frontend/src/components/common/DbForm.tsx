@@ -361,7 +361,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
           onWorkflowRefresh={form.fetchData}
           // Money with some left: apply it across the customer's open invoices (one check, many), or
           // cash paid out to them across their credit memos
-          onApplyCash={modelName === 'cash' && (data?.type === 'cash-in' ? Number(data?.available) > 0 : data?.customer && Number(data?.available) < 0)
+          onApplyCash={modelName === 'cash' && Number(data?.available) > 0 && (data?.type === 'cash-in' || data?.customer)
             ? () => windowManager.ensureWindow(`/transactions/apply-cash?cash=${data.id}`, 'Apply Cash') : undefined}
         />
       )}
@@ -402,7 +402,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
                   onPickPartyFrom={form.withLines ? form.pickPartyFrom : undefined}
                   custSearch={form.withLines ? {
                     party: custSearch.party, open: custSearch.open, query: custSearch.query,
-                    results: custSearch.results, searching: custSearch.searching, inputRef: custSearch.inputRef,
+                    results: custSearch.results, searching: custSearch.searching, error: custSearch.error, inputRef: custSearch.inputRef,
                     onToggle: custSearch.toggle, onSearch: custSearch.search, onSelect: custSearch.select,
                   } : undefined}
                 />

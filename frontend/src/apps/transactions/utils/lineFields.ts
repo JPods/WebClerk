@@ -121,7 +121,12 @@ export const LINE_COLUMNS: Record<string, LineColumn> = {
   },
   unit_cost: { path: 'cost.unit', set: (line, value) => ({ ...line, cost: { ...line.cost, unit: Number(value) } }) },
   amount: { path: 'totals.amount' },
-  comm_rate: { heading: 'comm%', set: withCommissionRate },
+  comm_rate: {
+    heading: 'comm%', set: withCommissionRate,
+    // The server refuses the same in the same words (commission_compute.NO_REP).
+    refuse: (line, value) => (!Number(value) || line.commission?.reps?.[0]?.rep_id ? undefined
+      : 'A commission is owed to a rep and this one names none. Set the rep on the document and use Populate Commission, or set comm% to 0.'),
+  },
   comm_eff_rate: { heading: 'eff%' },
   comm_total: { heading: 'comm$' },
   landed: {},
@@ -130,7 +135,7 @@ export const LINE_COLUMNS: Record<string, LineColumn> = {
   lot: {},
   serial_batch: { heading: 'serial' },
   tax_rate: {
-    path: 'tax.sales_rate',
+    heading: 'tax%', path: 'tax.sales_rate',
     set: (line, value) => ({ ...line, tax: { ...line.tax, sales_rate: Number(value), rate_source: 'line' } }),
   },
 };

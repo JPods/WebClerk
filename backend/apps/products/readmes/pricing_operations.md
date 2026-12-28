@@ -101,7 +101,7 @@ flowchart TD
 `margin_floor`, else the company profile's `config.pricing.minimum_margin` (15 when
 unset). A floor of 0 still flags a sale below cost.
 `resolve_price` never writes. The callers that commit a price (portal order save, wcapi
-order, `apply_line_pricing`) call `flag_below_margin()`, which writes an informational
+order) call `flag_below_margin()`, which writes an informational
 Action. Shipment is never blocked.
 
 ## Buy side in detail
@@ -146,7 +146,7 @@ rewrote the letters and case variants already stored.
 | Staff item search, result column and tooltip (`TransactionItemSearch.tsx`) | `price_lines` for the results |
 | Portal order save (`core/services/save.py` `_portal_priced_lines`) | `resolve_price` + `flag_below_margin` |
 | wcapi order (`transactions/views/wcapi.py`) | `resolve_price` + `flag_below_margin` |
-| Clone, repricing a line (`record_clone.py` → `apply_line_pricing`) | `resolve_price` + `flag_below_margin` |
+| Repricing a saved line or a document (`<line>~reprice`, `<document>~reprice`: `transactions/services/reprice.py`) | `resolve_price` |
 | Server line service (`line_manage.LineItemService`) | `resolve_price` / `resolve_cost` when no explicit figure |
 | Convert order→purchase, purchase→receipt (`convert.py`) | `resolve_cost` |
 | BOM component cost (`component_unit_cost`) | `resolve_cost` |
@@ -165,8 +165,7 @@ outside the company does. A customer the person may not see is refused
 order or invoice line by a role that does not see cost, or whose edit list on the document leaves
 `lines.cost.unit` out, is left out, zero included, and the answer says so (`drop_unseen_cost`).
 
-Manage actions: `price_lines`, `resolve_price`, `resolve_cost`, `get_price_matrix`,
-`apply_line_pricing`.
+Manage actions: `price_lines`, `resolve_price`, `resolve_cost`, `get_price_matrix`.
 
 ---
 

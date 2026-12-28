@@ -49,7 +49,7 @@ from django.db import models, transaction
 from django.apps import apps as dj_apps
 from pydantic import ValidationError as PydanticValidationError
 
-from apps.accounts.services.aging import age_group, days_late
+from apps.accounts.services.aging import company_today, age_group, days_late
 from apps.accounts.services.gl_defaults import get_invoice_staging_defaults
 from apps.core.models.pending import LEDGER_SYNC_PURPOSE
 from apps.core.services.door import Refused
@@ -78,7 +78,7 @@ def calculate_aging_buckets(org_id: str, as_of_date: Optional[date] = None,
     
     Args:
         org_id: The org's identifier (customer_id, vendor_id, etc.)
-        as_of_date: Date to calculate aging from (defaults to today)
+        as_of_date: Date to calculate aging from (defaults to the company's today)
     
     Returns:
         Dict with keys: future, current, period_1, period_2, period_3, total
@@ -87,7 +87,7 @@ def calculate_aging_buckets(org_id: str, as_of_date: Optional[date] = None,
     Ledger = dj_apps.get_model('accounts', 'Ledger')
     
     if as_of_date is None:
-        as_of_date = date.today()
+        as_of_date = company_today()
     
     # Initialize buckets with Decimal for financial precision
     # AUDIT: Using Decimal prevents floating-point rounding errors in financial calculations
@@ -99,13 +99,6 @@ def calculate_aging_buckets(org_id: str, as_of_date: Optional[date] = None,
         'period_3': Decimal('0'),
     }
     
-    # ==========================================================================
-    # LEDGER QUERY STRATEGY
-    # ==========================================================================
-    # Primary: Query via org FK (indexed, fast)
-    # Fallback: Query via refs JSON path for legacy records
-    # ==========================================================================
-    
     # Query all non-zero ledger records for this org using the org FK
     ledgers = Ledger.objects.filter(
         value_available__isnull=False,
@@ -114,16 +107,6 @@ def calculate_aging_buckets(org_id: str, as_of_date: Optional[date] = None,
     ).exclude(
         value_available=0
     ).values('dt_due', 'value_available')
-    
-    # Fallback: try JSON path for legacy records without org FK
-    if not ledgers.exists():
-        ledgers = Ledger.objects.filter(
-            value_available__isnull=False,
-            refs__links__org__id=org_id,
-            **({'model_name': model_name} if model_name else {}),
-        ).exclude(
-            value_available=0
-        ).values('dt_due', 'value_available')
     
     for ledger in ledgers:
         dt_due = ledger['dt_due']
@@ -187,8 +170,8 @@ def compute_period_totals(docs, keys=('amount', 'margin')):
 def _cash_outside_its_own_range(cash):
     """``available`` must lie between zero and ``amount``, inclusive. Message, or None.
 
-    An **invariant**, deliberately not a recomputation. A -60.00 payment cannot have
-    -120.00 still available: that is more unspent than the payment ever held, and it is
+    An **invariant**, deliberately not a recomputation. A 60.00 payment cannot have
+    120.00 still available: that is more unspent than the payment ever held, and it is
     wrong whatever formula produced it.
 
     A checker that instead recomputed ``available`` the way the writer computes it would
@@ -204,7 +187,7 @@ def _cash_outside_its_own_range(cash):
     available = Decimal(str(cash.available or 0))
     if not amount or not available:
         return None
-    if (available > 0) != (amount > 0) or abs(available) > abs(amount):
+    if not 0 <= available <= amount:
         return (f"cash {cash.ida or cash.pk}: available {available} lies outside 0..{amount} "
                 f"— more unapplied than the payment ever held")
     return None
@@ -240,14 +223,8 @@ def compute_vendor_summary(org_id):
         out_of_range = _cash_outside_its_own_range(cash)
         if out_of_range:
             mismatches.append(out_of_range)
-        if cash.amount and cash.amount < 0 and settles_payable(cash):     # an expense is nobody's credit
-            # A seam: cash carries the direction of flow, so a payment out is negative and
-            # so is what remains of it. `payable` above is positive — what we owe — so the
-            # sign is flipped here to subtract like with like (Bill, 2026-09-20: "we flip
-            # the AP sign where it meets cash"). Marked because an unmarked seam is where
-            # this class of bug lives: refresh_cash_available subtracted where it should
-            # have added, and every AP payment inflated this figure and `net` with it.
-            available = abs(Decimal(str(cash.available or 0)))
+        if cash.amount and cash.is_paid_out and settles_payable(cash):     # an expense is nobody's credit
+            available = Decimal(str(cash.available or 0))
             unapplied += available
             echo = -Decimal(str(Ledger.objects.filter(model_name='cash', parent_id=cash.pk)
                                 .aggregate(s=models.Sum('value_available'))['s'] or 0))
@@ -286,16 +263,15 @@ def compute_org_summary(org_id):
 
     unapplied = Decimal('0')
     unapplied_ledger = Decimal('0')
-    # Payments received less payments made to them, not applied to anything: available carries the sign
-    # (Bill, 2026-12-20: "Payments can be negative, that we paid them money that is not in balance
-    # with their account"). Money out was left out.
+    # Payments received less payments made to them, not applied to anything (Bill, 2026-12-20: we paid
+    # them "money that is not in balance with their account").
     for cash in customers_cash(org_id):
         # The same invariant on the AR side. This one already compared available to a
         # ledger echo; the echo can be wrong in the same direction, the invariant cannot.
         out_of_range = _cash_outside_its_own_range(cash)
         if out_of_range:
             mismatches.append(out_of_range)
-        available = Decimal(str(cash.available or 0))
+        available = cash.signed_available
         echo = -Decimal(str(Ledger.objects.filter(model_name='cash', parent_id=cash.pk)
                             .aggregate(s=models.Sum('value_available'))['s'] or 0))
         unapplied += available
@@ -662,8 +638,6 @@ def _as_decimal_amount(value: object) -> Decimal:
 def _stage_invoice_gl_accounts(invoice) -> None:
     defaults = get_invoice_staging_defaults()
     total_val = _as_decimal_amount(((getattr(invoice, 'totals', None) or {}).get('total')))
-    if total_val == 0:
-        total_val = _as_decimal_amount(getattr(invoice, 'total', 0))
 
     metadata = getattr(invoice, 'metadata', None) or {}
     if not isinstance(metadata, dict):
@@ -687,19 +661,16 @@ def _stage_invoice_gl_accounts(invoice) -> None:
         ],
     }
     invoice.metadata = metadata
-    try:
-        now_ms = int(timezone.now().timestamp() * 1000)
-        invoice.__class__.objects.filter(pk=invoice.pk).update(metadata=metadata, dt_modified=now_ms)
-    except Exception:
-        pass
+    now_ms = int(timezone.now().timestamp() * 1000)
+    invoice.__class__.objects.filter(pk=invoice.pk).update(metadata=metadata, dt_modified=now_ms)
 
 
 def _stage_cash_gl_accounts(cash) -> None:
     if cash.dt_journaled:
         return                          # posted: the preview stays what the journal holds
-    amount = _as_decimal_amount(getattr(cash, 'amount', 0))
+    amount = cash.signed_amount
     abs_amount = abs(amount)
-    is_received = amount > 0  # positive = money in, negative = money out (refunds, disbursements)
+    is_received = amount > 0  # money in; refunds and disbursements are money out
 
     metadata = getattr(cash, 'metadata', None) or {}
     if not isinstance(metadata, dict):
@@ -726,20 +697,19 @@ def _stage_cash_gl_accounts(cash) -> None:
         metadata.pop('gl_accounts', None)               # no money, no entry
 
     cash.metadata = metadata
-    try:
-        now_ms = int(timezone.now().timestamp() * 1000)
-        cash.__class__.objects.filter(pk=cash.pk).update(metadata=metadata, dt_modified=now_ms)
-    except Exception:
-        pass
+    now_ms = int(timezone.now().timestamp() * 1000)
+    cash.__class__.objects.filter(pk=cash.pk).update(metadata=metadata, dt_modified=now_ms)
 
 
 def reverse_gl_entries(instance, reason: str = '', event_id: str | None = None,
-                       accounts=None) -> int:
+                       accounts=None, source_model: str = '') -> int:
     """Create contra entries that reverse the standing GL postings for an instance.
 
     ``event_id`` narrows it to one event's rows (a workorder line event, an inventory
     movement), leaving the record's other events standing; ``accounts`` narrows it to the rows
-    on those accounts (a restatement that corrects one part of a posting, e.g. its COGS).
+    on those accounts (a restatement that corrects one part of a posting, e.g. its COGS);
+    ``source_model`` names the rows a document posts beside its own entry (an invoice's commission,
+    'invoice_commission').
 
     USER-INITIATED ACTION — called when a journalized record needs correction.
     The original entries stay as permanent record; reversal creates mirror
@@ -753,7 +723,7 @@ def reverse_gl_entries(instance, reason: str = '', event_id: str | None = None,
     GlJournal = dj_apps.get_model('accounts', 'GlJournal')
 
     source_id = instance.pk
-    source_model = instance._meta.model_name
+    source_model = source_model or instance._meta.model_name
 
     originals = GlJournal.objects.filter(
         source_id=source_id,
@@ -938,11 +908,11 @@ def write_cash_ledger(cash) -> set:
         before = _ledger_orgs('cash', cash.id)
         Ledger.objects.filter(model_name='cash', parent_id=cash.id).delete()
 
-        # AUDIT: Cash ledger value = −available (unapplied), original = −amount.
+        # AUDIT: Cash ledger value = −available (unapplied), original = −amount, as money moved.
         # WC2: aLdgValue{1} := -ent.amountAvailable; aLdgOrig{1} := -ent.amount
         # Kept at 0 when fully applied — the invoice ledgers carry what was paid.
-        # Cash paid out to a customer is negative, so its row is positive: it raises what they owe.
-        record_cash(invoice=cash.invoice, amount=Decimal(str(cash.available or 0)),
+        # Cash paid out to a customer is money out, so its row is positive: it raises what they owe.
+        record_cash(invoice=cash.invoice, amount=cash.signed_available,
                     dt_paid=cash_date(cash), cash=cash)
     return before
 

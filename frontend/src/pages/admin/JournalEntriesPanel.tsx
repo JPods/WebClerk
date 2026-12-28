@@ -16,7 +16,8 @@ export interface JournalDoc { model: 'invoice' | 'cash' | 'receipt' | 'workorder
 
 export interface Entry { account: string; name: string; debit: number; credit: number; purpose: string }
 /** may_post: the server's answer for this person, from the journalize command's own role list. */
-export interface Preview { may_post?: boolean; posted: boolean; entries: Entry[]; debits: number; credits: number; balanced: boolean; note: string }
+export interface Preview { may_post?: boolean; posted: boolean; entries: Entry[]; debits: number; credits: number; balanced: boolean; note: string;
+  headline?: string; headline_amount?: number }
 
 const EXPLAIN_KEY = 'flightsim.journal.explain';
 
@@ -56,21 +57,23 @@ function meaning(e: Entry): string {
   return MEANING[role(e.account)]?.[side] ?? `${side} ${e.name}`;
 }
 
-function headline(doc: JournalDoc, p: Preview): string {
-  if (!p.entries.length) return `${doc.model.charAt(0).toUpperCase()}${doc.model.slice(1)} ${doc.ida}`;
-  const sum = (r: string, side: 'debit' | 'credit') =>
-    p.entries.filter((e) => role(e.account) === r).reduce((t, e) => t + e[side], 0);
-  if (doc.model === 'invoice') {
-    return `Invoice ${doc.ida}: we sold goods — the customer owes us ${formatCurrency(sum('accounts_receivable', 'debit'))}`;
-  }
-  if (doc.model === 'receipt') {
-    return `Receipt ${doc.ida}: goods arrived — we owe the vendor ${formatCurrency(sum('accounts_payable', 'credit'))}`;
-  }
-  const lost = sum('bad_debt', 'debit') + sum('small_balance_writeoff', 'debit');
-  if (lost) return `Cash ${doc.ida}: we write off ${formatCurrency(lost)} the customer will not pay`;
-  const out = sum('cash', 'credit');
-  if (out) return `Cash ${doc.ida}: we paid out ${formatCurrency(out)}`;
-  return `Cash ${doc.ida}: the customer paid us ${formatCurrency(sum('cash', 'debit') + sum('undeposited_funds', 'debit'))}`;
+/** What happened, in a sentence, and its amount. The server says which (journal_preview.headline_of): it
+ *  knows the document, whatever accounts the company or the customer posts it to. */
+const HEADLINE: Record<string, (amount: string) => string> = {
+  customer_owes: (a) => `we sold goods — the customer owes us ${a}`,
+  customer_credited: (a) => `a credit — we owe the customer ${a}`,
+  vendor_owed: (a) => `goods arrived — we owe the vendor ${a}`,
+  vendor_credited: (a) => `a credit — the vendor owes us ${a}`,
+  fine_owed: (a) => `a Small-Sting — we owe the person who filed it ${a}`,
+  written_off: (a) => `we settled ${a} without money`,
+  customer_paid: (a) => `the customer paid us ${a}`,
+  paid_out: (a) => `we paid out ${a}`,
+};
+
+export function headline(doc: JournalDoc, p: Preview): string {
+  const name = `${doc.model.charAt(0).toUpperCase()}${doc.model.slice(1)} ${doc.ida}`;
+  if (!p.entries.length || !p.headline) return name;
+  return `${name}: ${HEADLINE[p.headline](formatCurrency(p.headline_amount ?? 0))}`;
 }
 
 export async function command(doc: JournalDoc, verb: 'journal_preview' | 'journalize') {

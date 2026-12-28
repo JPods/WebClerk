@@ -28,6 +28,14 @@ class TransactionsConfig(AppConfig):
         from .services.cash import invoice_commands
         invoice_commands.register()
 
+        # A sale's commission from its customer's reps (services/pricing/commission_compute.py).
+        from .services.pricing import commission_compute
+        commission_compute.register()
+
+        # Past a customer's credit limit, and who said go on (services/validate_credit.py).
+        from .services import validate_credit
+        validate_credit.register()
+
         # Document emails that did not go, for the person who caused them (services/unsent_emails.py).
         from .services import unsent_emails
         unsent_emails.register()

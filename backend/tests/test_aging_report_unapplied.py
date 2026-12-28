@@ -18,12 +18,13 @@ from apps.transactions.models import Cash
 from tests.helpers.auth import make_authenticated_client
 from tests.test_settlement_from_journal import _customer, _invoice, _pay
 from tests.test_statement_prints import BACKEND, _late, receivables_settings  # noqa: F401  (autouse)
+from tests.helpers.cash import flow
 
 pytestmark = pytest.mark.django_db
 
 
 def _cash(amount, **who):
-    return Cash.objects.create(amount=Decimal(amount), **who)
+    return Cash.objects.create(**flow(amount), **who)
 
 
 def _rows(**kw):

@@ -177,8 +177,7 @@ def _filled(line) -> Dict[str, Any]:
     (save_line_processing.filled_cost, the one function). A new line at that figure, typed or
     filled, is no anomaly; one at another figure is."""
     from apps.core.services.save_line_processing import filled_cost
-    unit = filled_cost(line)
-    return {} if unit is None else {'cost.unit': unit}
+    return {f'cost.{key}': figure for key, figure in (filled_cost(line) or {}).items()}
 
 
 class Watch:

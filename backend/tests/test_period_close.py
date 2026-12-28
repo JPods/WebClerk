@@ -303,9 +303,9 @@ def test_the_warnings_come_first_and_the_record_keeps_the_lists(customer, vendor
     end = _ago(15).isoformat()
     paid = _dated(Cash.objects.create(customer_id=customer.pk, amount=Decimal('20.00'), method='check'))
     back = _dated(_refund(customer, '-5.00'))
-    nobody = _dated(Cash.objects.create(amount=Decimal('7.00'), method='cash'))
-    sent = _dated(Cash.objects.create(vendor_id=vendor.pk, amount=Decimal('-40.00'), method='check', category='prepayment'))
-    other = _dated(Cash.objects.create(vendor_id=vendor.pk, amount=Decimal('-9.00'), method='check', category='Travel'))
+    nobody = _dated(Cash.objects.create(type='cash-in', amount=Decimal('7.00'), method='cash'))
+    sent = _dated(Cash.objects.create(type='cash-out', vendor_id=vendor.pk, amount=Decimal('40.00'), method='check', category='prepayment'))
+    other = _dated(Cash.objects.create(type='cash-out', vendor_id=vendor.pk, amount=Decimal('9.00'), method='check', category='Travel'))
     Cash.objects.create(customer_id=customer.pk, amount=Decimal('99.00'), method='check')       # made after it
 
     shown = _post(client, 'get_period_status', end_date=end).json()['data']

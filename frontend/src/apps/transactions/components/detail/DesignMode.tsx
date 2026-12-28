@@ -18,7 +18,7 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
-import { getViewLeaves, resetLayout, saveRecord } from '@/api/wcapi';
+import { getViewLeaves, refusedFrom, resetLayout, saveRecord } from '@/api/wcapi';
 import { myFormColumns, saveMyFormColumns, type DetailLayout } from '@/hooks/useDetailLayout';
 import { leafLabel } from '@/utils/leafLabel';
 
@@ -68,6 +68,7 @@ const DesignMode: React.FC<DesignModeProps> = ({ layout, modelName, isSuperuser,
   const [activeColumn, setActiveColumn] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [leaves, setLeaves] = useState<string[]>([]);
+  const [leavesError, setLeavesError] = useState('');
   const [find, setFind] = useState('');
   const [drag, setDrag] = useState<Spot | null>(null);
   const [over, setOver] = useState<Spot | null>(null);
@@ -76,7 +77,9 @@ const DesignMode: React.FC<DesignModeProps> = ({ layout, modelName, isSuperuser,
 
   useEffect(() => {
     let live = true;
-    getViewLeaves(modelName).then((l) => { if (live) setLeaves(l); }).catch(() => { if (live) setLeaves([]); });
+    setLeavesError('');
+    getViewLeaves(modelName).then((l) => { if (live) setLeaves(l); })
+      .catch((err) => { if (live) { setLeaves([]); setLeavesError(refusedFrom(err, 'not read').message); } });
     return () => { live = false; };
   }, [modelName]);
 
@@ -242,8 +245,9 @@ const DesignMode: React.FC<DesignModeProps> = ({ layout, modelName, isSuperuser,
               {activeColumn === colIdx && (
                 <div className="mt-2 pt-2 border-t border-blue-200" onClick={(e) => e.stopPropagation()}>
                   <input data-wc="design-find" autoFocus value={find} onChange={(e) => setFind(e.target.value)}
-                    placeholder={`Find a field (${available.length} not placed)`}
+                    placeholder={leavesError ? 'The fields were not read' : `Find a field (${available.length} not placed)`}
                     className="w-full text-[11px] px-1.5 py-0.5 mb-1 rounded border border-blue-200 bg-white dark:bg-slate-800" />
+                  {leavesError && <div className="text-[11px]" style={{ color: 'var(--db-accent-red)' }}>The fields could not be read: {leavesError}</div>}
                   <div className="max-h-40 overflow-y-auto space-y-0.5">
                     {available.slice(0, 200).map((leaf) => (
                       <button key={leaf} data-wc="design-leaf" onClick={() => addField(colIdx, leaf)}
