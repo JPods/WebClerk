@@ -717,6 +717,14 @@ def release_billed_time_at_zero(sender, instance, **kwargs):
         return
     if getattr(instance.invoice, 'dt_journaled', 0):
         return
-    from apps.transactions.services.time_billing import release, undo_raise
+    from apps.transactions.services.time_billing import note_released, release, undo_raise
+    note_released(instance)
     release(instance.pk)
     undo_raise(instance)
+
+
+@receiver(pre_save, sender=InvoiceLine, weak=False)
+def refuse_hours_let_go(sender, instance, **kwargs):
+    """A line whose hours were let go at 0 takes no typed quantity: those hours are billed elsewhere next."""
+    from apps.transactions.services.time_billing import refuse_released_quantity
+    refuse_released_quantity(instance)

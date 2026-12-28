@@ -225,6 +225,40 @@ def test_an_invoice_line_set_to_zero_lets_its_hours_go(steve, hours_order):
     assert (entry.status, entry.invoice_line_id, bool(entry.dt_approved)) == ('applied', None, True)
 
 
+def test_a_line_that_let_its_hours_go_takes_no_typed_quantity(steve, hours_order):
+    """L5-029: set to 0 and back, the line charged hours that To Invoice then billed again."""
+    line = hours_order.lines.get()
+    _approve(steve, _week_on(steve, line, [4]))
+    invoice, _messages = _invoice(steve, hours_order)
+    billed = invoice.lines.get()
+
+    def put(active):
+        return save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk, 'lines': [
+            {'_dirty': True, 'id': billed.pk, 'quantity': {'active': active}}]})
+    put(0)
+    _refused('hours_let_go', put, 4)
+    billed.refresh_from_db()
+    assert billed.quantity['active'] == 0
+    second, _messages = _invoice(steve, hours_order)              # billed once, on the next invoice
+    assert second.lines.get().quantity['active'] == 4
+    _refused('hours_let_go', put, 4)                              # and still not twice
+
+
+def test_hours_applied_again_by_hand_let_the_line_take_its_quantity(steve, hours_order):
+    line = hours_order.lines.get()
+    _approve(steve, _week_on(steve, line, [4]))
+    invoice, _messages = _invoice(steve, hours_order)
+    billed = invoice.lines.get()
+    save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk, 'lines': [
+        {'_dirty': True, 'id': billed.pk, 'quantity': {'active': 0}}]})
+    run_command(Actor(user=steve), 'apply_time', 'invoice', invoice.pk,
+                {'entries': [TimeEntry.objects.get().pk], 'line': billed.pk})
+    save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk, 'lines': [
+        {'_dirty': True, 'id': billed.pk, 'quantity': {'active': 4}}]})
+    billed.refresh_from_db()
+    assert billed.quantity['active'] == 4 and TimeEntry.objects.get().invoice_line_id == billed.pk
+
+
 def test_an_invoice_of_hours_posts_its_revenue_and_its_labor_cost(steve, hours_order, chart_of_accounts):
     from apps.accounts.models import GlJournal
     _approve(steve, _week_on(steve, hours_order.lines.get(), [6, 1.5]))
