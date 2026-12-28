@@ -200,6 +200,11 @@ def check_platform() -> list:
     if ('django.middleware.clickjacking.XFrameOptionsMiddleware' not in settings.MIDDLEWARE
             or getattr(settings, 'X_FRAME_OPTIONS', '') not in ('DENY', 'SAMEORIGIN')):
         out.append(finding('frame_header', 'high', 'X-Frame-Options is not sent, so another site can frame WebClerk.',
+    if not (settings.DEBUG or settings.TESTING) and settings.CACHES['default']['BACKEND'].endswith('LocMemCache'):
+        out.append(finding('limits_per_worker', 'high',
+                           'CACHE_URL is not set, so each server process counts the rate limits by itself: with four, '
+                           'a limit of 10 is 40, and a restart starts every count again.',
+                           'Set CACHE_URL in .env to a Redis (CACHE_URL=redis://127.0.0.1:6379/2) and restart.'))
                            'Restore XFrameOptionsMiddleware and X_FRAME_OPTIONS in settings.'))
     if connection.vendor == 'postgresql':
         with connection.cursor() as cur:
