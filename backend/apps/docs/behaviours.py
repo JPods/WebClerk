@@ -15,6 +15,15 @@ class DocumentBehaviour(ModelBehaviour):
         from apps.docs.services import checklists
         checklists.on_document_save(ctx)          # a checklist's questions and answers get their ids
 
+    def after_delete(self, ctx: HookContext) -> None:
+        """The file goes once the record is gone for good, whichever way it was deleted: a file removed first
+        left a record pointing at nothing when the delete then failed (defect B-1)."""
+        from django.db import transaction
+        from apps.docs.views.upload_view import document_file, remove_file
+        full_path = document_file(ctx.obj)
+        if full_path:
+            transaction.on_commit(lambda: remove_file(full_path))
+
 
 class QuestionAnswerBehaviour(ModelBehaviour):
     """A question one person asks another (purpose 'question'): who asked is stamped, it starts

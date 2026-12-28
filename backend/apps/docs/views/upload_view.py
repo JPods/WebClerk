@@ -423,43 +423,7 @@ class DocumentDownloadView(APIView):
         return response
 
 
-class DocumentDeleteView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def delete(self, request, document_id: int):
-        doc = Document.objects.filter(pk=document_id).first()
-        if not doc:
-            raise Http404("document not found")
-
-        # The delete door decides who may (visible row, the role's delete right). This view's
-        # own rule (the is_staff flag, or an "owner" read from the parent's record_id) refused an
-        # admin without the flag, and the door below refused the rest anyway (2026-11-29).
-
-        # The record goes through the delete door; the file goes only once the record is
-        # gone for good. Removing the file first (as this did) left a record pointing at
-        # nothing whenever the delete then failed — and it always failed, on a
-        # hasattr() with one argument (defect B-1, 2026-09-23).
-        from django.db import transaction
-        from apps.core.services.delete import delete_record
-        from apps.core.services.door import Actor, Refused
-
-        full_path = document_file(doc)
-        try:
-            with transaction.atomic():
-                result = delete_record(Actor.from_request(request), 'document', doc.pk)
-                if result.deleted and full_path:
-                    transaction.on_commit(lambda: _remove_file(full_path))
-        except Refused as refused:
-            from common.api_responses import api_response
-            return api_response(success=False, status_code=refused.status,
-                                message=refused.message, error=refused.as_error())
-        if not result.deleted:
-            raise Http404("document not found")
-
-        return Response({"ok": True, "id": result.obj_id}, status=status.HTTP_200_OK)
-
-
-def _remove_file(full_path: str) -> None:
+def remove_file(full_path: str) -> None:
     """After the record is committed as deleted, remove the file — only if WebClerk stored it.
 
     A document can point at a file WebClerk never owned (in wc_demo, 59 of 60 point into

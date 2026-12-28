@@ -82,7 +82,6 @@ KNOWN_VIOLATIONS = frozenset({
     'wcapi/ai/search-feedback/',
     'wcapi/cash/<int:cash_id>/status/',
     'wcapi/cash/gateway-config/',
-    'wcapi/document/<int:document_id>/delete/',
     'wcapi/document/<int:document_id>/download/',  # step 1 made it; owed: after_get on document
     'wcapi/get/bundle_<str:name>.json',
     'wcapi/hooks/review/',

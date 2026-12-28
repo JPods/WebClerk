@@ -35,7 +35,7 @@ def test_delete_removes_the_record_and_then_the_file(tmp_path):
     from apps.docs.models import Document
     doc, f = _doc(tmp_path)
 
-    response = make_authenticated_client().delete(f'/wcapi/document/{doc.pk}/delete/')
+    response = make_authenticated_client().delete(f'/wcapi/document/{doc.pk}/')
 
     assert response.status_code == 200, response.content
     assert not Document.objects.filter(pk=doc.pk).exists()
@@ -50,7 +50,7 @@ def test_a_refused_delete_keeps_both_the_record_and_the_file(tmp_path, monkeypat
         raise RuntimeError('This document is cited by a posted invoice.')
     monkeypatch.setattr(Document, 'delete', _refuse)
 
-    response = make_authenticated_client().delete(f'/wcapi/document/{doc.pk}/delete/')
+    response = make_authenticated_client().delete(f'/wcapi/document/{doc.pk}/')
 
     assert response.status_code == 409
     assert response.json()['error']['code'] == 'delete_refused'
@@ -58,9 +58,9 @@ def test_a_refused_delete_keeps_both_the_record_and_the_file(tmp_path, monkeypat
     assert f.exists(), "the file must outlive a refused delete"
 
 
-def test_deleting_a_missing_document_is_404():
-    response = make_authenticated_client().delete('/wcapi/document/99999999/delete/')
-    assert response.status_code == 404
+def test_deleting_a_missing_document_says_nothing_was_deleted():
+    response = make_authenticated_client().delete('/wcapi/document/99999999/')
+    assert response.json()['data']['deleted'] is False
 
 
 def test_a_file_webclerk_does_not_own_is_left_alone(tmp_path):
@@ -69,7 +69,7 @@ def test_a_file_webclerk_does_not_own_is_left_alone(tmp_path):
     from apps.docs.models import Document
     doc, f = _doc(tmp_path, 'my_geom.rb', outside=True)
 
-    response = make_authenticated_client().delete(f'/wcapi/document/{doc.pk}/delete/')
+    response = make_authenticated_client().delete(f'/wcapi/document/{doc.pk}/')
 
     assert response.status_code == 200
     assert not Document.objects.filter(pk=doc.pk).exists()
