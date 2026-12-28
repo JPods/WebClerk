@@ -339,9 +339,12 @@ def normalize_cost_map(c: Dict[str, Any] | None) -> Dict[str, Any]:
             pass
     out["precision"] = prec
 
-    # money-like values coerced to floats with given precision
+    # money-like values coerced to floats with given precision. The cost's own discount is kept as the
+    # price's is (Bill, Q555): the totals engine takes it off the line, so losing it here billed it in full.
     for key, places in (
         ("unit", prec),
+        ("discount_amount", prec),
+        ("discount_percent", 2),
         ("shipping", prec),
         ("handling", prec),
         ("freight", prec),

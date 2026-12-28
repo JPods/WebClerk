@@ -253,10 +253,11 @@ def parent_quantities(child: Any) -> Optional[Dict[str, float]]:
 
 
 def prorate_flat_discount(child: Any) -> None:
-    """A new child line takes its share of the parent line's flat discount.
+    """A new child line takes its share of the parent line's flat discount, on the price and on the
+    cost alike (a purchase line's flat discount on cost is shared by its receipt lines).
 
     A flat discount (discount_amount) belongs to the parent line's whole quantity,
-    whether or not the line also carries a percent (the larger of the two applies). Conversion copies the price envelope as is,
+    whether or not the line also carries a percent (the larger of the two applies). Conversion copies the envelope as is,
     so a partial child would carry the full amount, and every split would
     carry it again. Here, at creation only, the child gets:
 
@@ -269,17 +270,23 @@ def prorate_flat_discount(child: Any) -> None:
     spec = parent_spec(child)
     if spec is None or not child.parent_line_id:
         return
-    cprice = child.price if isinstance(getattr(child, 'price', None), dict) else None
-    if not cprice:
+    if not any((getattr(child, envelope, None) or {}).get('discount_amount') for envelope in ('price', 'cost')
+               if isinstance(getattr(child, envelope, None), dict)):
         return
-    parent = _model(spec[0]).objects.filter(pk=child.parent_line_id).only('price', 'quantity').first()
+    parent = _model(spec[0]).objects.filter(pk=child.parent_line_id).first()
     if parent is None:
         return
-    pprice = parent.price if isinstance(parent.price, dict) else {}
-    precision = int(pprice.get('precision', 2) or 2)
-    step = Decimal(1).scaleb(-precision)
-    flat = Decimal(str(pprice.get('discount_amount') or 0)).quantize(step)
-    if flat <= 0 or Decimal(str(cprice.get('discount_amount') or 0)).quantize(step) != flat:
+    for envelope in ('price', 'cost'):
+        _prorate_flat(child, parent, spec[0].lower(), envelope)
+
+
+def _prorate_flat(child: Any, parent: Any, parent_kind: str, envelope: str) -> None:
+    held, given = getattr(child, envelope, None), getattr(parent, envelope, None)
+    if not isinstance(held, dict) or not isinstance(given, dict):
+        return
+    step = Decimal(1).scaleb(-int(given.get('precision', 2) or 2))
+    flat = Decimal(str(given.get('discount_amount') or 0)).quantize(step)
+    if flat <= 0 or Decimal(str(held.get('discount_amount') or 0)).quantize(step) != flat:
         return
     parent_active = Decimal(str((parent.quantity or {}).get('active') or 0))
     child_active = Decimal(str((child.quantity or {}).get('active') or 0))
@@ -290,8 +297,8 @@ def prorate_flat_discount(child: Any) -> None:
     converted = Decimal(0)
     # Every sibling already carrying a share, across all the child models that consume this
     # parent (a quote line's order lines and over-the-counter invoice lines alike).
-    for sibling in _children_of(parent, spec[0].lower()):
-        carried += Decimal(str((getattr(sibling, 'price', None) or {}).get('discount_amount') or 0))
+    for sibling in _children_of(parent, parent_kind):
+        carried += Decimal(str((getattr(sibling, envelope, None) or {}).get('discount_amount') or 0))
         converted += Decimal(str((sibling.quantity or {}).get('active') or 0))
     left = max(flat - carried, Decimal(0))
 
@@ -299,5 +306,4 @@ def prorate_flat_discount(child: Any) -> None:
         share = left
     else:
         share = (flat * child_active / parent_active).quantize(step, rounding=ROUND_HALF_UP)
-    cprice['discount_amount'] = float(min(share, left))
-    child.price = cprice
+    setattr(child, envelope, {**held, 'discount_amount': float(min(share, left))})
