@@ -323,7 +323,8 @@ def _refuse_if_posted(header, model_name: str) -> None:
             or standing_commission(model_name, header.pk)):
         return
     if model_name != 'invoice':
-        coach = 'Set the commission on its invoice; what this document posted is corrected by a journal entry.'
+        coach = ('Set the commission on its invoice. What this document posted stays in the GL until accounting corrects '
+                 'it there: tell them this document and the amount.')
     elif getattr(header, 'dt_journaled', 0):
         coach = 'Unjournalize the invoice first, with the reason; that takes its commission back out of the GL.'
     else:                    # unjournalized before 2026-12-28, when that left its commission in the GL
