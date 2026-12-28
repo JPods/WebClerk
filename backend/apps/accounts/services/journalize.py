@@ -774,7 +774,7 @@ def journalize_cash(cash_id: int) -> dict:
     Cash = dj_apps.get_model('transactions', 'Cash')
 
     try:
-        cash = Cash.objects.get(pk=cash_id)
+        cash = Cash.objects.select_for_update().get(pk=cash_id)     # a refund recorded meanwhile posts once (Q814)
     except Cash.DoesNotExist:
         return {'created': 0, 'error': f'Cash {cash_id} not found'}
 
@@ -895,6 +895,12 @@ def journalize_cash(cash_id: int) -> dict:
                 created += 1
                 posting_list.append({'account': row.account, 'debit': row.debit or 0, 'credit': row.credit or 0,
                                      'purpose': f'applied ({row.note})'})
+
+        from apps.accounts.services.refund_entry import post_refund_entries
+        for row in post_refund_entries(cash):
+            created += 1
+            posting_list.append({'account': row.account, 'debit': row.debit or 0, 'credit': row.credit or 0,
+                                 'purpose': 'card-refund'})
 
         # Mark cash as journalized — dt_journaled non-zero = locked
         now = _now_ms()

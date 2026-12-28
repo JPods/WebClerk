@@ -28,7 +28,8 @@ and only through the cash door, once.
 - **Refund** calls the gateway after the commit and records what it refunded in its own
   commit — from then the money is spent (it never becomes available again) — and then
   reverses applications through the cash door for whatever of it was applied, newest
-  first (Bill: a refund reverses). A reversal that fails is finished by the next refund.
+  first (Bill: a refund reverses). A reversal that fails is finished by the next refund. Where
+  the Cash is posted, the refund's journal entry posts too (Q814, accounts/services/refund_entry).
 """
 from __future__ import annotations
 
@@ -37,6 +38,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Dict, Optional
 
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -691,7 +693,40 @@ def refund_card(cash_id: int, cents: int, acted_by: Optional[int]) -> str:
     except Exception as e:  # noqa: BLE001 — recorded; the next refund finishes it
         logger.exception('Cash %s: refund %s recorded, not yet reversed', cash_id, event_id)
         _note(cash_id, 'refund_reversal_pending', {'message': f'{type(e).__name__}: {e}'})
+    try:
+        _post_refund(cash_id, event_id)
+    except Exception as e:  # noqa: BLE001 — the money went back whatever the journal says; the person is told
+        logger.exception('Cash %s: refund %s recorded, not posted', cash_id, event_id)
+        return _refund_not_posted(cash_id, cents, _in_words(e), acted_by)
     return ''
+
+
+def _in_words(e: Exception) -> str:
+    return '; '.join(e.messages) if isinstance(e, ValidationError) else str(e)
+
+
+@transaction.atomic
+def _post_refund(cash_id: int, event_id: str) -> None:
+    """The journal entry of a refund just recorded, where its Cash is posted already (Bill, 2026-12-28, Q814: "post
+    with the refund"); one not posted yet posts it when it is journalized."""
+    from apps.accounts.services.refund_entry import post_refund_entry
+    from apps.transactions.models import Cash
+    cash = Cash.objects.select_for_update().get(pk=cash_id)
+    post_refund_entry(cash, next(r for r in _refunds(cash) if r['event_id'] == event_id))
+
+
+@transaction.atomic
+def _refund_not_posted(cash_id: int, cents: int, why: str, acted_by: Optional[int]) -> str:
+    """The refund is made and recorded, and the journal lacks its entry: the Cash says so, and how to post it."""
+    from apps.core.services.comment_stamp import append_comment
+    from apps.transactions.models import Cash
+    cash = Cash.objects.select_for_update().get(pk=cash_id)
+    message = (f'The refund of {cents / 100:.2f} was made, and its journal entry was not posted: {why} When that is '
+               f'corrected, unjournalize this cash and journalize it again: that posts the refund with it.')
+    cash.add_audit_entry('refund_not_posted', {'amount_cents': cents, 'message': why, 'by': acted_by})
+    append_comment(cash, 'process', message, user=acted_by, source='cash~refund')
+    cash.save(update_fields=['metadata', 'comments', 'version', 'dt_modified'])
+    return message
 
 
 @transaction.atomic
@@ -824,6 +859,11 @@ def settle_refund(ctx) -> Dict[str, Any]:
             taken_off = reverse_refund(cash.pk, event_id, acted_by=ctx.user_id)
         except CashDoorError as e:
             raise Refused(409, 'refund_not_reversed', f'Nothing was recorded: {e}', cash.pk) from e
+        try:
+            _post_refund(cash.pk, event_id)
+        except (ValueError, ValidationError) as e:
+            raise Refused(409, 'refund_not_posted', f'Nothing was recorded, because the journal entry of the refund '
+                          f'cannot be posted: {_in_words(e)}', cash.pk) from e
         note = (f'Refund of {cents / 100:.2f} settled: the card processor shows it was refunded.{shown} '
                 f'{taken_off:.2f} was taken off its documents.')
     else:
@@ -948,7 +988,7 @@ def register() -> None:
     register_command('cash', 'refund_preview', refund_preview, says=('choose',),
                      shows={'left': 'amount', 'refund': 'amount', 'money': 'amount', 'surcharge': 'amount'})
     register_command('cash', 'refund', refund, says=('message',), shows={'refund_cents': 'amount'},
-                     posts=(*PARTY_POSTS, 'invoice', 'invoice_line'))
+                     posts=(*PARTY_POSTS, 'invoice', 'invoice_line', 'gl_journal'))
     register_command('cash', 'settle_refund', settle_refund, roles=access.ACCOUNTING_ROLES, says=('message',),
                      posts=(*PARTY_POSTS, 'invoice', 'invoice_line', 'receipt', 'gl_journal', 'alice_observation', 'purchase'))
     register_command('cash', 'settle_charge', settle_charge, roles=access.ACCOUNTING_ROLES, says=('message',),
