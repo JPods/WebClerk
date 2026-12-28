@@ -4,9 +4,10 @@ import pytest
 from django.utils.crypto import get_random_string
 from rest_framework.test import APIClient
 
-from apps.ai_assistant.services.field_change_requests import request_field_change
 from apps.core.models import Action, Setting
 from apps.core.models.log import Log
+from apps.core.services.door import Actor
+from apps.core.services.save import save_record
 
 pytestmark = pytest.mark.django_db
 
@@ -22,9 +23,12 @@ def _definition():
 
 
 def _asked(person, **request):
-    made = request_field_change(**{'model': 'order', 'field': 'status', 'change_type': 'select',
-                                   'options': ['new', 'done'], 'contact_id': person.pk, **request})
-    return made['action_id']
+    """The Action a request for a field change makes (field_change_requests.request_field_change)."""
+    asked = {'model': 'order', 'field': 'status', 'change_type': 'select', 'values_source': 'static',
+             'options': ['new', 'done'], 'requested_by': person.pk, **request}
+    return save_record(Actor.system(source='field_change'), {
+        'status': 'open', 'action': {'en': 'Field change'}, 'contact_id': person.pk,
+        'metadata': {'field_change_request': asked, 'approved': False}}, model_key='action').obj.pk
 
 
 def _approve(person, action_id, **more):
