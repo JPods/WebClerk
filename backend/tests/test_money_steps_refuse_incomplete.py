@@ -205,3 +205,28 @@ def test_the_invoice_report_shows_a_planned_invoice_postable_with_a_note_and_a_h
     assert 'releases this planned invoice' in rows[planned.pk]['note']
     assert 'hold' in rows[held.pk]['waiting'] and rows[held.pk]['preview'] is None
     assert rows[released.pk]['waiting'] == '' and rows[released.pk]['note'] == ''
+
+
+# ── the lines the document will have when the save is done (L2a-026) ──
+
+def test_release_counts_the_lines_the_save_leaves(admin, terms):
+    doc = _document('order', lines=2)
+    one, two = doc.lines.order_by('pk')
+
+    def release(*lines):
+        doc.refresh_from_db()
+        return save_record(admin, {'id': doc.pk, 'version': doc.version, 'status': 'released', 'lines': list(lines)},
+                           model_key='order')
+    refused = _refused(lambda: release({'id': one.pk, '_delete': True}, {'id': two.pk, '_delete': True}))
+    assert (refused.code, refused.details['missing'], doc.lines.count()) == ('incomplete_document', ['line'], 2)
+    release({'id': one.pk, '_delete': True})
+    doc.refresh_from_db()
+    assert doc.status == 'released' and doc.lines.count() == 1
+
+
+def test_a_new_document_is_not_born_released_without_what_a_release_needs(admin, terms):
+    buyer = Customer.objects.create(company='Steps Buyer')
+    new = {'customer': buyer.pk, 'terms': 'N30', 'status': 'released'}
+    assert _refused(lambda: save_record(admin, dict(new), model_key='order')).details['missing'] == ['line']
+    made = save_record(admin, {**new, 'lines': [{'quantity': {'active': 1}, 'price': {'unit': 10}}]}, model_key='order').obj
+    assert made.status == 'released' and made.lines.count() == 1

@@ -171,8 +171,8 @@ def is_journalized(instance) -> bool:
 # Pre-condition checks
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _get_line_count(instance, model_type: str) -> int:
-    """Count lines for a transaction header."""
+def _stored_lines(instance, model_type: str):
+    """The stored lines of a document, or None for a model that has none."""
     line_model_map = {
         'quote': ('transactions', 'QuoteLine', 'quote_id'),
         'order': ('transactions', 'OrderLine', 'order_id'),
@@ -184,13 +184,9 @@ def _get_line_count(instance, model_type: str) -> int:
     }
     entry = line_model_map.get(model_type)
     if not entry:
-        return 0
+        return None
     app, model_name, fk_field = entry
-    try:
-        LineModel = dj_apps.get_model(app, model_name)
-        return LineModel.objects.filter(**{fk_field: instance.pk}).count()
-    except Exception:
-        return 0
+    return dj_apps.get_model(app, model_name).objects.filter(**{fk_field: instance.pk})
 
 
 def _has_applied_cash_entries(instance) -> bool:
@@ -234,17 +230,26 @@ _LINE_MODELS = {'quote': 'QuoteLine', 'order': 'OrderLine', 'invoice': 'InvoiceL
                 'receipt': 'ReceiptLine', 'workorder': 'WorkOrderLine', 'requisition': 'RequisitionLine'}
 
 
+def _lines_left(instance, model_type: str, gone) -> int:
+    """How many stored lines are left once ``gone`` (payload lines, named by id or uuid) are deleted."""
+    lines = _stored_lines(instance, model_type)
+    if lines is None:
+        return 0
+    named = {str(l.get(key)) for l in gone for key in ('id', 'uuid') if l.get(key)}
+    return sum(1 for pk, uuid in lines.values_list('pk', 'uuid') if not {str(pk), str(uuid)} & named)
+
+
 def incomplete(instance, model_type: str, payload_lines=None, needs=None) -> list[str]:
     """The requirements ``instance`` lacks, by name (customer, vendor, terms, line); [] when it
     is complete. ``needs`` is the step's tuple (REQUIRES[model_type] when None). ``payload_lines``
-    are lines arriving in the same save, written after the hooks: one not marked removed counts
-    as a line the document will have."""
+    are the lines of the same save, written after the hooks: what counts is the lines the document
+    will have when it is done, the stored ones less those it deletes, and the new ones."""
     missing = []
     for need in (REQUIRES.get(model_type, ()) if needs is None else needs):
         if need == 'lines':
-            arriving = [l for l in (payload_lines or []) if isinstance(l, dict)
-                        and not l.get('_removed') and not l.get('_delete')]
-            if not arriving and _get_line_count(instance, model_type) == 0:
+            sent = [l for l in (payload_lines or []) if isinstance(l, dict)]
+            gone = [l for l in sent if l.get('_removed') or l.get('_delete')]
+            if len(gone) == len(sent) and not _lines_left(instance, model_type, gone):
                 missing.append('line')
         elif need == 'terms':
             if not (getattr(instance, 'terms', None) or '').strip():

@@ -151,7 +151,7 @@ class DocumentBehaviour(ModelBehaviour):
             check_transfer(ctx.model_key, str(parent_model), lines)
         # Release is a money step: an incomplete document is refused with coaching; the same
         # document saves as it is (validate_status.REQUIRES; the team, 2026-11-06).
-        if ctx.is_update and 'status' in ctx.changed and ctx.obj.status == 'released':
+        if 'status' in ctx.changed and ctx.obj.status == 'released':
             from apps.transactions.services import validate_status
             missing = validate_status.incomplete(ctx.obj, ctx.model_key, lines)
             if missing:
