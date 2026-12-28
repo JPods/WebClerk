@@ -34,11 +34,31 @@ class ImportRun(BaseModel):
     imported: dict = Field(default_factory=dict)
 
 
+class ActedBy(BaseModel):
+    """The login that sent or approved a bundle, for the Connection Console."""
+    id: Optional[int] = None
+    verb: str = ''                           # sent, approved
+    dt: int = 0                              # UTC epoch ms
+    name: str = ''
+
+
 class BundleConfig(ConfigBase):
     """Bundle configuration — includes import header when channel='import'."""
     import_header: Optional[ImportBundleHeader] = None
     payload_path: str = ''                   # the JSON on disk (bundle_storage), relative to WORK_DIR
     import_run: Optional[ImportRun] = None
+
+    # An exchange with another WebClerk (sync/services/bundle_record.py)
+    idempotency_key: str = ''                # the sender's name for one sending: the same is stored once
+    sequence: int = 0
+    bundle_uuid: str = ''                    # names the bundle to both sides
+    type: str = ''                           # 'po_to_so', …
+    purchase_id: Optional[int] = None        # the purchase it was made from
+    acted_by: Optional[ActedBy] = None       # who sent or approved it here
+    action: str = ''                         # the form library: form_checkout, form_submission
+    form_uuid: str = ''
+    form_name: str = ''
+    submitted_by: Optional[int] = None       # contact id
 
 
 # -- .metadata (inherits MetadataBase) --------------------------------------

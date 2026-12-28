@@ -22,8 +22,10 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 
+from apps.core.services.door import Refused
 from apps.sync.models.connection import Connection
 from apps.sync.models.bundle import Bundle
+from apps.sync.services import bundle_record
 from apps.sync.services.bundle_crypto import decrypt_payload
 
 logger = logging.getLogger(__name__)
@@ -118,14 +120,17 @@ class BundleReceiveView(APIView):
                 bundle_config["bundle_uuid"] = named["bundle_uuid"]
             if named.get("type"):
                 bundle_config["type"] = str(named["type"])[:100]
-            bundle = Bundle.objects.create(
-                connection=matched,
-                direction="pull",
-                model_name=str(named.get("model_name") or named.get("type") or "")[:100],
-                config=bundle_config,
-                status="",                          # received; a person imports it (bundle~import)
-                response={"dt_received": dt_received, "test": is_test},
-            )
-            bundle.save_payload_to_disk(payload)
+            try:
+                bundle = bundle_record.make(
+                    payload,
+                    connection=matched,
+                    direction="pull",
+                    model_name=str(named.get("model_name") or named.get("type") or "")[:100],
+                    config=bundle_config,
+                    status="",                      # received; a person imports it (bundle~import)
+                    response={"dt_received": dt_received, "test": is_test},
+                )
+            except Refused as refused:              # a sequence that is no number, a bundle_uuid that is no text
+                return Response({"ack": False, "error": refused.message}, status=refused.status)
 
         return Response({**ack, "bundle_id": str(bundle.id)})

@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional
 from django.db import transaction
 
 from apps.sync.models.connection import Connection
-from apps.sync.models.bundle import Bundle
+from apps.sync.services import bundle_record
 from apps.transactions.models import Purchase, PurchaseLine
 
 logger = logging.getLogger(__name__)
@@ -157,7 +157,8 @@ def create_po_so_bundle(
     }
 
     # Create Bundle record
-    bundle = Bundle.objects.create(
+    bundle = bundle_record.make(
+        payload,
         connection=connection,
         direction="push",
         model_name="purchase",
@@ -169,13 +170,9 @@ def create_po_so_bundle(
         },
         maps=field_map,
     )
-    bundle.save_payload_to_disk(payload)
 
     # Stamp the PO with the bundle reference in refs.links.bundle[]
-    refs = copy.deepcopy(purchase.refs) if isinstance(purchase.refs, dict) else {}
-    links = refs.setdefault("links", {})
-    bundle_links = links.setdefault("bundle", [])
-    bundle_links.append({
+    bundle_record.add_to_purchase(purchase, {
         "bundle_uuid": bundle_uuid,
         "bundle_id": bundle.pk,
         "connection_id": connection.pk,
@@ -187,9 +184,6 @@ def create_po_so_bundle(
         "remote_order_ida": "",
         "status": "queued",
     })
-    refs["links"] = links
-    purchase.refs = refs
-    purchase.save(update_fields=["refs", "dt_modified", "version"])
 
     logger.info(
         "PO→SO bundle created: purchase=%s bundle=%s uuid=%s lines=%d",

@@ -26,6 +26,7 @@ from rest_framework.views import APIView
 from common.decorators import allow_write
 from apps.sync.models.bundle import Bundle
 from apps.sync.models.connection import Connection
+from apps.sync.services import bundle_record
 from apps.sync.services.bundle_crypto import PayloadTooLarge, encrypt_payload
 from apps.sync.services.connections import ConnectionUnavailable, outbound_key
 from apps.sync.services.po_to_so_bundle import create_po_so_bundle
@@ -69,8 +70,7 @@ def _record_actor(bundle, request, verb: str) -> None:
                           'name': (' '.join(filter(None, [getattr(user, 'name_first', ''),
                                                          getattr(user, 'name_last', '')]))
                                    or getattr(user, 'email', '') or '')}
-    bundle.config = config
-    bundle.save(update_fields=['config', 'dt_modified', 'version'])
+    bundle_record.note(bundle, config=config)
 
 
 def _approve_refusal(request, bundle):
@@ -152,8 +152,7 @@ class POToSOSendView(APIView):
 
         if not endpoint or not key:
             # Bundle created but not sent — vendor can pull later
-            bundle.status = "queued"
-            bundle.save(update_fields=["status", "dt_modified", "version"])
+            bundle_record.note(bundle, status="queued")
             result["sent"] = False
             result["detail"] = unsent
             return Response(result, status=status.HTTP_201_CREATED)
@@ -164,9 +163,7 @@ class POToSOSendView(APIView):
         try:
             encrypted = encrypt_payload(payload, key)
         except PayloadTooLarge as e:
-            bundle.status = "error"
-            bundle.response = {"error": str(e), "dt_attempted": dt_now}
-            bundle.save(update_fields=["status", "response", "dt_modified", "version"])
+            bundle_record.note(bundle, status="error", response={"error": str(e), "dt_attempted": dt_now})
             result["sent"] = False
             result["detail"] = str(e)
             return Response(result, status=status.HTTP_201_CREATED)
@@ -188,17 +185,13 @@ class POToSOSendView(APIView):
                 endpoint, json=body, headers=headers, timeout=30, allow_redirects=False,
             )
         except http_requests.RequestException as e:
-            bundle.status = "error"
-            bundle.response = {"error": str(e), "dt_attempted": dt_now}
-            bundle.save(update_fields=["status", "response", "dt_modified", "version"])
+            bundle_record.note(bundle, status="error", response={"error": str(e), "dt_attempted": dt_now})
             result["sent"] = False
             result["detail"] = f"Connection error: {e}"
             return Response(result, status=status.HTTP_201_CREATED)
 
         if resp.status_code != 200:
-            bundle.status = "error"
-            bundle.response = {"http_status": resp.status_code, "body": resp.text[:500]}
-            bundle.save(update_fields=["status", "response", "dt_modified", "version"])
+            bundle_record.note(bundle, status="error", response={"http_status": resp.status_code, "body": resp.text[:500]})
             result["sent"] = False
             result["detail"] = f"Vendor returned HTTP {resp.status_code}"
             return Response(result, status=status.HTTP_201_CREATED)
@@ -207,18 +200,13 @@ class POToSOSendView(APIView):
         ack_data = resp_data.get("data", resp_data) if isinstance(resp_data, dict) else {}
 
         if not ack_data.get("ack"):
-            bundle.status = "warning"
-            bundle.response = resp_data
-            bundle.save(update_fields=["status", "response", "dt_modified", "version"])
+            bundle_record.note(bundle, status="warning", response=resp_data)
             result["sent"] = False
             result["detail"] = "Vendor did not acknowledge"
             return Response(result, status=status.HTTP_201_CREATED)
 
         # Success
-        bundle.status = "success"
-        bundle.response = resp_data
-        bundle.dt_processed = dt_now
-        bundle.save(update_fields=["status", "response", "dt_processed", "dt_modified", "version"])
+        bundle_record.note(bundle, status="success", response=resp_data, dt_processed=dt_now)
 
         result["sent"] = True
         result["remote_bundle_id"] = ack_data.get("bundle_id")
