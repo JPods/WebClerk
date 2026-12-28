@@ -15,8 +15,7 @@ pytestmark = pytest.mark.django_db
 
 ROUTES = [
     ('post', '/wcapi/_manage/', {'action': 'get_accounting_dashboard', 'params': {}}),
-    ('post', '/wcapi/_manage/', {'action': 'apply_cash_to_invoice',
-                                 'params': {'cash_id': 1, 'invoice_id': 1, 'amount': '1'}}),
+    ('post', '/wcapi/_manage/', {'action': 'journalize_selected', 'params': {'model': 'cash', 'ids': [1]}}),
     ('get', '/wcapi/reports/aged_receivables/', None),
     ('get', '/wcapi/reports/statement/1/', None),
     ('get', '/wcapi/reports/gl-export/', None),

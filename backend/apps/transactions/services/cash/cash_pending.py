@@ -618,13 +618,15 @@ def unapply_cash_application(pending_id: int, reason: str = '', acted_by=None) -
 
 
 @transaction.atomic
-def transfer_credit(credit_invoice_id: int, invoice_id: int, amount, reason: str = '') -> Dict[str, Any]:
+def transfer_credit(actor, credit_invoice_id: int, invoice_id: int, amount, reason: str = '') -> Dict[str, Any]:
     """Use a credit memo's credit on another invoice of the same customer.
 
     A non-bank cash record (method credit-transfer, amount 0) carries two
-    applications: −amount to the credit memo, +amount to the invoice.
+    applications: −amount to the credit memo, +amount to the invoice. The record is saved
+    through the door as ``actor``, and both applications name that person (L2b-008).
     """
-    from apps.transactions.models import Invoice, Cash
+    from apps.core.services.save import save_record
+    from apps.transactions.models import Invoice
 
     amount = abs(_d(amount))
     memo = Invoice.objects.select_for_update().get(pk=credit_invoice_id)
@@ -632,19 +634,17 @@ def transfer_credit(credit_invoice_id: int, invoice_id: int, amount, reason: str
     if memo.customer_id != invoice.customer_id:
         raise ValueError("credit can only move between invoices of the same customer")
 
-    transfer = Cash.objects.create(
-        amount=Decimal('0'), available=Decimal('0'), status='complete',
-        method='credit-transfer', customer_id=memo.customer_id,
-        reference_number=f'CREDIT-{memo.pk}-{invoice.pk}',
-        metadata={'type': 'credit-transfer', 'reason': reason,
-                  'credit_invoice_id': memo.pk, 'invoice_id': invoice.pk},
-    )
-    out = _apply_now(transfer, memo, -amount, reason)
-    into = _apply_now(transfer, invoice, amount, reason)
+    transfer = save_record(actor, {
+        'model_name': 'cash', 'amount': '0', 'status': 'complete', 'customer': memo.customer_id,
+        'reference_number': f'CREDIT-{memo.pk}-{invoice.pk}',
+    }, server_set={'method': 'credit-transfer', 'metadata': {
+        'type': 'credit-transfer', 'reason': reason, 'credit_invoice_id': memo.pk, 'invoice_id': invoice.pk}}).obj
+    out = _apply_now(transfer, memo, -amount, reason, actor.user_id)
+    into = _apply_now(transfer, invoice, amount, reason, actor.user_id)
     return {'cash_id': transfer.pk, 'applications': [out, into]}
 
 
-def _apply_now(cash, invoice, amount: Decimal, reason: str) -> int:
+def _apply_now(cash, invoice, amount: Decimal, reason: str, acted_by) -> int:
     """One leg of a transfer, applied through the same door as everything else.
 
     This used to write a Pending already marked ``applied``, which is the one thing no
@@ -663,7 +663,7 @@ def _apply_now(cash, invoice, amount: Decimal, reason: str) -> int:
         model_name='cash', record_id=str(cash.pk), purpose=CASH_PURPOSE,
         name=f'Cash #{cash.pk} → Invoice #{invoice.pk} ${amount}',
         changes={'cash_id': cash.pk, 'invoice_id': invoice.pk, 'amount': float(amount),
-                 'reason': reason, 'kind': 'credit-transfer',
+                 'reason': reason, 'acted_by': acted_by, 'kind': 'credit-transfer',
                  'state': 'pending', 'dt_applied': None},
     )
     pending.refresh_from_db()

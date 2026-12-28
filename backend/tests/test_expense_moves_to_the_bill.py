@@ -270,16 +270,12 @@ def test_a_prepayment_posted_first_then_applied_to_a_small_sting(vendor, ap):
     assert _gl(cash)[ap] == 100.0 and small not in _gl(cash) and _owed(vendor, sting) == -80.0
 
 
-def test_every_way_in(vendor, ap):
-    client = make_authenticated_client()
-    ways = [lambda c, r: client.post(f'/wcapi/receipt/{r.pk}/apply_balance/', {'cash_id': c.pk, 'amount': 100}, format='json'),
-            lambda c, r: client.post('/wcapi/_manage/', {'action': 'apply_cash_to_receipt', 'params': {
-                'cash_id': c.pk, 'receipt_id': r.pk, 'amount': 100}}, format='json')]
-    for way in ways:
-        cash, receipt = _expense(vendor, '-100.00'), _receipt(vendor, 100.0)
-        answer = way(cash, receipt)
-        assert answer.status_code == 200, answer.content
-        assert _gl(cash)[ap] == 100.0
+def test_from_the_bill_screen(vendor, ap):
+    cash, receipt = _expense(vendor, '-100.00'), _receipt(vendor, 100.0)
+    answer = make_authenticated_client().post(f'/wcapi/receipt/{receipt.pk}/apply_balance/',
+                                              {'cash_id': cash.pk, 'amount': 100}, format='json')
+    assert answer.status_code == 200, answer.content
+    assert _gl(cash)[ap] == 100.0
 
 
 def test_a_closed_period_dates_the_entry_in_the_next(vendor):
@@ -333,8 +329,8 @@ def test_the_notes_and_the_log(vendor, ap):
         for said in ('$153.12', expense, ap, cash.ida, receipt.ida, purchase.ida, f'CJ-{cash.ida}'):
             assert said in note['mgs']
         assert note['source'] == 'alice' and note['user_id'] == pending.changes['acted_by'] is not None
-    answer = client.post('/wcapi/_manage/', {'action': 'unapply_cash_application', 'params': {
-        'pending_id': pending.pk, 'reason': 'wrong bill'}}, format='json')
+    answer = client.post(f'/wcapi/receipt/{receipt.pk}/unapply/', {'pending_id': pending.pk, 'reason': 'wrong bill'},
+                         format='json')
     assert answer.status_code == 200, answer.content
     for record in (cash, receipt, purchase):
         first, second = _notes(record)

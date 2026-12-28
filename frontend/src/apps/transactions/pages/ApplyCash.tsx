@@ -8,8 +8,8 @@
  *          amounts are negative (Bill, 2026-12-20). Per-invoice apply amount.
  *
  * Workflow: Select cash -> see invoices -> enter amounts (or Auto Apply) ->
- *           review summary -> Submit -> backend creates a Pending application record
- *           records via apply_cash_to_invoice.
+ *           review summary -> Submit -> invoice~apply_balance on each invoice, which writes
+ *           its Pending application record.
  */
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useDispatch } from 'react-redux';

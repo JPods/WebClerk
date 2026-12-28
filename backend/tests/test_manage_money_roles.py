@@ -73,7 +73,7 @@ def test_admin_and_accounting_pass_the_role_gate(role, action):
 
 def test_a_superuser_passes():
     client = _client('user', is_superuser=True, is_staff=True)
-    assert not _refused_by_role(_post(client, 'apply_cash_to_invoice'))
+    assert not _refused_by_role(_post(client, 'journalize_selected'))
 
 
 def test_act_as_does_not_lend_an_agent_the_money_role():

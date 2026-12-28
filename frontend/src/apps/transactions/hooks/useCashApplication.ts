@@ -11,7 +11,7 @@
 import { useCallback, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { everyRecord } from "@/api/everyRecord";
-import { manageAction, refusedFrom } from "@/api/wcapi";
+import { applyBalance } from "../models/cash/services/cashApi";
 import { showToast } from '../../../store/slices/toastSlice';
 
 export interface CashRecord {
@@ -75,9 +75,8 @@ export interface InvoiceRecord {
 export interface ApplyCashResult {
   success: boolean;
   applied: boolean;
-  state?: 'applied' | 'pending';
+  state?: 'applied' | 'queued';
   amount: number;
-  pending_id?: number;
   error?: string;
 }
 
@@ -114,7 +113,7 @@ export function useCashApplication() {
   }, [dispatch]);
 
   /**
-   * Apply cash to an invoice — one path: manage action → Pending application record.
+   * Apply cash to an invoice — one path: the invoice's own command, invoice~apply_balance.
    * Applied at once when the invoice is unlocked; otherwise queued (state 'pending').
    */
   const applyCashToInvoice = useCallback(async (
@@ -125,14 +124,11 @@ export function useCashApplication() {
     try {
       setLoading(true);
       setError(null);
-      const result = await manageAction('apply_cash_to_invoice', {
-        cash_id: cashId,
-        invoice_id: invoiceId,
-        amount,
-      });
-      return { success: true, applied: !!result?.applied, state: result?.state, amount: result?.amount ?? amount, pending_id: result?.pending_id };
+      const result = await applyBalance('invoice', invoiceId, { cash_id: cashId, amount });
+      const state = result?.applied?.[0]?.state;
+      return { success: true, applied: state === 'applied', state, amount };
     } catch (err: any) {
-      const msg = refusedFrom(err, 'Failed to apply cash').message;
+      const msg = err?.message || 'Failed to apply cash';
       setError(msg);
       dispatch(showToast({ message: msg, type: 'error' }));
       return { success: false, applied: false, amount: 0, error: msg };

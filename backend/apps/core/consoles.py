@@ -1398,7 +1398,7 @@ def get_cash_flight_scenario() -> Dict[str, Any]:
                 '• Ledger value_available updates to -$30 (tracks unapplied)\n'
                 '• Pending application record created (purpose cash-application)'
             ),
-            'action': 'apply_cash_to_invoice',
+            'action': 'apply_balance',
             'amount': 50.00,
             'expected_cash': {
                 'amount': 80.00,
@@ -1500,7 +1500,7 @@ def get_cash_flight_scenario() -> Dict[str, Any]:
                 '• Invoice.totals.cash_state: "partial" → "paid" (the status does not move)\n'
                 f"• {m(left_after_close)} remains unapplied on account"
             ),
-            'action': 'apply_cash_to_invoice',
+            'action': 'apply_balance',
             'amount': float(balance),
             'expected_cash': {
                 'amount': 80.00,

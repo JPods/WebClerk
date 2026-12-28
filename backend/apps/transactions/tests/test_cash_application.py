@@ -160,11 +160,12 @@ class TestCreditMemo:
 
     def test_transfer_credit_to_invoice(self, customer, term_net30):
         from apps.transactions.models import Cash
+        from apps.core.services.door import Actor
         from apps.transactions.services.cash.cash_pending import transfer_credit
         memo = _invoice(customer, -40)
         inv = _invoice(customer, 100, term_net30)
 
-        result = transfer_credit(memo.pk, inv.pk, 40, reason='return credit')
+        result = transfer_credit(Actor.system(), memo.pk, inv.pk, 40, reason='return credit')
         _refresh(memo, inv)
         transfer = Cash.objects.get(pk=result['cash_id'])
         assert memo.totals['cash_state'] == 'paid'

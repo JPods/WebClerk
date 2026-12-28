@@ -865,12 +865,6 @@ _ACTION_DISPATCH = {
     #    (journal_commands). The Journalize report's run posts the ticked rows, each through that
     #    door on its own (Bill, 2026-11-07: never automatic — a person chooses and posts). ──
     "journalize_selected": lambda p: __import__('apps.accounts.services.journalize_report', fromlist=['post_selected']).post_selected(_acting_actor(p), p['model'], p.get('ids') or [], p.get('options') or {}),
-    # ── Cash Pending (One Path) ──
-    "apply_cash_to_invoice": lambda p: __import__('apps.transactions.services.cash.cash_pending', fromlist=['apply_cash_to_invoice']).apply_cash_to_invoice(p['cash_id'], p['invoice_id'], p['amount'], p.get('reason', ''), p.get('contact_id'), acted_by=p.get('_acting_user_id')),
-    "apply_pending_cash_entries": lambda p: __import__('apps.transactions.services.cash.cash_pending', fromlist=['apply_pending_for_invoice']).apply_pending_for_invoice(p['invoice_id']),
-    "apply_cash_to_receipt": lambda p: __import__('apps.transactions.services.cash.cash_pending_receipt', fromlist=['apply_cash_to_receipt']).apply_cash_to_receipt(p['cash_id'], p['receipt_id'], p['amount'], p.get('reason', ''), acted_by=p.get('_acting_user_id')),
-    "unapply_cash_application": lambda p: __import__('apps.transactions.services.cash.cash_pending', fromlist=['unapply_cash_application']).unapply_cash_application(p['pending_id'], p.get('reason', ''), acted_by=p.get('_acting_user_id')),
-    "transfer_credit": lambda p: __import__('apps.transactions.services.cash.cash_pending', fromlist=['transfer_credit']).transfer_credit(p['credit_invoice_id'], p['invoice_id'], p['amount'], p.get('reason', '')),
     # ── Commission ──
     "populate_commission": lambda p: __import__('apps.transactions.services.pricing.commission_compute', fromlist=['populate_transaction_commission']).populate_transaction_commission(p['transaction_id'], p['model_name']),
     "get_commission_report": lambda p: __import__('apps.transactions.services.pricing.commission_compute', fromlist=['get_commission_report']).get_commission_report(p['period_start'], p['period_end'], p.get('rep_id'), p.get('model_name', 'invoice')),
@@ -1092,8 +1086,6 @@ ADMIN_ROLES = ('superuser', 'admin')
 
 #: Actions that move money or write journals: admin, accounting and superuser.
 ACCOUNTS_WRITE_ACTIONS = frozenset({
-    "apply_cash_to_invoice", "apply_pending_cash_entries", "apply_cash_to_receipt",
-    "unapply_cash_application", "transfer_credit",
     "journalize_selected", "force_to_balance",
     "close_period", "reopen_period", "send_period", "reconcile_period",
     "approve_small_sting", "reject_small_sting",
