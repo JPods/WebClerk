@@ -751,15 +751,6 @@ _ACTION_DISPATCH = {
         forced_by=int(params['forced_by']) if params.get('forced_by') else None,
         adjustment_account=params.get('adjustment_account', ''),
     ),
-    "get_sales_pipeline": lambda params: __import__(
-        'apps.transactions.services.pipeline_report',
-        fromlist=['get_sales_pipeline']
-    ).get_sales_pipeline(
-        year=int(params['year']) if params.get('year') else None,
-        month=int(params['month']) if params.get('month') else None,
-        months=int(params.get('months', 1)),
-        customer_id=int(params['customer_id']) if params.get('customer_id') else None,
-    ),
     "get_cash_conversion": lambda params: __import__(
         'apps.accounts.services.cash_conversion',
         fromlist=['get_cash_conversion']
@@ -1102,7 +1093,7 @@ ACCOUNTS_READ_ACTIONS = frozenset({
 #: A rep's door scope is their own customers; these return everyone's.
 ALL_RECORD_REPORT_ACTIONS = frozenset({
     "get_sales_by_customer_month", "get_sales_by_customer_year", "get_sales_by_manufacturer_month",
-    "get_summary_by_period", "get_sales_pipeline", "get_sales_dashboard",
+    "get_summary_by_period", "get_sales_dashboard",
     "find_serials_by_customer", "get_vendor_summary", "get_all_vendor_scores",
     "compute_vendor_scorecard", "get_purchasing_dashboard", "get_map_violations_report",
     "get_inventory_usage_by_month", "get_inventory_yearly_summary", "analyze_user_patterns",
