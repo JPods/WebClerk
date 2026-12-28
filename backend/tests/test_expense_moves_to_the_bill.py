@@ -332,8 +332,7 @@ def test_the_notes_and_the_log(vendor, ap):
         for said in ('$153.12', expense, ap, cash.ida, receipt.ida, purchase.ida, f'CJ-{cash.ida}'):
             assert said in note['mgs']
         assert note['source'] == 'alice' and note['user_id'] == pending.changes['acted_by'] is not None
-    answer = client.post('/wcapi/_manage/', {'action': 'unapply_cash_application', 'params': {
-        'pending_id': pending.pk, 'reason': 'wrong bill'}}, format='json')
+    answer = client.post(f'/wcapi/cash/{cash.pk}/unapply/', {'application': pending.pk, 'reason': 'wrong bill'}, format='json')
     assert answer.status_code == 200, answer.content
     for record in (cash, receipt, purchase):
         first, second = _notes(record)

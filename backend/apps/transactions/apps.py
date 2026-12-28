@@ -27,6 +27,9 @@ class TransactionsConfig(AppConfig):
         # An invoice's money: apply_balance by rule (services/cash/invoice_commands.py).
         from .services.cash import invoice_commands
         invoice_commands.register()
+        # Applied money taken back off a document, with a reason (services/cash/unapply_commands.py).
+        from .services.cash import unapply_commands
+        unapply_commands.register()
 
         # Document emails that did not go, for the person who caused them (services/unsent_emails.py).
         from .services import unsent_emails

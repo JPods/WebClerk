@@ -70,6 +70,8 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'delete': _delete,
     'pay': _command('pay'),
     'refund': _command('refund'),
+    'applied': _command('applied'),                 # cash~applied, invoice~applied: what may be unapplied; writes nothing
+    'unapply': _command('unapply'),                 # cash~unapply, invoice~unapply: one application taken back, with a reason (Q787)
     'receive': _command('receive'),
     # to_<model>: the one way a document is made from a document (Bill, 2026-11-29), each pair a
     # row in the registry (transactions/services/convert/convert.py PAIRS): quote~to_order,
@@ -447,7 +449,7 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
+NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'applied', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
                              'journalize', 'unjournalize'})
 
 
