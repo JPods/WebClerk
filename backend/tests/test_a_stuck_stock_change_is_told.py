@@ -59,3 +59,48 @@ def test_the_summary_counts_an_open_stock_change():
     found = summarize_inventory_metrics(include_samples=True)
     assert found['pending_adjustments']['counts']['unprocessed'] == 1
     assert len(found['samples']['pending_adjustments']) == 1
+
+
+@pytest.fixture
+def no_worker(monkeypatch):
+    monkeypatch.setattr(dispatch_pending, '_is_worker_alive', lambda: False)
+
+
+def test_a_drain_that_fails_with_no_worker_tells_the_admins_at_once(admin, no_worker, monkeypatch):
+    _stuck('STUCK-1', minutes=0)
+    monkeypatch.setattr('apps.transactions.services.inventory_pending_process.process_line_item_pending',
+                        lambda **k: (_ for _ in ()).throw(RuntimeError('drain broke')))
+    assert dispatch_pending.dispatch_pending_processing(caller='test')['method'] == 'failed'
+    assert 'STUCK-1' in _told().get().description['en']
+
+
+def test_with_no_worker_the_web_process_looks_for_stuck_changes(admin, no_worker, monkeypatch):
+    _stuck('STUCK-1')
+    monkeypatch.setattr(Pending, 'try_apply', lambda self: False)          # still locked
+    assert dispatch_pending.dispatch_pending_processing(caller='test')['method'] == 'inline'
+    assert _told().count() == 1
+
+
+def test_a_failing_alarm_does_not_undo_the_answer(no_worker, monkeypatch):
+    monkeypatch.setattr(tasks, 'check_stale_inventory_records',
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError('alarm broke')))
+    assert dispatch_pending.dispatch_pending_processing(caller='test')['method'] == 'inline'
+
+
+def test_the_person_is_told_their_stock_is_waiting(monkeypatch):
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    from apps.orgs.models import OrgBase
+    item = Item.objects.create(ida='LOCKED-1', sku='LOCKED-1', name='Locked', quantity={'on_hand': 5, 'available': 5})
+    buyer = OrgBase.objects.create(company='Stock Buyer', org_type='customer', is_active=True)
+
+    def order():
+        return save_record(Actor.system(source='test'), {
+            'model_name': 'order', 'customer_id': buyer.pk, 'terms': 'N30', 'lines': [{
+                '_dirty': True, 'item_fk_id': item.pk, 'item': {'id': item.pk, 'item_id': item.pk, 'ida_item': item.ida},
+                'quantity': {'active': 2}, 'price': {'unit': 1}}]})
+    assert not [m for m in order().messages if 'waiting' in m]
+    from tests.test_close_transaction import _locked_by_another_save
+    _locked_by_another_save(monkeypatch)
+    said = [m for m in order().messages if 'waiting' in m]
+    assert len(said) == 1 and 'LOCKED-1' in said[0]

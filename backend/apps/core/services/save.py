@@ -955,6 +955,9 @@ def save_record(actor: Actor, data: dict, *, model_key: Optional[str] = None,
     obj.refresh_from_db()
 
     messages = list(ctx.messages)
+    if data.get('lines') or (server_set or {}).get('lines'):
+        from apps.transactions.services.line_door import stock_waiting
+        messages += stock_waiting(obj)
 
     # What the caller is told of the record is what a read would tell them (L9-001).
     from apps.core.services.field_projection import written_record

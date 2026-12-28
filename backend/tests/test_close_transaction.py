@@ -189,3 +189,17 @@ def test_editing_a_line_releases_what_it_still_commits():
     order_line.refresh_from_db()
     assert float((order_line.quantity or {}).get('remaining')) == 2.0
     assert after - before == -3.0        # 9 -> 6, all of it still committed
+
+
+def _locked_by_another_save(monkeypatch):
+    """Every try for the item's row, as while another save holds it."""
+    from django.db import OperationalError
+    from django.db.models import QuerySet
+    from apps.products.models import Item
+    real = QuerySet.select_for_update
+
+    def locked(self, nowait=False, **k):
+        if nowait and self.model is Item:
+            raise OperationalError('could not obtain lock on row')
+        return real(self, nowait=nowait, **k)
+    monkeypatch.setattr(QuerySet, 'select_for_update', locked)
