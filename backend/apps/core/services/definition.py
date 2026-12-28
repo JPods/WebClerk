@@ -49,9 +49,32 @@ def clear(key: Optional[str] = None) -> None:
         _cache.pop(cached, None)
 
 
+def write(row, *, config: Optional[dict] = None, prefs: Optional[dict] = None):
+    """Save a definition our own services changed (a list, a layout part, a calculated field, a
+    parade's feedback): the one way they do. Setting.save checks it whole and gives it a new version
+    and dt_modified, so a form opened before the change is told so (412) instead of putting the old
+    definition back. ``row`` was read for update by the caller, who has judged who may."""
+    from django.core.exceptions import ValidationError
+
+    from apps.core.services.door import Refused
+    if config is not None:
+        row.config = config
+    if prefs is not None:
+        row.prefs = prefs
+    try:
+        row.save()
+    except ValidationError as e:
+        raise Refused(400, 'definition_invalid',
+                      f'The {row.parent_model} definition was not saved, because something in it is wrong: '
+                      f"{'; '.join(e.messages)} Correct that on the model's Setting, then try again.",
+                      {'model_name': row.parent_model})
+    clear(row.parent_model)
+    return row
+
+
 def may_change(actor) -> bool:
-    """A definition's lists and layouts are changed by a login flagged is_staff, or by the code
-    (Bill, 2026-10-29)."""
+    """A value is added to a definition's list, and a calculated field defined on it, by a login
+    flagged is_staff, or by the code (Bill, 2026-10-29). Its layout is a superuser's (core/layouts)."""
     from apps.core.services.door import as_actor
     actor = as_actor(actor)
     if not actor.is_guarded:

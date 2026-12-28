@@ -151,8 +151,7 @@ def _write(name: str, field: str, change, actor, allowed=may_change) -> list:
             return after
         selectlists[field] = after
         config['selectlists'] = selectlists
-        Setting.objects.filter(pk=model_def.pk).update(config=config)
-        definition.clear(key)              # before the log row, which reads the log's own list
+        definition.write(model_def, config=config)     # before the log row, which reads the log's own list
         Log.write('audit', 'list_changed', model_name='setting', record_id=model_def.pk,
                   name=f'{key}.{field}', changes={field: {'old': before, 'new': after}},
                   user=as_actor(actor).user if actor is not None and as_actor(actor).user else None)

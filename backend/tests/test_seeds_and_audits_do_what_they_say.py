@@ -17,3 +17,11 @@ def test_a_command_that_wrote_a_second_copy_of_a_shipped_list_is_gone(name):
     """L8b-075 lost an account list's GL accounts on the way back in; L8b-048 and L8b-051 laid layouts
     beside the definition; L8b-083 kept the cards twice. The bundles and the definitions hold them."""
     assert name not in get_commands()
+
+
+def test_seed_layouts_names_the_definition_it_could_not_save():
+    Setting.objects.filter(purpose='wc:model', parent_model='tag').delete()
+    row = make_setting(purpose='wc:model', parent_model='tag', name='tag', config={'layout': {}})
+    Setting.objects.filter(pk=row.pk).update(config={'layout': {}, 'defaults': {'fields': {'no_such_field': 1}}})
+    with pytest.raises(CommandError, match='tag definition was not saved'):
+        call_command('seed_layouts', model='tag', apply=True, stdout=StringIO())

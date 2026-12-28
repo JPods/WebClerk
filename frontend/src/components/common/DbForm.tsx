@@ -368,7 +368,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
       {designMode && activeLayout && (
         <div className="px-4 pt-3">
           <DesignMode layout={activeLayout} modelName={modelName}
-            isStaff={!!(authUser?.is_staff || authUser?.is_superuser)}
+            isSuperuser={!!authUser?.is_superuser}
             onLayoutChange={(l) => setDesignLayout(l)} onSaved={toggleDesign} />
         </div>
       )}

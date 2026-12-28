@@ -571,11 +571,13 @@ export async function changeSelectList(model: string, field: string,
   return res.data.data.options;
 }
 
-/** Staff: put one part of a model's layout (list, form, card, panel, …) back to the code default.
- * The old part is kept in the Log (layouts.py). */
+/** A superuser puts one part of a model's layout (list, form, card, panel, …) back to the code
+ * default, by the command on its definition. The old part is kept in the Log (core/layouts). */
 export async function resetLayout(model: string, part: string) {
-  const res = await apiClient.post<ApiEnvelope<{ layout: unknown }>>('/wcapi/_layout_reset/', { model, part });
-  return res.data.data.layout;
+  const found = await getRecords('setting', { parent_model: model, purpose: 'wc:model', limit: 1 });
+  const id = found?.results?.[0]?.id;
+  if (!id) throw new Error(`${model} has no model definition to reset.`);
+  await apiClient.post(`/wcapi/setting/${id}/layout_reset/`, { part });
 }
 
 /** A save refused value_not_listed: ask the person, add what they may add, and say whether

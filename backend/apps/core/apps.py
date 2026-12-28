@@ -39,6 +39,9 @@ class CoreConfig(AppConfig):
         # A model's calculated fields: commands on its definition (services/calculated.py).
         from apps.core.services import calculated
         calculated.register()
+        # One part of a model's layout back to the code's, on its definition (core/layouts).
+        from apps.core import layouts
+        layouts.register()
         from apps.core.services import parade
         parade.register()
         # One person edits a record at a time (services/edit_hold.py).

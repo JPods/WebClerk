@@ -16,7 +16,7 @@ DECISIONS = ('keep', 'modify', 'dont-need')
 
 
 def parade_feedback(ctx) -> dict:
-    from apps.core.models import Setting
+    from apps.core.services import definition
     from apps.core.services.door import Refused
     obj = ctx.obj
     if obj is None or getattr(obj, 'purpose', None) != 'wc:model':
@@ -33,7 +33,7 @@ def parade_feedback(ctx) -> dict:
                        'user_id': getattr(user, 'pk', None),
                        'dt_feedback': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')}
     prefs['parades'] = parades
-    Setting.objects.filter(pk=obj.pk).update(prefs=prefs)
+    definition.write(obj, prefs=prefs)
     return {'model': obj.parent_model, 'parade': parade, 'feedback': parades[parade]}
 
 

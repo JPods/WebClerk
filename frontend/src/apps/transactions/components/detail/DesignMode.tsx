@@ -11,9 +11,9 @@
  * - Click a field's label to rename it; × removes the field.
  * - Save for me     → the person's own Contact (config.ui.form.<model>.columns); laid over the
  *                     company's form by useDetailLayout.
- * - Save for everyone (staff) → the model's definition (config.layout.form.default).
+ * - Save for everyone (superuser) → the model's definition (config.layout.form.default).
  * - Company form    → drop the person's own arrangement.
- * - Reset to default (staff) → the definition's form back to the code's; the old one is logged.
+ * - Reset to default (superuser) → the definition's form back to the code's; the old one is logged.
  */
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useDispatch } from 'react-redux';
@@ -24,8 +24,8 @@ import { myFormColumns, saveMyFormColumns, type DetailLayout } from '@/hooks/use
 export interface DesignModeProps {
   layout: DetailLayout;
   modelName: string;
-  /** Staff may change the form for everyone and reset it to the code's default. */
-  isStaff?: boolean;
+  /** A superuser changes the form for everyone and resets it to the code's default (the server refuses others). */
+  isSuperuser?: boolean;
   onLayoutChange: (layout: DetailLayout) => void;
   /** The saved form changed (mine or everyone's): the form reads it again. */
   onSaved?: () => void;
@@ -60,7 +60,7 @@ export function shiftWeight(columns: any[], left: number, share: number): any[] 
   return next;
 }
 
-const DesignMode: React.FC<DesignModeProps> = ({ layout, modelName, isStaff, onLayoutChange, onSaved }) => {
+const DesignMode: React.FC<DesignModeProps> = ({ layout, modelName, isSuperuser, onLayoutChange, onSaved }) => {
   const dispatch = useDispatch();
   const [activeColumn, setActiveColumn] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
@@ -199,8 +199,8 @@ const DesignMode: React.FC<DesignModeProps> = ({ layout, modelName, isStaff, onL
         </span>
         <span className="flex-1" />
         {hasMine && <button data-wc="design-company" onClick={dropMine} disabled={saving} className={outline}>Company form</button>}
-        {isStaff && <button data-wc="design-reset" onClick={resetForm} disabled={saving} className={outline}>Reset to default</button>}
-        {isStaff && (
+        {isSuperuser && <button data-wc="design-reset" onClick={resetForm} disabled={saving} className={outline}>Reset to default</button>}
+        {isSuperuser && (
           <button data-wc="design-save-all" onClick={saveForEveryone} disabled={saving} className={outline}>
             {saving ? 'Saving...' : 'Save for everyone'}
           </button>
