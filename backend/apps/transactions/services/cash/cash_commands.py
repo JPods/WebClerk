@@ -422,7 +422,7 @@ def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = Non
                  - other)
     left = _d(entry['amount_cents']) / 100 - max(unapplied, Decimal('0'))
     reversed_total = Decimal('0')
-    for n, application in enumerate(reversed(cash_door._applications(cash_id=cash.pk))):
+    for n, application in enumerate(reversed(cash_door._applications(cash=cash))):
         if left <= 0:
             break
         live = cash_door.live(application)

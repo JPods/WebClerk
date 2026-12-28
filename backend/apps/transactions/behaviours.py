@@ -229,7 +229,7 @@ class CashBehaviour(ModelBehaviour):
         return (bool(stored.get('gateway_transaction_id'))
                 or stored.get('status') == 'processing'
                 or stored.get('purpose') == 'payment'
-                or bool(cash_door._applications(cash_id=obj.pk)))
+                or bool(cash_door._applications(cash=obj)))
 
     @staticmethod
     def _is_adjustment(cash) -> bool:

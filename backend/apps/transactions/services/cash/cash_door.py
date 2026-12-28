@@ -69,17 +69,16 @@ def live(pending) -> Decimal:
     return amount + reversed_sum
 
 
-def _applications(*, cash_id: Optional[int] = None, target_id: Optional[int] = None,
-                  purpose: Optional[str] = None, state: Optional[str] = None) -> List[Any]:
-    """Applications matching the filter, oldest first. Reversals are excluded: a reversal
-    is not itself reversed, it is what a reversal produces."""
+def _applications(*, cash=None, target=None, state: Optional[str] = None) -> List[Any]:
+    """The applications of a cash, or of an invoice or a receipt, oldest first. An invoice and
+    a receipt can have the same id, so a document is asked for by its kind and its id.
+    Reversals are excluded: a reversal is not itself reversed, it is what a reversal produces."""
     qs = _pending_model().objects.filter(purpose__in=CASH_PURPOSES)
-    if purpose:
-        qs = qs.filter(purpose=purpose)
-    if cash_id is not None:
-        qs = qs.filter(changes__cash_id=cash_id)
-    if target_id is not None:
-        qs = qs.filter(Q(changes__invoice_id=target_id) | Q(changes__receipt_id=target_id))
+    if cash is not None:
+        qs = qs.filter(changes__cash_id=cash.pk)
+    if target is not None:
+        purpose = AP if target._meta.model_name == 'receipt' else AR
+        qs = qs.filter(purpose=purpose, **{f'changes__{_target_key(purpose)}': target.pk})
     if state:
         qs = qs.filter(changes__state=state)
     return [p for p in qs.order_by('dt_created')
@@ -218,13 +217,12 @@ def _refresh_after(cash=None, target=None) -> None:
 def _unwind(*, cash=None, target=None, reason: str) -> Dict[str, int]:
     """Every live application of the record being deleted is reversed; every queued one is
     closed. The record itself is not refreshed — it is about to be gone."""
-    kwargs = {'cash_id': cash.pk} if cash is not None else {'target_id': target.pk}
     skip = ('cash',) if cash is not None else ('target',)
     reversed_count = closed = 0
-    for application in _applications(state='applied', **kwargs):
+    for application in _applications(state='applied', cash=cash, target=target):
         if reverse_application(application, reason, skip_refresh=skip) is not None:
             reversed_count += 1
-    for application in _applications(state='pending', **kwargs):
+    for application in _applications(state='pending', cash=cash, target=target):
         if not application.is_processed() and close_queued(application, reason):
             closed += 1
     return {'reversed': reversed_count, 'closed': closed}
@@ -246,8 +244,7 @@ def _refuse_if_paid(instance, kind: str) -> None:
     the user's to deal with: unapply it, then delete. Detaching silently would leave the
     payment pointing at nothing, which is the same quiet loss in a different shape.
     """
-    live_applications = [(p, live(p)) for p in _applications(target_id=instance.pk,
-                                                             state='applied')]
+    live_applications = [(p, live(p)) for p in _applications(target=instance, state='applied')]
     owed = [f"application #{p.pk} ({amount} from cash {(p.changes or {}).get('cash_id')})"
             for p, amount in live_applications if amount != 0]
     if owed:
