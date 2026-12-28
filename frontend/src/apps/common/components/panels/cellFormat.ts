@@ -9,7 +9,7 @@
 import { labelOfValue } from '@/utils/fieldBehaviorsOf';
 import { SHIPPED_FORMATTING, type Formatting } from '@/utils/formatting';
 import type React from 'react';
-import { formatDt, formatEmail, formatPhone, formatZip, formatAddress } from '@/utils/fieldFormatters';
+import { formatDt, formatEmail, formatPhone, formatZip, formatAddress, percentText } from '@/utils/fieldFormatters';
 import type { AddressComponents } from '@/utils/fieldFormatters';
 import { NEXT_ACTION_PATH, firstEntry, nextActionText } from '@/utils/nextAction';
 
@@ -118,10 +118,8 @@ export function formatCell(value: unknown, field: string, t: CellType = {}, fmt:
       const dp = t.precision ?? fmt.number_precision;      // the stored formatting's precision and locale
       return v.toLocaleString(fmt.locale, { minimumFractionDigits: dp, maximumFractionDigits: dp });
     }
-    case 'percent': {
-      const v = typeof value === 'number' ? value : Number(value);
-      return isNaN(v) ? String(value) : (v >= 1 ? v : v * 100).toFixed(1) + '%';
-    }
+    case 'percent':
+      return percentText(value);
     case 'number': {
       if (isNaN(n)) return String(value);
       // A quantity shows the decimals it has: 7.5 hours read as 8 beside an amount for 7.5

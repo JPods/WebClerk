@@ -13,6 +13,14 @@
 
 import { SHIPPED_FORMATTING, dateText, money, type Formatting } from '@/utils/formatting';
 
+/** A stored percent is said as it is kept: 7.25 is 7.25% and 0.5 is half a percent (Bill, Q556). No figure is guessed
+ *  to be a fraction. The one way a percent is shown, on a screen, in a template and in print. */
+export function percentText(value: unknown): string {
+  const n = Number(value);
+  if (isNaN(n)) return String(value);
+  return n.toFixed(Number.isInteger(n * 10) ? 1 : 2) + '%';
+}
+
 // ── Master formatter — single entry point for all field display ──────
 // Users call formatField(value, type) and get the right format back.
 // No need to know which individual formatter to use.
@@ -43,11 +51,8 @@ export function formatField(value: unknown, type: FieldType, field?: string, fmt
       if (isNaN(n)) return String(value);
       return money(n, fmt);                       // the stored formatting: currency, locale, precision
     }
-    case 'percent': {
-      const n = Number(value);
-      if (isNaN(n)) return String(value);
-      return (n >= 1 ? n : n * 100).toFixed(1) + '%';
-    }
+    case 'percent':
+      return percentText(value);
     case 'number': {
       const n = Number(value);
       if (isNaN(n)) return String(value);

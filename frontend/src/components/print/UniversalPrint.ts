@@ -8,7 +8,7 @@
  * Users tweak field mappings in the DataBrowser Setting editor.
  */
 import { sumGiven } from '@/utils/given';
-import { formatDt } from '@/utils/fieldFormatters';
+import { formatDt, percentText } from '@/utils/fieldFormatters';
 import apiClient from '@/api/axios';
 import { getRecords, manageAction, recordPath } from '@/api/wcapi';
 import { SHIPPED_FORMATTING, documentFormatting, money, number, type Formatting } from '@/utils/formatting';
@@ -55,9 +55,7 @@ function fmtNumber(v: unknown): string {
 
 function fmtPercent(v: unknown): string {
   if (v == null || v === '') return '';
-  const n = typeof v === 'number' ? v : Number(v);
-  if (isNaN(n)) return String(v);
-  return (n * 100).toFixed(1) + '%';
+  return percentText(v);
 }
 
 export function formatValue(v: unknown, format?: string, fmt?: Formatting): string {
