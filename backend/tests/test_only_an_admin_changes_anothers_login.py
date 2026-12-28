@@ -111,3 +111,82 @@ def test_a_mail_server_that_refuses_does_not_undo_the_change(mail_set_up, monkey
     with django_capture_on_commit_callbacks(execute=True):
         assert _as(_login('admin')).put(f'/wcapi/contact/{owner.pk}/', {'email': new}, format='json').status_code == 200
     assert Contact.objects.get(pk=owner.pk).email == new
+
+
+# ── a sign-in address never moves by itself ──────────────────────────────
+
+def _add(client, owner, address):
+    rid = client.post('/wcapi/email/', {}, format='json').json()['data']['id']
+    return rid, client.put(f'/wcapi/email/{rid}/', {'contact_id': owner.pk, 'email': address}, format='json')
+
+
+def _left(owner):
+    from apps.core.services.verbs import open_admin_actions
+    now = Contact.objects.get(pk=owner.pk)
+    assert not now.email and now.email_id is None, (now.email, now.email_id)
+    return open_admin_actions(refs__no_sign_in_address__contact_id=owner.pk).count()
+
+
+@pytest.mark.parametrize('road', ['deleted', 'given to another contact'])
+@pytest.mark.parametrize('role', ['accounting', 'customer'])
+def test_the_login_does_not_pass_to_an_address_staff_added(role, road):
+    """The probe: a warehouse login added its own address to a colleague's contact, which is ordinary work; an
+    admin then deleted the first one, and the login passed to the added one."""
+    owner, thief, admin, planted = _login(role), _as(_login('warehouse')), _as(_login('admin')), _new()
+    first = _row(owner)
+    rid, added = _add(thief, owner, planted)
+    assert added.status_code == 200 and Contact.objects.get(pk=owner.pk).email == owner.email
+    if road == 'deleted':
+        answer = admin.delete(f'/wcapi/email/{first.pk}/')
+    else:
+        answer = admin.put(f'/wcapi/email/{first.pk}/', {'contact_id': _person('vendor').pk, 'email': _new()}, format='json')
+    assert answer.status_code == 200, answer.content
+    said = answer.content.decode()
+    assert 'now has no sign-in address' in said and 'An admin' in said, said
+    assert _left(owner) == 1
+    # nor later, by any ordinary save, nor by staff retyping it or adding another
+    assert thief.put(f'/wcapi/email/{rid}/', {'name': 'office'}, format='json').status_code == 200
+    assert thief.put(f'/wcapi/contact/{owner.pk}/', {'title': 'Lead'}, format='json').status_code == 200
+    assert admin.put(f'/wcapi/contact/{owner.pk}/', {'title': 'Head'}, format='json').status_code == 200
+    assert admin.put(f'/wcapi/email/{rid}/', {'name': 'billing'}, format='json').status_code == 200
+    assert thief.put(f'/wcapi/email/{rid}/', {'email': _new()}, format='json').status_code == 403
+    assert _add(thief, owner, _new())[1].status_code == 403
+    assert _left(owner) == 1
+
+
+@pytest.mark.parametrize('road', ['on the contact', 'one it has', 'a new email record', 'by the person'])
+def test_an_admin_or_the_person_chooses_the_next_one(road):
+    owner, admin, new = _login('sales'), _as(_login('admin')), _new()
+    other = _new()
+    assert _add(admin, owner, other)[1].status_code == 200
+    assert admin.delete(f'/wcapi/email/{_row(owner).pk}/').status_code == 200
+    path = f'/wcapi/contact/{owner.pk}/'
+    if road == 'a new email record':
+        answer = _add(admin, owner, new)[1]
+    else:
+        new = other if road == 'one it has' else new
+        answer = (_as(Contact.objects.get(pk=owner.pk)) if road == 'by the person' else admin).put(path, {'email': new}, format='json')
+    assert answer.status_code == 200, answer.content
+    now = Contact.objects.get(pk=owner.pk)
+    assert now.email == new and Email.objects.get(pk=now.email_id).email == new
+
+
+def test_a_contact_that_is_no_login_still_takes_its_next_address():
+    person, admin, second = _person('customer'), _as(_login('admin')), _new()
+    assert _add(admin, person, second)[1].status_code == 200
+    answer = admin.delete(f'/wcapi/email/{_row(person).pk}/')
+    assert answer.status_code == 200 and 'messages' not in answer.json()['data']
+    assert Contact.objects.get(pk=person.pk).email == second
+
+
+@pytest.mark.parametrize('ours', [{'role': 'sales'}, {'role': 'user', 'is_employee': True}, {'role': 'user', 'is_staff': True}])
+def test_an_invited_employee_with_no_password_yet_is_guarded_as_a_login(ours):
+    fields = dict(ours)
+    invited, clerk, admin = _person(fields.pop('role'), **fields), _as(_login('warehouse')), _as(_login('admin'))
+    row = _row(invited)
+    Email.objects.filter(pk=row.pk).update(security_level=1)
+    for answer in (clerk.put(f'/wcapi/contact/{invited.pk}/', {'email': _new()}, format='json'),
+                   clerk.put(f'/wcapi/email/{row.pk}/', {'email': _new()}, format='json')):
+        assert answer.status_code == 403 and 'ask an admin' in answer.json()['message'], answer.content
+    assert _add(clerk, invited, _new())[1].status_code == 200
+    assert admin.delete(f'/wcapi/email/{row.pk}/').status_code == 200 and _left(invited) == 1

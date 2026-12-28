@@ -176,6 +176,15 @@ def login_authority(contact) -> str:
     return 'admin' if role == 'admin' else ''
 
 
+def keeps_its_address(contact) -> bool:
+    """A login's sign-in address never moves by itself (Q812). When its Email row goes, the login has none until
+    one is chosen by someone login_address_denial lets; it does not pass to another row, which anyone on the staff
+    may have added. Any other contact's address follows its first row, as staff enter it in the email card."""
+    from apps.core.services.agent_logins import is_agents_login
+    from apps.core.services.invitation import is_a_login
+    return bool(login_authority(contact)) or is_agents_login(contact) or is_a_login(contact)
+
+
 def _in_own_customers_scope(user, contact) -> bool:
     """The contact is one this login may change because the role data ties its role to customers of
     its own (a rep's: customer__rep_id is theirs). A role whose edit scope is every contact (an
@@ -201,8 +210,8 @@ def login_address_denial(user, contact, *, a_file: bool = False) -> str:
       - an agent's login (role agent, marked as Alice, Andi or Athena or not; agent_logins): the
         same, and not the agent itself. Whoever signs in as Athena clears held files, which no
         person does (Bill, 2026-11-29).
-      - any other login (invitation.has_login: the person has chosen a password), a customer's as
-        much as a colleague's: an admin or a superuser, or the person themselves (Bill, 2026-12-28,
+      - any other login (invitation.is_a_login: the person has chosen a password, or is one of our own
+        people and has not yet), a customer's as much as a colleague's: an admin or a superuser, or the person themselves (Bill, 2026-12-28,
         Q812: "yes"; it replaces Q659 and Q668 here). A warehouse login moved a bookkeeper's address,
         asked for a new password there and was the bookkeeper. The person is told at the old address
         and signed out (services/sessions.py). A Connection is no admin, so it moves none either.
@@ -225,7 +234,7 @@ def login_address_denial(user, contact, *, a_file: bool = False) -> str:
     first address only to a contact that is nobody's login and nobody's person yet."""
     from apps.core.services.access import EMPLOYEE_ROLES, PORTAL_ROLES, own_role
     from apps.core.services.agent_logins import change_denial, is_agents_login
-    from apps.core.services.invitation import has_login
+    from apps.core.services.invitation import is_a_login
     role = own_role(user)                 # None for nobody, a visitor or a Connection
     held = login_authority(contact)
     if is_agents_login(contact) and held != 'superuser':
@@ -238,7 +247,7 @@ def login_address_denial(user, contact, *, a_file: bool = False) -> str:
         if role not in ('superuser', 'admin'):
             return ("This address is an admin's login. Only an admin or a superuser changes, "
                     "replaces or deletes it; ask one.")
-    elif not a_file and has_login(contact) and role not in ('superuser', 'admin') and (
+    elif not a_file and is_a_login(contact) and role not in ('superuser', 'admin') and (
             contact.pk != getattr(user, 'pk', None)):
         return ("This address is another person's login. Only an admin or a superuser changes, replaces or "
                 "deletes it: ask an admin. The person can also change it themselves when signed in.")

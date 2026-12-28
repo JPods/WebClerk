@@ -265,9 +265,9 @@ def test_the_address_of_any_login_is_not_taken(agents):
         assert _as(clerk).put(f'/wcapi/contact/{clerk.pk}/', {'email': address}, format='json').status_code == 409
 
 
-def test_staff_still_correct_a_colleagues_and_a_customers_address():
+def test_staff_still_correct_a_customers_and_a_vendors_address():
     """One with no password yet (Q659). A login is an admin's: test_only_an_admin_changes_anothers_login.py (Q812)."""
-    for target in (_person('production'), _person('customer')):
+    for target in (_person('vendor'), _person('customer')):
         new = f'right-{uuid.uuid4().hex[:6]}@example.com'
         assert _as(_person('sales')).put(f'/wcapi/contact/{target.pk}/', {'email': new}, format='json').status_code == 200
         assert Contact.objects.get(pk=target.pk).email == new

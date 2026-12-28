@@ -110,6 +110,15 @@ def has_login(contact) -> bool:
     return bool(contact.password) and contact.has_usable_password()
 
 
+def is_a_login(contact) -> bool:
+    """Guarded as a login (Q812): the contact has chosen a password, or is one of our own people and will.
+    Only an admin invites one of those (Q649), and the invitation goes to the address on the contact. Known by
+    is_employee, is_staff or the role: the role is all that a person made on the contact form has. A customer's
+    or vendor's person with no password is not one yet; staff correct that address (Q659)."""
+    return (has_login(contact) or bool(getattr(contact, 'is_employee', False) or getattr(contact, 'is_staff', False))
+            or (getattr(contact, 'role', '') or '').strip().lower() in OWN_PEOPLE_ROLES)
+
+
 def link_for(contact) -> str:
     from django.conf import settings
     from django.contrib.auth.tokens import default_token_generator
