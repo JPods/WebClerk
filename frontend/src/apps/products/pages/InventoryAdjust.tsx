@@ -2,10 +2,12 @@
  * InventoryAdjust — spreadsheet-style inventory adjustment page.
  * Based on WC2 diaInvAdjust pattern: search items, see on-hand, type adjustment + reason, Apply.
  * Every adjustment flows through PendingInventoryAdjustment — one path, one audit trail.
+ * No warehouse is asked for: stock runs as one warehouse until the warehouse review (Bill, 2026-09-26;
+ * action 31277), and the server lands found stock in the default one (line_door._stock_warehouse).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { saveCorrection } from "@/api/workorderApi";
-import { getRecords, searchItems } from "@/api/wcapi";
+import { searchItems } from "@/api/wcapi";
 import "@/pages/admin/DataBrowser.css";
 import { DbColumns, type DbColumnDef } from "@/apps/common/components/panels/DbColumns";
 
@@ -21,12 +23,6 @@ interface AdjustmentLine {
   notes: string;
 }
 
-interface Warehouse {
-  id: number;
-  name: string;
-  code: string;
-}
-
 const REASON_CODES = [
   { value: "cycle-count", label: "Cycle Count" },
   { value: "damage", label: "Damage" },
@@ -38,8 +34,6 @@ const REASON_CODES = [
 ];
 
 export default function InventoryAdjust() {
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [warehouseId, setWarehouseId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [lines, setLines] = useState<AdjustmentLine[]>([]);
@@ -47,17 +41,6 @@ export default function InventoryAdjust() {
   const [applying, setApplying] = useState(false);
   const [message, setMessage] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
-
-  // Load warehouses on mount
-  useEffect(() => {
-    getRecords("warehouse", { is_active: true }).then((resp: any) => {
-      const wh = resp?.data || resp?.results || resp || [];
-      setWarehouses(Array.isArray(wh) ? wh : []);
-      if (Array.isArray(wh) && wh.length > 0) {
-        setWarehouseId(wh[0].id);
-      }
-    });
-  }, []);
 
   // Search items
   const doSearch = useCallback(async () => {
@@ -166,7 +149,7 @@ export default function InventoryAdjust() {
       setMessage(`Error: ${err?.response?.data?.message || err.message}`);
     }
     setApplying(false);
-  }, [lines, warehouseId]);
+  }, [lines]);
 
   const hasChanges = lines.some((l) => l.adjust !== 0);
 
@@ -212,21 +195,6 @@ export default function InventoryAdjust() {
       {/* Header */}
       <div className="db-flex-between" style={{ marginBottom: 16 }}>
         <h1 style={{ margin: 0, fontSize: 22 }}>Adjust Inventory</h1>
-        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-          <label className="db-text-muted db-font-sm">Warehouse</label>
-          <select
-            value={warehouseId || ""}
-            onChange={(e) => setWarehouseId(Number(e.target.value))}
-            className="db-input"
-            style={{ padding: "6px 10px", width: "auto" }}
-          >
-            {warehouses.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name || w.code}
-              </option>
-            ))}
-          </select>
-        </div>
       </div>
 
       {/* Search bar */}
