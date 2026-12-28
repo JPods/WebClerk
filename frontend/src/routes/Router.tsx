@@ -97,7 +97,7 @@ const FloatingWidgets: React.FC = () => {
 
 const Router: React.FC = () => {
   return (
-    <BrowserRouter basename={import.meta.env.VITE_BASE_PATH || '/'}>
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
       <WindowManagerNavigationSync />
       <ScrollToTop />
       <Toster />

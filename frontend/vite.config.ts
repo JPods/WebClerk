@@ -5,6 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { loadEnv } from "vite";
 import fs from "fs";
+import { SERVED_AT, servedAtTheRoot } from "./servedAtTheRoot";
 
 // Read package.json version for runtime access
 function getAppVersion(): string {
@@ -48,7 +49,7 @@ export default defineConfig(({ mode }) => {
     define: {
       __APP_VERSION__: JSON.stringify(getAppVersion()),
     },
-    base: env.VITE_BASE_PATH || '/',
+    base: SERVED_AT,
     build: {
       rollupOptions: {
         output: {
@@ -60,6 +61,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     plugins: [
+      servedAtTheRoot(env),
       react(),
       svgr({
         svgrOptions: {

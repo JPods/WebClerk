@@ -714,7 +714,7 @@ export default function DataGrid(props: DataGridProps) {
         : (rec: any) => {
           const text = formatCell(rich?.selector ? rich.selector(rec) : valueAt(rec, f), f, cellType(f), formatting);
           // A record_link column opens the record its row names in another tab (any layout; cellFormat).
-          const href = recordLinkHref(rec, fieldBehaviors[f], import.meta.env.VITE_BASE_PATH || '/');
+          const href = recordLinkHref(rec, fieldBehaviors[f], import.meta.env.BASE_URL);
           return href
             ? <a href={href} target="_blank" rel="noopener noreferrer" title="Open the record in another tab"
                  onClick={(e) => e.stopPropagation()}>{text || href}</a>
