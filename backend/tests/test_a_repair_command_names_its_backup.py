@@ -4,7 +4,7 @@ import os
 import time
 
 import pytest
-from django.core.management import CommandError, call_command
+from django.core.management import CommandError, call_command, get_commands
 
 from apps.core.services import named_backup
 
@@ -34,3 +34,14 @@ def test_the_command_to_copy_dumps_this_database_and_shows_no_password(settings)
     line = named_backup.backup_command()
     assert 'umask 077' in line and 'pg_dump -Fc' in line and connection.settings_dict['NAME'] in line
     assert str(settings.DATA_DIR) in line and 'PASSWORD' not in line.upper()
+
+
+#: Repairs of a moment that is past, or that guessed. Nothing asked for them, and each wrote on live data.
+RETIRED = (
+    'fix_overpaid_invoices',        # L2b-002: put money on instead of taking it off
+)
+
+
+@pytest.mark.parametrize('command', RETIRED)
+def test_a_retired_repair_is_gone(command):
+    assert command not in get_commands()
