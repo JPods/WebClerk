@@ -19,7 +19,7 @@ Usage:
     python manage.py ai_intelligence --limit 1000        # Process more records
     python manage.py ai_intelligence --report            # Generate markdown report
 """
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from apps.core.services import named_backup
@@ -104,6 +104,9 @@ class Command(BaseCommand):
         undismiss = options.get("undismiss", "")
         reason = options.get("reason", "")
         history = options.get("history", False)
+        if not apply and (dismiss or undismiss or report_file):
+            raise CommandError("--dismiss, --undismiss and --report-file write files in the work folder: add --apply "
+                               "--backup <file>. Nothing was written.")
 
         self.stdout.write(self.style.NOTICE(
             f"\n{'='*60}\n"

@@ -812,8 +812,8 @@ class LayoutDriftDetector:
             data["corrections"] = data["corrections"][-200:]
         HISTORY_FILE.write_text(json.dumps(data, indent=2, default=str))
 
-    def _record_run(self, report: dict[str, Any]) -> dict[str, Any]:
-        """Record a scan run and diff against the previous run.
+    def _record_run(self, report: dict[str, Any], save: bool) -> dict[str, Any]:
+        """Diff a scan run against the previous run, and record it when save says so.
 
         Returns a summary of what changed since last run.
         """
@@ -862,7 +862,8 @@ class LayoutDriftDetector:
             "issue_fingerprints": sorted(current_issues),
         }
         history["runs"].append(run_snapshot)
-        self._save_history(history)
+        if save:
+            self._save_history(history)
 
         return changes
 
@@ -1007,7 +1008,7 @@ class LayoutDriftDetector:
     def generate_full_report(
         self, report: dict[str, Any] | None = None, save: bool = True
     ) -> str:
-        """Generate a comprehensive report, save to disk, and record history.
+        """Generate a comprehensive report; with save, write it to disk and record the run (nothing is written without).
 
         This is the main entry point for the "loop through all forms" workflow:
         1. Scans all models with React pages
@@ -1022,7 +1023,7 @@ class LayoutDriftDetector:
             report = self.detect_all()
 
         # Record this run and get diff
-        changes = self._record_run(report)
+        changes = self._record_run(report, save)
 
         # Build the report
         from django.utils import timezone

@@ -398,9 +398,20 @@ def _code_hooks_put_back():
     behaviours._REGISTRY.update(held)
 
 
+@pytest.fixture(scope='session')
+def _dump_of_the_test_database(django_db_setup, tmp_path_factory):
+    import os
+    import subprocess
+    from django.db import connection
+    from apps.core.services.named_backup import pg_dump_args
+    path = tmp_path_factory.mktemp('backup') / 'test.dump'
+    subprocess.run(pg_dump_args(path), check=True, capture_output=True,
+                   env={**os.environ, 'TZ': 'UTC', 'PGPASSWORD': str(connection.settings_dict.get('PASSWORD') or '')})
+    return path
+
+
 @pytest.fixture
-def backup_file(tmp_path):
-    """The path of a file that reads as a pg_dump made now, for a command's --apply --backup."""
-    path = tmp_path / 'before.dump'
-    path.write_bytes(b'PGDMP\x01\x0f\x00')
-    return str(path)
+def backup_file(tmp_path, _dump_of_the_test_database):
+    """The path of a real dump of the test database made in this session, for a command's --apply --backup."""
+    import shutil
+    return str(shutil.copy(_dump_of_the_test_database, tmp_path / 'before.dump'))
