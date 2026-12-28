@@ -6,6 +6,7 @@
 import React from 'react';
 import { formatCurrency, formatPercent } from '@/utils/stringUtils';
 import { given, sumGiven } from '@/utils/given';
+import { lineKey } from '../../utils/lineHelpers';
 import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbColumns';
 
 interface MarginPanelProps {
@@ -49,7 +50,7 @@ const MarginPanel: React.FC<MarginPanelProps> = ({ lines, selectedIds, isSellSid
       const price = given(line.totals?.amount);
       const cost = isSellSide ? given(line.totals?.cost) : price; // exec-side: cost is the primary value
       const margin = lessGiven(price, cost);
-      const id = line.line_number ?? line.id ?? idx;
+      const id = lineKey(line, idx);        // as the grid's selection names it
 
       return { id, itemCode, description, qty, price, cost, margin };
     });
