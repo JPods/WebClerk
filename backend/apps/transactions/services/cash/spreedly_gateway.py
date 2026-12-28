@@ -47,8 +47,9 @@ class SpreedlyService:
                    test_mode=bool(settings.get('test_mode', True)))
 
     def _request(self, method: str, path: str, body: dict | None = None) -> dict:
-        """Make authenticated request to Spreedly API. The path can hold the gateway's token, and requests puts
-        the path in the text of its errors: neither is logged, raised or kept."""
+        """Make authenticated request to Spreedly API: the one way in and out. The path can hold the gateway's
+        token, and requests puts the path in the text of its errors; Spreedly's answer can quote the card's
+        token. None of them is logged, raised or returned (_without_keys)."""
         does = path.rsplit('/', 1)[-1].removesuffix('.json') if path.startswith('/gateways/') else path
         try:
             resp = requests.request(
@@ -61,19 +62,28 @@ class SpreedlyService:
             )
             data = resp.json()
         except requests.RequestException as e:
+            does = self._without_keys(does, _card_tokens(path, body))
             logger.error('Spreedly %s %s: no answer that could be read (%s)', method, does, type(e).__name__)
             raise GatewayUnanswered(f'The gateway gave no answer that could be read ({type(e).__name__}).') from None
+        cards = _card_tokens(path, body, data)
         if resp.status_code >= 400:
             errors = data.get('errors', [])
-            msg = self._without_keys(errors[0].get('message', resp.text) if errors else resp.text)
-            logger.error('Spreedly %s %s → %s: %s', method, does, resp.status_code, msg)
+            msg = self._without_keys(errors[0].get('message', resp.text) if errors else resp.text, cards)
+            logger.error('Spreedly %s %s → %s: %s', method, self._without_keys(does, cards), resp.status_code, msg)
             raise SpreedlyError(msg, status_code=resp.status_code)
-        return data
+        return self._without_keys(data, cards)
 
-    def _without_keys(self, text: str) -> str:
-        for key in (self.gateway_token, self.access_secret):
-            text = text.replace(key, '[key removed]') if key else text
-        return text
+    def _without_keys(self, said, cards=()):
+        """What the gateway said, text or a whole answer, with the company's two keys and these cards' tokens
+        taken out of every text in it."""
+        if isinstance(said, dict):
+            return {name: self._without_keys(value, cards) for name, value in said.items()}
+        if isinstance(said, list):
+            return [self._without_keys(value, cards) for value in said]
+        if isinstance(said, str):
+            for key in (self.gateway_token, self.access_secret, *cards):
+                said = said.replace(key, '[key removed]') if key else said
+        return said
 
     # ── Transactions ─────────────────────────────────────────────────
 
@@ -164,6 +174,22 @@ class SpreedlyService:
     def redact_payment_method(self, pm_token: str) -> dict:
         """Permanently remove a Spreedly payment method from the vault."""
         return self._request("PUT", f"/payment_methods/{pm_token}/redact.json")
+
+
+def _card_tokens(path: str, *bodies) -> set:
+    """The payment method tokens a call names: in its path, in what was sent, and in what came back."""
+    found = {path.split('/')[2].removesuffix('.json')} if path.startswith('/payment_methods/') else set()
+
+    def look(node):
+        if isinstance(node, dict):
+            method = node.get('payment_method')
+            found.update(t for t in (node.get('payment_method_token'),
+                                     method.get('token') if isinstance(method, dict) else None)
+                         if t and isinstance(t, str))
+        for held in node.values() if isinstance(node, dict) else node if isinstance(node, list) else ():
+            look(held)
+    look(list(bodies))
+    return found
 
 
 #: config.provider of the Connection that is the doorway to Spreedly (seed_connections: conn-pay-spreedly).

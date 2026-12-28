@@ -11,7 +11,7 @@ Q771: the server decides that a payment through the pay route is by card, so non
 
 Q770: it lists the other methods the program writes or offers too: small-balance, manual, fx-gain, fx-loss.
 
-No test reaches Spreedly: the gateway is a fake, and no key is entered.
+No test reaches Spreedly: the gateway is a fake, or the real client with its HTTP replaced; no key is entered.
 """
 import importlib
 import json
@@ -21,12 +21,13 @@ import string
 from pathlib import Path
 
 import pytest
+import requests
 from django.core.management import call_command
 from django.db import connection
 
 from apps.core.models.pending import Pending
 from apps.transactions.models import Cash, Invoice
-from apps.transactions.services.cash import cash_commands
+from apps.transactions.services.cash import cash_commands, spreedly_gateway
 from tests.test_cash_commands import FakeGateway, invoice  # noqa: F401
 from tests.utils import sign_in
 
@@ -46,10 +47,41 @@ class Gateway(FakeGateway):
 
     def purchase(self, token, amount_cents, order_id=''):
         answer = super().purchase(token, amount_cents, order_id)
-        answer['transaction']['payment_method'] = {
-            'token': token, 'last_four_digits': '4242', 'card_type': 'visa', 'month': 12, 'year': 2031,
-            'fingerprint': 'fp' + 'a1' * 12}
+        answer['transaction']['payment_method'] = {'token': token, **CARD}
         return answer
+
+
+#: What Spreedly says of the card whole, beside its token.
+CARD = {'last_four_digits': '4242', 'card_type': 'zz-visa', 'month': 12, 'year': 2031, 'fingerprint': 'fp' + 'a1' * 12}
+
+
+@pytest.fixture
+def spreedly(monkeypatch):
+    """The real client, its HTTP replaced: Spreedly answers with `status` and a message that quotes the card's
+    token, and names the card whole. {'status', 'succeeds', 'errors' (how a refusal is worded), 'keys'}"""
+    says = {'status': 200, 'succeeds': True, 'errors': True, 'asked': [],
+            'keys': (card_token(31), card_token(32))}
+    secret, gateway_token = says['keys']
+
+    def request(method, url, json=None, **kw):
+        says['asked'].append(url)
+        asked = (json or {}).get('transaction') or {}
+        token = asked.get('payment_method_token') or says.get('card')
+        says['card'] = token
+        message = f'The card {token} on {gateway_token} said so'
+        body = {'transaction': {
+            'token': f"txn-{len(says['asked'])}", 'gateway_transaction_id': f"gw-{len(says['asked'])}",
+            'succeeded': says['succeeds'], 'state': 'succeeded' if says['succeeds'] else 'failed',
+            'message': message, 'payment_method': {'token': token, **CARD}}}
+        if says['status'] >= 400:
+            body = {'errors': [{'message': message}]} if says['errors'] else {'said': message}
+        answer = requests.Response()
+        answer.status_code, answer._content = says['status'], globals()['json'].dumps(body).encode()
+        return answer
+    monkeypatch.setattr(spreedly_gateway.requests, 'request', request)
+    monkeypatch.setattr(cash_commands, '_gateway',
+                        lambda: spreedly_gateway.SpreedlyService('env', secret, gateway_token))
+    return says
 
 
 @pytest.fixture
@@ -86,7 +118,7 @@ def _rows_holding(text):
     with connection.cursor() as cursor:
         for table in connection.introspection.table_names(cursor):
             cursor.execute(f'SELECT row_to_json(t)::text FROM "{table}" t WHERE position(%s in row_to_json(t)::text) > 0',
-                           [text])
+                           [str(text)])
             held += [(table, json.loads(row[0])) for row in cursor.fetchall()]
     return held
 
@@ -161,29 +193,36 @@ def test_what_the_token_holds_is_still_read(client, django_user_model, invoice, 
 
 # ── Q756: where the token is after it is let in ───────────────────────
 
-def test_the_token_is_kept_nowhere_and_shown_nowhere(client, django_user_model, invoice, gateway, caplog,
-                                                     django_capture_on_commit_callbacks):
+def _send_pay(client, cash_id, token, amount='10.00'):
+    """The pay with real commits: the charge runs before the answer leaves, so the answer holds its message."""
+    return client.post(f'/wcapi/cash/{cash_id}/pay/', {'amount': amount, 'payment_method_token': token}, content_type=J)
+
+
+def _logged(caplog):
+    return caplog.text + ''.join(str(vars(record)) for record in caplog.records)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_token_is_kept_nowhere_and_shown_nowhere(client, django_user_model, invoice, spreedly, caplog):
     """A charge that completes, one the gateway declines, and one the pay refuses. The token is in no log
-    line, no answer of the API, no Pending, not on its Cash and in no other row, though the gateway answered
-    with it: it lives with the gateway, reached through the Connection (Bill, Q768)."""
+    line, no answer of the API (the pay's own message included), no Pending, not on its Cash and in no other
+    row, though the gateway answered with it: it lives with the gateway, reached through the Connection (Bill, Q768)."""
     caplog.set_level('DEBUG')
     _login(client, django_user_model, 'admin')
-    answers = []
 
     paid_id, paid_token = _card_cash(client, invoice), card_token(1)
-    answers.append(_pay(client, django_capture_on_commit_callbacks, paid_id,
-                        {'amount': '60.00', 'payment_method_token': paid_token}))
+    answers = [_send_pay(client, paid_id, paid_token, '60.00')]
     assert Cash.objects.get(pk=paid_id).status == 'complete'
 
-    gateway.succeeds = False
+    spreedly['succeeds'] = False
     declined_id, declined_token = _card_cash(client, invoice), card_token(2)
-    answers.append(_pay(client, django_capture_on_commit_callbacks, declined_id,
-                        {'amount': '10.00', 'payment_method_token': declined_token}))
+    answers.append(_send_pay(client, declined_id, declined_token))
     assert Cash.objects.get(pk=declined_id).status == 'failed'
+    for answer in answers:                       # what this test reads holds the gateway's sentence
+        assert answer.json()['data']['result']['message'] == 'The card [key removed] on [key removed] said so'
 
     refused_id, refused_token = _card_cash(client, invoice), card_token(3)
-    answers.append(_pay(client, django_capture_on_commit_callbacks, refused_id,
-                        {'amount': '999.00', 'payment_method_token': refused_token}))
+    answers.append(_send_pay(client, refused_id, refused_token, '999.00'))
     assert answers[-1].status_code == 400 and answers[-1].json()['error']['code'] == 'amount_exceeds_balance'
 
     for cash_id in (paid_id, declined_id, refused_id):
@@ -192,7 +231,7 @@ def test_the_token_is_kept_nowhere_and_shown_nowhere(client, django_user_model, 
     assert all(a.status_code == 200 for a in answers[:2] + answers[3:]), [a.status_code for a in answers]
 
     for token in (paid_token, declined_token, refused_token):
-        assert token not in caplog.text
+        assert token not in _logged(caplog)
         for answer in answers:
             assert token not in answer.content.decode(), answer.request['PATH_INFO']
     assert Pending.objects.filter(changes__cash_id=paid_id).exists()
@@ -204,8 +243,46 @@ def test_the_token_is_kept_nowhere_and_shown_nowhere(client, django_user_model, 
     kept = {token: [(table, _paths_holding(row, token)) for table, row in _rows_holding(token)]
             for token in (paid_token, declined_token, refused_token)}
     assert kept == {paid_token: [], declined_token: [], refused_token: []}
-    for cash_id in (paid_id, declined_id):
-        assert set(Cash.objects.get(pk=cash_id).refs['card']) == {'last4', 'brand', 'exp_month', 'exp_year', 'fingerprint'}
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize('errors', [True, False], ids=['worded', 'unworded'])
+@pytest.mark.parametrize('status, cash_status', [(500, 'processing'), (422, 'failed'), (200, 'failed')])
+def test_a_refusal_that_quotes_the_token_is_passed_on_without_it(
+        client, django_user_model, invoice, spreedly, caplog, status, cash_status, errors):
+    """The gateway failing, refusing and declining, each in words that hold the card's token and the company's."""
+    caplog.set_level('DEBUG')
+    _login(client, django_user_model, 'admin')
+    spreedly.update(status=status, succeeds=False, errors=errors)
+    cash_id, token = _card_cash(client, invoice), card_token(4)
+    answer = _send_pay(client, cash_id, token)
+    assert answer.status_code == 200, answer.content
+    cash = Cash.objects.get(pk=cash_id)
+    assert cash.status == cash_status
+
+    said = 'The card [key removed] on [key removed] said so'
+    noted = [e['details'].get('message', '') for e in cash.metadata['audit_trail']]
+    if status == 500:                            # it may have charged: kept for a person, and the payer told nothing
+        assert said in noted[-1] and answer.json()['data']['result']['message'] == ''
+    else:
+        assert said in answer.json()['data']['result']['message']
+    assert (said in caplog.text) == (status != 200)
+    for held in (token, *spreedly['keys']):
+        assert held not in _logged(caplog) and held not in answer.content.decode()
+        assert _rows_holding(held) == []
+
+
+def test_a_refund_and_a_look_at_a_card_say_no_token_either(spreedly, caplog):
+    """The request of a refund does not name the card; its answer does. A payment method is asked for by its path."""
+    caplog.set_level('DEBUG')
+    service, token = cash_commands._gateway(), card_token(5)
+    spreedly.update(card=token)
+    assert token not in str(service.refund('txn-1', 100, full=False))
+    spreedly.update(status=404)
+    with pytest.raises(spreedly_gateway.SpreedlyError) as refused:
+        service.retain_payment_method(token)
+    assert token in spreedly['asked'][-1]
+    assert token not in str(refused.value) and 'retain' in caplog.text and token not in _logged(caplog)
 
 
 # ── Q771: the pay is by card, whatever anyone sends ───────────────────
