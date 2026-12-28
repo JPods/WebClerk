@@ -1,7 +1,7 @@
 """Products app URLs for BOM, serial, and inventory views."""
 from django.urls import path
 from apps.products.views.bom_views import (
-    BOMListCreateView, BOMDetailView, BOMExpandTreeView, BOMWhereUsedView,
+    BOMListView, BOMExpandTreeView, BOMWhereUsedView,
 )
 from apps.products.views.serial_views import (
     SerialListByItemView, SerialHistoryView, SerialStatusChangeView,
@@ -19,10 +19,9 @@ urlpatterns = [
     path('inventory/layers/', InventoryLayersView.as_view(), name='inventory-layers'),
 
     # BOM endpoints - nested under items
-    path('items/<int:parent_id>/bom/', BOMListCreateView.as_view(), name='bom-list-create'),
+    path('items/<int:parent_id>/bom/', BOMListView.as_view(), name='bom-list'),
     path('items/<int:parent_id>/bom/expand/', BOMExpandTreeView.as_view(), name='bom-expand-tree'),
     path('items/<int:item_id>/bom/where-used/', BOMWhereUsedView.as_view(), name='bom-where-used'),
-    path('bom/<int:pk>/', BOMDetailView.as_view(), name='bom-detail'),
 
     # Serial endpoints
     path('items/<int:item_id>/serials/', SerialListByItemView.as_view(), name='serial-list-by-item'),

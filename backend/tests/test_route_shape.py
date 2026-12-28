@@ -88,7 +88,6 @@ KNOWN_VIOLATIONS = frozenset({
     'wcapi/hooks/submit/',
     'wcapi/init-bundle/',
     'wcapi/instance/submit/',
-    'wcapi/products/bom/<int:pk>/',
     'wcapi/products/inventory/layers/',
     'wcapi/products/items/<int:item_id>/bom/where-used/',
     'wcapi/products/items/<int:item_id>/serials/',
