@@ -782,7 +782,7 @@ def _normalize_contact_id(obj, data: dict) -> None:
         setattr(obj, 'contact_id', int(s))
         return
     resolved = None
-    assigned = data.get('assigned_to') or data.get('assignedTo')
+    assigned = data.get('assigned_to')
     if isinstance(assigned, list) and assigned and isinstance(assigned[0], dict):
         first = assigned[0]
         aid, name = first.get('id'), first.get('name')
@@ -924,7 +924,7 @@ def save_record(actor: Actor, data: dict, *, model_key: Optional[str] = None,
     Raises ``Refused`` with the status and code the caller should answer with.
     """
     model_cls, model_key, norm_key = resolve_model(
-        model_key or data.get('model_name') or data.get('model') or '')
+        model_key or data.get('model_name') or '')
 
     if record_id is None:
         record_id = data.get('id')

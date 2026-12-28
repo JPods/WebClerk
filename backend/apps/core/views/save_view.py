@@ -469,31 +469,8 @@ class SaveWcapiView(APIView):
             elif value == 'off':
                 data[key] = False
 
-        # If client provided a project_slug but not a numeric project_id, try to resolve it here.
-        try:
-            if 'project_slug' in data and 'project_id' not in data:
-                slug_val = data.get('project_slug')
-                if isinstance(slug_val, str) and slug_val:
-                    proj_model = get_model('project') or get_model('projects')
-                    if proj_model is not None:
-                        try:
-                            proj = proj_model.objects.filter(slug=slug_val).first()
-                            if proj:
-                                data['project_id'] = proj.id
-                        except Exception:
-                            pass
-        except Exception:
-            pass
-
         # Query parameters are the HTTP layer's business: fold them into the payload
         # before the door sees it.
-        named = data.get('model_name') or data.get('model')
-        if named and str(named).lower() != model_name.lower():
-            return api_response(
-                success=False, status_code=400,
-                message=f'The path saves {model_name}; the payload names {named}.',
-                error={'code': 'model_mismatch',
-                       'details': {'path': model_name, 'payload': named}})
         data['model_name'] = model_name
         body_id = coerce_int(data.get('id'))
         if record_id is None and body_id is not None:
