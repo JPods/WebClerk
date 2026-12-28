@@ -319,6 +319,19 @@ def sting_payment_refusal(receipt) -> Optional[str]:
     return None
 
 
+def sting_rejected(receipt) -> str:
+    """What to say when this is the payable of a sting rejected on review, '' when it is not. Rejecting
+    it reversed its journal and closed it for good, so it is neither unjournalized nor posted again."""
+    if getattr(receipt, 'source_type', None) != 'small-sting' or receipt.parent_model != 'action':
+        return ''
+    from apps.core.models import Action
+    action = Action.objects.filter(pk=receipt.parent_id).first()
+    if action is None or review_state(action) != REVIEW_REJECTED:
+        return ''
+    return (f'Sting {action.ida} was rejected on review: receipt {receipt.ida} is closed, its journal is already '
+            f'reversed, and it is not posted again. If the fine is owed after all, file a new sting.')
+
+
 def _reviewer(actor: Actor) -> None:
     from apps.core.services.access import is_portal
     if not getattr(actor, 'user_id', None) or is_portal(actor):

@@ -37,6 +37,10 @@ def unjournalize(ctx) -> Dict[str, Any]:
         raise Refused(400, 'reason_required',
                       'Say why this must be unjournalized; an amending document is the usual way '
                       '(a return line, an adjustment invoice, a count workorder).', ctx.model_key)
+    if ctx.model_key == 'receipt':
+        from apps.accounts.services.small_sting import sting_rejected
+        if sting_rejected(obj):
+            raise Refused(409, 'sting_rejected', sting_rejected(obj), obj.pk)
     if not is_journalized(obj):
         raise Refused(409, 'not_journalized', f'{ctx.model_key} {obj.pk} is not journalized.', obj.pk)
 

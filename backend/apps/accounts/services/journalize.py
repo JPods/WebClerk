@@ -907,6 +907,9 @@ def journalize_cash(cash_id: int) -> dict:
                     account=surcharge_gl,
                     debit=None,
                     credit=float(fee_amount),
+    from apps.accounts.services.small_sting import sting_rejected
+    if sting_rejected(receipt):
+        return {'created': 0, 'error': sting_rejected(receipt)}
                     source='automation',
                     type='general',
                     source_id=cash_id,

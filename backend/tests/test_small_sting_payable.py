@@ -477,6 +477,26 @@ def test_reject_reverses_the_journal_and_closes_the_payable(filer, filer_client,
     assert r.status_code == 409 and 'rejected' in r.json()['message']
 
 
+def test_a_rejected_sting_is_not_posted_again(filer, classes):
+    """Rejecting it is final (L2c-023): unjournalize, which would open it, and journalize are both refused."""
+    from apps.accounts.models import GlJournal
+    from apps.accounts.services.journalize import journalize_receipt
+    from apps.accounts.services.small_sting import reject_small_sting
+    from apps.core.services.door import Actor, Refused
+    from apps.core.services.verbs import run_command
+    from apps.transactions.models import Receipt
+    out = _file(filer, sting_class_key='safety_breach')
+    reject_small_sting(_actor(filer), action_id=out['action_id'], reason='No breach on the footage')
+    rid, rows = out['receipt_id'], GlJournal.objects.count()
+    with pytest.raises(Refused) as refused:
+        run_command(Actor.system(), 'unjournalize', 'receipt', rid, {'reason': 'try again'})
+    assert refused.value.code == 'sting_rejected' and 'rejected' in refused.value.message
+    # One an older version unjournalized is not posted either.
+    Receipt.objects.filter(pk=rid).update(dt_journaled=0)
+    assert 'rejected' in journalize_receipt(rid)['error']
+    assert GlJournal.objects.count() == rows
+
+
 def test_a_sting_that_needs_no_review_cannot_be_reviewed(filer, classes):
     from apps.accounts.services.small_sting import reject_small_sting
     from apps.core.services.door import Refused
