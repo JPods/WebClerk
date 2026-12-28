@@ -3,12 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const getRecords = vi.fn();
-const get = vi.fn();
 vi.mock('@/api/wcapi', () => ({
   getRecords: (...a: any[]) => getRecords(...a),
   newRecord: vi.fn(), wcapiSave: vi.fn(),
+  readService: async () => [],          // the item's cost layers: none
 }));
-vi.mock('@/api/axios', () => ({ default: { get: (...a: any[]) => get(...a) } }));
 
 import CycleCountMobile from '../CycleCountMobile';
 
@@ -20,7 +19,7 @@ const ITEMS = [
 ];
 
 beforeEach(() => {
-  getRecords.mockReset(); get.mockReset();
+  getRecords.mockReset();
   // As the server answers: a keyword finds parts of a code and may rank another item first.
   const answer = (params: any) => {
     const [key, value] = Object.entries(params).find(([k]) => k !== 'limit') as [string, string];
@@ -29,8 +28,6 @@ beforeEach(() => {
     return ITEMS.filter((i: any) => String(i[field] || '').toLowerCase() === value.toLowerCase());
   };
   getRecords.mockImplementation(async (_model: string, params: any) => ({ results: answer(params) }));
-  get.mockImplementation(async (url: string, { params }: any) =>
-    ({ data: { data: url.includes('layers') ? [] : answer(params) } }));
 });
 
 const scan = (code: string) => {

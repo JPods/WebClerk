@@ -4,10 +4,9 @@
  * Standalone page at /cycle-count — no login sidebar, no desktop chrome.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import apiClient from "@/api/axios";
 import "@/pages/admin/DataBrowser.css";
 import { itemsWithCode } from "@/api/itemByCode";
-import { saveCorrection, savedNotes } from "@/api/workorderApi";
+import { getInventoryLayers, saveCorrection, savedNotes } from "@/api/workorderApi";
 
 interface CountEntry {
   item_id: number;
@@ -65,12 +64,7 @@ export default function CycleCountMobile() {
       }
 
       // Get layers for this item
-      const layerResp = await apiClient.get(
-        `/wcapi/products/inventory/layers/`,
-        { params: { item_id: itemId } }
-      );
-      const layerResult = layerResp.data;
-      const layers = (layerResult.data || []).filter((l: any) => l.remaining > 0);
+      const layers = (await getInventoryLayers({ item_id: itemId })).filter((l: any) => l.remaining > 0);
 
       if (layers.length === 0) {
         // No layers — add with expected 0

@@ -25,7 +25,8 @@ describe("the stock pages' calls", () => {
   });
 
   it("have no axios of their own", () => {
-    for (const file of ["src/api/workorderApi.ts", "src/pages/admin/InventoryDashboard.tsx"]) {
+    for (const file of ["src/api/workorderApi.ts", "src/pages/admin/InventoryDashboard.tsx",
+                        "src/apps/products/pages/CycleCountMobile.tsx"]) {
       expect(readFileSync(file, "utf8")).not.toMatch(/apiClient|axios/);
     }
   });
