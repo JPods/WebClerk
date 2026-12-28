@@ -136,7 +136,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       params: () => ({ include_children: true }) },
   ],
   invoice: [
-    // One door: the journalize command refuses an incomplete or unreleased invoice with coaching.
+    // One door: the journalize command refuses an incomplete invoice, or one its status holds out of the GL, with coaching.
     { key: 'journalize', label: 'Journalize', command: 'journalize',
       confirm: 'Post this invoice to the GL (revenue, tax, COGS) and accrue its commission? This locks the invoice.',
       params: () => ({}) },

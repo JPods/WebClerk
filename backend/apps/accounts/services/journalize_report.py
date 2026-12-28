@@ -37,16 +37,17 @@ def _model(model_key: str):
 
 
 def waiting(obj, model_key: str) -> str:
-    """Why the door would refuse to post ``obj`` — incomplete, or an invoice on hold — in the
+    """Why the door would refuse to post ``obj`` — its status, or what it lacks — in the
     command's own words (journal_commands.journalize uses the same two checks); '' otherwise. A
-    planned invoice is postable: the post releases it (note()). What the poster itself would
-    refuse (nothing received, on hold) comes from the preview."""
-    from apps.transactions.services import validate_status
+    blank invoice is postable: the post releases it (note()). What the poster itself would
+    refuse (nothing received) comes from the preview."""
+    from apps.transactions.services import journal_blocks, validate_status
+    held = journal_blocks.coaching(obj, model_key)
+    if held:
+        return held
     missing = validate_status.incomplete(obj, model_key)
     if missing:
         return validate_status.incomplete_coaching(model_key, 'journalize', missing)
-    if not validate_status.may_post(obj, model_key) and not validate_status.releases_on_post(obj, model_key):
-        return validate_status.not_released_coaching(model_key, obj.status)
     return ''
 
 
@@ -89,16 +90,23 @@ def unposted_query(model_key: str, begin: Optional[int] = None, end: Optional[in
 
 
 def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
-             end: Optional[int] = None, among=None) -> Dict[str, Any]:
+             end: Optional[int] = None, among=None, held: str = '') -> Dict[str, Any]:
     """The model's unposted records, oldest first, each ready (with its preview) or waiting (with
     its reason). ``total`` counts them all; ``rows`` carries the first ``limit``. ``begin`` and
     ``end`` (UTC epoch ms, inclusive) choose by dt_created, the date the report shows: a week at a
-    time (Bill, 2026-11-27: journalize at least weekly). They choose rows; they do not date the GL."""
+    time (Bill, 2026-11-27: journalize at least weekly). They choose rows; they do not date the GL.
+
+    A document its status keeps out of the GL is not among the rows: ``held`` in the answer counts them,
+    one entry per status with what to do (Q823). Asked with ``held`` = one of those statuses, the rows are
+    those documents."""
+    from apps.transactions.services import journal_blocks
     from apps.accounts.services.journalize import COMPLETES_STATUSES
     from apps.transactions.services.journal_preview import preview_for
     qs = unposted_query(model_key, begin, end)
     if among is not None:                 # the rows the report's caller sees (executor below)
         qs = qs.filter(pk__in=among.values('pk'))
+    kept_out = journal_blocks.counts(qs, model_key)
+    qs = journal_blocks.held(qs, model_key, held) if held else journal_blocks.postable(qs, model_key)
     rows: List[Dict[str, Any]] = []
     for obj in qs[:limit]:
         why, preview, completes = waiting(obj, model_key), None, False
@@ -118,13 +126,24 @@ def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
         rows.append(row)
     ready = sum(1 for r in rows if not r['waiting'])
     return {'model': model_key, 'rows': rows, 'ready': ready, 'waiting': len(rows) - ready,
-            'total': qs.count(), 'limit': limit, 'begin': begin, 'end': end}
+            'total': qs.count(), 'limit': limit, 'begin': begin, 'end': end, 'held': kept_out, 'showing_held': held}
 
 
 #: What a row shows of its record (a path the model lacks is not asked of it: cash has an
 #: amount, the others a total), and what its preview shows of the journal.
 ROW_READS = ('ida', 'status', 'dt_created', 'customer', 'vendor', 'totals.total', 'amount')
 PREVIEW_READS = ('account', 'debit', 'credit')
+
+
+def _held_asked(model_key: str, status) -> str:
+    """The blocking status a caller asks to list, or '' for the documents that may post."""
+    from apps.core.services.door import Refused
+    from apps.transactions.services import journal_blocks
+    status, known = str(status or ''), [b['status'] for b in journal_blocks.for_kind(model_key)]
+    if status and status not in known:
+        raise Refused(400, 'held_unknown', f'No status {status!r} keeps a {model_key} out of the GL. '
+                      f'These do: {", ".join(known)}.', {'held': status})
+    return status
 
 
 def executor(model_key: str):
@@ -136,16 +155,21 @@ def executor(model_key: str):
         bound = lambda key: int(params[key]) if params.get(key) not in (None, '') else None  # noqa: E731
         _seen(actor, 'gl_journal', PREVIEW_READS)          # each ready row shows the entry it will post
         among = _seen(actor, model_key, ROW_READS)
-        out = unposted(model_key, int(params.get('limit') or 200), bound('begin'), bound('end'), among=among)
+        out = unposted(model_key, int(params.get('limit') or 200), bound('begin'), bound('end'), among=among,
+                       held=_held_asked(model_key, params.get('held')))
         return {**out, 'may_post': open_to(actor, 'journalize', model_key)}      # whether the page offers Post
     return run
 
 
-def post_selected(actor, model_key: str, ids, options=None) -> Dict[str, Any]:
+def post_selected(actor, model_key: str, ids, options=None, period=None) -> Dict[str, Any]:
     """Post the ticked rows, each through the door command on its own; answer per row. The run is
     recorded as a JournalBatch (its audit record): counts, who, when, and every row's answer.
     ``options`` carries a row's own choices by its id, {"<id>": {"post_unallocated": true}}, sent to
-    that row's command only (a receipt's unallocated charges, ticked by the person)."""
+    that row's command only (a receipt's unallocated charges, ticked by the person).
+
+    ``held`` in the answer counts the documents not posted because of their status, one entry per status
+    (Q823): of ``ids``, and, when the caller says which ``period`` it worked in ({begin?, end?}; {} is all
+    of it), of every unposted document there that this caller sees."""
     from apps.core.services.door import Refused
     from apps.core.services.verbs import run_command
     from apps.accounts.services.journalize import _now_ms
@@ -177,11 +201,25 @@ def post_selected(actor, model_key: str, ids, options=None) -> Dict[str, Any]:
                            'messages': list((result or {}).get('messages') or [])})
         except Refused as e:                       # this row's own refusal; the next row still runs
             refused.append({**row, 'code': e.code, 'message': e.message})
+    held = _held_in(actor, model_key, ids, period)
     batch.count_posted, batch.count_exceptions = len(posted), len(refused)
     batch.status = JournalBatch.STATUS_HAS_EXCEPTIONS if refused else JournalBatch.STATUS_COMPLETE
     batch.dt_completed = _now_ms()
     batch.config = {'model': model_key, 'ids': ids, 'posted': posted, 'refused': refused,
-                    'options': {str(k): v for k, v in options.items()}}
+                    'options': {str(k): v for k, v in options.items()}, 'held': held}
     batch.save(update_fields=['count_posted', 'count_exceptions', 'status', 'dt_completed', 'config',
                               'dt_modified', 'version'])
-    return {'model': model_key, 'posted': posted, 'refused': refused, 'batch': batch.ida}
+    return {'model': model_key, 'posted': posted, 'refused': refused, 'batch': batch.ida, 'held': held}
+
+
+def _held_in(actor, model_key: str, ids, period) -> List[Dict[str, Any]]:
+    from django.db.models import Q
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.transactions.services import journal_blocks
+    scope = Q(pk__in=ids)
+    if period is not None:
+        bound = {k: int(v) for k, v in period.items() if k in ('begin', 'end') and v not in (None, '')}
+        scope |= Q(pk__in=unposted_query(model_key, **bound).values('pk'))
+    rows = _model(model_key).objects.filter(scope, dt_journaled=0,
+                                            pk__in=visible_queryset(model_key, actor=actor)[1].values('pk'))
+    return journal_blocks.counts(rows, model_key)

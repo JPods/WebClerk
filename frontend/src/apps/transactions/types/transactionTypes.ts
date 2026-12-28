@@ -16,6 +16,7 @@ export type TransactionStatus =
   | "released"
   | "in-progress"
   | "on-hold"
+  | "no-journal"
   | "complete"
   | "canceled"
   | string;

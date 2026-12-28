@@ -10,7 +10,8 @@ transaction back. What the preview shows is what Post (the journalize command) w
 A document already posted shows the rows that stand (a reversed pair is not standing).
 
 Answer: {posted, entries: [{account, name, debit, credit, purpose}], debits, credits,
-balanced, note, headline, headline_amount}. headline names what happened (headline_of) and
+balanced, note, held, headline, headline_amount}. held is the status that keeps it out of the GL
+(journal_blocks), or ''. headline names what happened (headline_of) and
 headline_amount how much, so a screen never works it out from account names. note says why there is nothing to post (on hold, already posted, nothing
 received), in the poster's own words.
 """
@@ -95,7 +96,8 @@ def preview_for(model_key: str, pk: int) -> Dict[str, Any]:
     debits = sum((Decimal(str(e['debit'])) for e in entries), Decimal('0'))
     credits = sum((Decimal(str(e['credit'])) for e in entries), Decimal('0'))
     answer = {'posted': posted, 'entries': entries, 'debits': float(debits), 'credits': float(credits),
-              'balanced': debits == credits, 'note': note}
+              'balanced': debits == credits, 'note': note,
+              'held': '' if posted else (result.get('held') or '')}      # the status that keeps it out of the GL
     from apps.core.services.door import acting_actor
     from apps.core.services.verbs import open_to
     answer['may_post'] = open_to(acting_actor(), 'journalize', model_key)     # whether the page offers Post
@@ -120,7 +122,7 @@ def register() -> None:
                                           for kind in ('duty', 'freight', 'handling', 'vat')})
     for model_key in JOURNAL_MODELS:
         register_command(model_key, 'journal_preview', journal_preview,
-                         says=('posted', 'debits', 'credits', 'balanced', 'note', 'warning', 'headline'),
+                         says=('posted', 'debits', 'credits', 'balanced', 'note', 'warning', 'headline', 'held'),
                          shows={'headline_amount': 'amount' if model_key == 'cash' else 'totals.total'},
                          holds={'entries': Holds('gl_journal', needed=True, shows={'name': 'account'}),
                                 'unallocated': unallocated},

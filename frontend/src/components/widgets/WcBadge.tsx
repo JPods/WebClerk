@@ -22,6 +22,7 @@ const statusStyles: Record<string, React.CSSProperties> = {
   'in-progress': { background: 'color-mix(in srgb, var(--db-accent-gold) 15%, transparent)', color: 'var(--db-accent-gold)' },
   journalized: { background: 'color-mix(in srgb, var(--db-accent-purple) 15%, transparent)', color: 'var(--db-accent-purple)' },
   released: { background: 'color-mix(in srgb, var(--db-accent-green) 15%, transparent)', color: 'var(--db-accent-green)' },
+  'no-journal': { background: 'color-mix(in srgb, var(--db-accent-gold) 15%, transparent)', color: 'var(--db-accent-gold)' },
   shipped: { background: 'color-mix(in srgb, var(--db-accent-green) 15%, transparent)', color: 'var(--db-accent-green)' },
   received: { background: 'color-mix(in srgb, var(--db-accent-green) 15%, transparent)', color: 'var(--db-accent-green)' },
   applied: { background: 'color-mix(in srgb, var(--db-accent-green) 15%, transparent)', color: 'var(--db-accent-green)' },

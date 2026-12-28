@@ -17740,6 +17740,10 @@
               {
                 "label": "Archived",
                 "value": "archived"
+              },
+              {
+                "label": "no-journal",
+                "value": "no-journal"
               }
             ]
           },
@@ -18090,6 +18094,10 @@
             {
               "label": "partially-refunded",
               "value": "partially-refunded"
+            },
+            {
+              "label": "no-journal",
+              "value": "no-journal"
             }
           ],
           "gateway": [
@@ -41719,6 +41727,10 @@
               {
                 "label": "Canceled",
                 "value": "canceled"
+              },
+              {
+                "label": "no-journal",
+                "value": "no-journal"
               }
             ]
           },
@@ -42285,6 +42297,10 @@
             {
               "label": "delete",
               "value": "delete"
+            },
+            {
+              "label": "no-journal",
+              "value": "no-journal"
             }
           ],
           "purpose": [
@@ -74208,6 +74224,10 @@
               {
                 "label": "Archived",
                 "value": "archived"
+              },
+              {
+                "label": "no-journal",
+                "value": "no-journal"
               }
             ]
           },
@@ -74476,6 +74496,10 @@
             {
               "label": "delete",
               "value": "delete"
+            },
+            {
+              "label": "no-journal",
+              "value": "no-journal"
             }
           ],
           "purpose": [
@@ -96820,6 +96844,10 @@
               {
                 "label": "Canceled",
                 "value": "canceled"
+              },
+              {
+                "label": "no-journal",
+                "value": "no-journal"
               }
             ]
           },
@@ -97370,6 +97398,10 @@
             {
               "label": "Planned",
               "value": "planned"
+            },
+            {
+              "label": "no-journal",
+              "value": "no-journal"
             }
           ],
           "purpose": [

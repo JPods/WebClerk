@@ -57,31 +57,32 @@ def test_the_report_lists_ready_and_waiting_rows(terms, chart_of_accounts):
     report = unposted('invoice')
     rows = {r['id']: r for r in report['rows']}
     assert rows[ready.pk]['waiting'] == '' and rows[ready.pk]['preview']['entries']
-    # A planned invoice is postable: the post releases it (Bill, 2026-11-08), and the row says so.
-    assert rows[planned.pk]['waiting'] == '' and 'releases this planned invoice' in rows[planned.pk]['note']
+    # A planned invoice does not post (Bill, Q823): it is counted apart, not a row.
+    assert planned.pk not in rows and {h['status']: h['count'] for h in report['held']} == {'no-journal': 0, 'planned': 1}
     assert 'no line' in rows[hollow.pk]['waiting']
-    assert report['ready'] == 2 and report['waiting'] == 1 and report['total'] == 3
+    assert report['ready'] == 1 and report['waiting'] == 1 and report['total'] == 2
 
 
 def test_a_waiting_cash_carries_the_posters_own_words(chart_of_accounts):
     from apps.accounts.services.journalize_report import unposted
     from apps.transactions.models import Cash
     held = Cash.objects.create(type='cash-in', amount=25, status='on-hold')
-    row = next(r for r in unposted('cash')['rows'] if r['id'] == held.pk)
+    assert held.pk not in {r['id'] for r in unposted('cash')['rows']}
+    row = next(r for r in unposted('cash', held='on-hold')['rows'] if r['id'] == held.pk)
     assert 'on hold' in row['waiting'].lower()
 
 
 def test_posting_the_ticked_rows_answers_per_row_and_records_the_run(admin, terms, chart_of_accounts):
     from apps.accounts.models import JournalBatch
     from apps.accounts.services.journalize_report import post_selected
-    ready, planned = _invoice('released'), _invoice('planned')
-    out = post_selected(admin, 'invoice', [planned.pk, ready.pk, 999999])
-    assert [p['id'] for p in out['posted']] == [planned.pk, ready.pk]
+    ready, blank = _invoice('released'), _invoice('')
+    out = post_selected(admin, 'invoice', [blank.pk, ready.pk, 999999])
+    assert [p['id'] for p in out['posted']] == [blank.pk, ready.pk]
     assert {r['id']: r['code'] for r in out['refused']} == {999999: 'not_found'}
-    planned_row = next(p for p in out['posted'] if p['id'] == planned.pk)
-    assert any('released and posted' in m for m in planned_row['messages'])
-    ready.refresh_from_db(); planned.refresh_from_db()
-    assert ready.dt_journaled and planned.dt_journaled and planned.status == 'released'
+    blank_row = next(p for p in out['posted'] if p['id'] == blank.pk)
+    assert any('released and posted' in m for m in blank_row['messages'])
+    ready.refresh_from_db(); blank.refresh_from_db()
+    assert ready.dt_journaled and blank.dt_journaled and blank.status == 'released'
     batch = JournalBatch.objects.get(ida=out['batch'])
     assert batch.batch_type == 'invoice' and batch.count_posted == 2 and batch.count_exceptions == 1
     assert batch.status == JournalBatch.STATUS_HAS_EXCEPTIONS and batch.run_by_id == admin.user.pk

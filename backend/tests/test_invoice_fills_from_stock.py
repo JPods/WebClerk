@@ -137,7 +137,7 @@ def test_an_invoice_past_stock_still_journalizes():
     order, _lines = _order((item, 10))
     result = convert_record(_system(), 'order', order.pk, 'invoice', beyond_stock=True)
     from apps.transactions.models import Invoice
-    Invoice.objects.filter(pk=result['invoice_id']).update(terms='N30')
+    Invoice.objects.filter(pk=result['invoice_id']).update(terms='N30', status='released')     # it is born planned
     run_command(_system(), 'journalize', 'invoice', result['invoice_id'], {})
     rows = GlJournal.objects.filter(source_model='invoice', source_id=result['invoice_id'])
     assert rows.exists()

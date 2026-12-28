@@ -14,6 +14,10 @@
  * chooses the rows; it does not date the GL. A receipt with charges no line carries shows them and
  * its own "post unallocated" tick, never ticked by default, sent for that row only. A row that
  * posts no GL entry (a zero cash, a workorder whose work carried no value) is ready and noted.
+ *
+ * 2026-12-28 (Bill, Q823): a document whose status keeps it out of the GL (no-journal, void, ...) is not a
+ * row. The page says how many each such status holds and what to change to post them, and lists them on
+ * request. Which statuses those are is the server's to say (journal_blocks); this page has no list.
  */
 import ValueLabel from '@/components/common/ValueLabel';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -36,13 +40,16 @@ export interface ReportRow {
   /** A receipt's charges no line carries, by kind: posted only with this row's own tick. */
   unallocated?: Record<string, number>;
 }
+/** The documents one status keeps out of the GL: how many, and the server's sentence about them. */
+export interface Held { status: string; count: number; message: string }
 interface Report {
   may_post?: boolean;      // the server's answer for this person, from the journalize command's own role list
   model: string; rows: ReportRow[]; ready: number; waiting: number; total: number; limit: number;
   begin?: number | null; end?: number | null;
+  held?: Held[]; showing_held?: string;
 }
 interface RowAnswer { id: number; ida: string; created?: number; code?: string; message?: string; messages?: string[] }
-interface RunAnswer { model: string; posted: RowAnswer[]; refused: RowAnswer[]; batch: string }
+interface RunAnswer { model: string; posted: RowAnswer[]; refused: RowAnswer[]; batch: string; held?: Held[] }
 
 /** The ids a Post may send: the ticked rows that are ready. */
 export function postable(rows: ReportRow[], ticked: Set<number>): number[] {
@@ -56,6 +63,13 @@ export function rowOptions(rows: ReportRow[], ids: number[], unallocTicked: Set<
   return Object.fromEntries(rows
     .filter((r) => sending.has(r.id) && r.unallocated && unallocTicked.has(r.id))
     .map((r) => [String(r.id), { post_unallocated: true as const }]));
+}
+
+/** "3 not posted because of their status (2 no-journal, 1 void)", or '' when no status held any. */
+export function heldLine(held: Held[] | undefined): string {
+  const all = (held ?? []).filter((h) => h.count);
+  const total = all.reduce((n, h) => n + h.count, 0);
+  return total ? `${total} not posted because of ${total === 1 ? 'its' : 'their'} status (${all.map((h) => `${h.count} ${h.status}`).join(', ')})` : '';
 }
 
 /** The period as the report takes it: a local date's first and last moment, as UTC epoch ms. */
@@ -98,18 +112,22 @@ const JournalizeReport: React.FC = () => {
   const [unallocTicked, setUnallocTicked] = useState<Set<number>>(new Set());
   const [begin, setBegin] = useState('');
   const [end, setEnd] = useState('');
+  // The status whose documents are listed, '' = what may post. It belongs to one model's page.
+  const [heldAsked, setHeldAsked] = useState({ model: '', status: '' });
+  const heldShown = heldAsked.model === model ? heldAsked.status : '';
+  const setHeldShown = (status: string) => setHeldAsked({ model, status });
 
   const load = useCallback(async () => {
     if (!known) return;
     setError('');
     try {
       const res = await manageAction('execute_report', { report_key: `journalize_${model}`,
-                                                         report_params: periodParams(begin, end) });
+                                                         report_params: { ...periodParams(begin, end), ...(heldShown ? { held: heldShown } : {}) } });
       setReport(res?.result as Report);
       setTicked(new Set());
       setUnallocTicked(new Set());
     } catch (e: any) { setError(e?.response?.data?.message || e?.message || 'The report did not load'); }
-  }, [model, known, begin, end]);
+  }, [model, known, begin, end, heldShown]);
   useEffect(() => { load(); }, [load]);
 
   const rows = report?.rows ?? [];
@@ -134,7 +152,8 @@ const JournalizeReport: React.FC = () => {
     setPosting(true);
     setError('');
     try {
-      const res = await manageAction('journalize_selected', { model, ids, options: rowOptions(rows, ids, unallocTicked) });
+      const res = await manageAction('journalize_selected', { model, ids, options: rowOptions(rows, ids, unallocTicked),
+                                                               period: periodParams(begin, end) });
       setAnswer(res as RunAnswer);
       await load();
     } catch (e: any) { setError(e?.response?.data?.message || e?.message || 'The run failed'); }
@@ -150,7 +169,7 @@ const JournalizeReport: React.FC = () => {
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
         <h2 style={{ fontSize: 15, margin: 0 }}>Journalize {model}s</h2>
         <span style={{ fontSize: 11, opacity: 0.75 }}>
-          {report ? `${report.total} unposted${begin || end ? ` from ${begin || 'the start'} to ${end || 'today'}` : ''} · ${report.ready} ready · ${report.waiting} waiting${report.total > report.limit ? ` · showing the oldest ${report.limit}` : ''}` : 'Loading…'}
+          {report ? `${report.total} ${heldShown ? `held as ${heldShown}` : 'unposted'}${begin || end ? ` from ${begin || 'the start'} to ${end || 'today'}` : ''} · ${report.ready} ready · ${report.waiting} waiting${report.total > report.limit ? ` · showing the oldest ${report.limit}` : ''}` : 'Loading…'}
         </span>
         <label style={{ fontSize: 11 }} title="Created on or after this day (your local date)">From{' '}
           <input type="date" value={begin} onChange={(e) => setBegin(e.target.value)} data-wc="journalize-begin" /></label>
@@ -172,9 +191,20 @@ const JournalizeReport: React.FC = () => {
       {error && <div style={{ color: 'var(--db-accent-red, #c92a2a)', fontSize: 12, marginBottom: 6 }}>{error}</div>}
       {answer && (
         <div style={{ fontSize: 12, marginBottom: 6, padding: '4px 8px', background: 'var(--db-surface-alt, #f1f3f5)', borderRadius: 4 }}>
-          Run {answer.batch}: {answer.posted.length} posted, {answer.refused.length} refused.
+          Run {answer.batch}: {answer.posted.length} posted, {answer.refused.length} refused{heldLine(answer.held) && `, ${heldLine(answer.held)}`}.
           {answer.refused.map((r) => <div key={r.id} style={{ color: 'var(--db-accent-red, #c92a2a)' }}>{r.ida || r.id}: {r.message}</div>)}
         </div>
+      )}
+      {report?.held?.map((h) => (
+        <div key={h.status} style={{ fontSize: 12, marginBottom: 4 }} data-wc={`journalize-held-${h.status}`}>
+          {h.message}{' '}
+          {(h.count > 0 || heldShown === h.status) && <button className="fs-btn" onClick={() => setHeldShown(heldShown === h.status ? '' : h.status)}>
+            {heldShown === h.status ? 'Back to what may post' : `List ${h.count === 1 ? 'it' : `the ${h.count}`}`}
+          </button>}
+        </div>
+      ))}
+      {heldShown && !report?.held?.some((h) => h.status === heldShown) && (
+        <button className="fs-btn" onClick={() => setHeldShown('')}>Back to what may post</button>
       )}
       <table style={{ borderCollapse: 'collapse', width: '100%' }}>
         <thead>
@@ -227,7 +257,7 @@ const JournalizeReport: React.FC = () => {
               </React.Fragment>
             );
           })}
-          {report && !rows.length && <tr><td style={td} colSpan={7}>Every {model} is posted.</td></tr>}
+          {report && !rows.length && <tr><td style={td} colSpan={7}>{heldShown ? `No ${model} is held as ${heldShown}.` : report.held?.some((h) => h.count) ? `Every other ${model} is posted.` : `Every ${model} is posted.`}</td></tr>}
         </tbody>
       </table>
     </div>

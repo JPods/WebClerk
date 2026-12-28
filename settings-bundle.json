@@ -16523,6 +16523,10 @@
               {
                 "label": "Archived",
                 "value": "archived"
+              },
+              {
+                "label": "no-journal",
+                "value": "no-journal"
               }
             ]
           },
@@ -16819,6 +16823,10 @@
             {
               "label": "void",
               "value": "void"
+            },
+            {
+              "label": "no-journal",
+              "value": "no-journal"
             }
           ],
           "purpose": [
@@ -16982,6 +16990,10 @@
             {
               "label": "void",
               "value": "void"
+            },
+            {
+              "label": "no-journal",
+              "value": "no-journal"
             }
           ]
         },
@@ -37073,7 +37085,8 @@
                             "paid",
                             "overdue",
                             "void",
-                            "cancelled"
+                            "cancelled",
+                            "no-journal"
                           ]
                         },
                         {
@@ -37535,6 +37548,10 @@
               {
                 "label": "Canceled",
                 "value": "canceled"
+              },
+              {
+                "label": "no-journal",
+                "value": "no-journal"
               }
             ]
           },
@@ -38188,6 +38205,10 @@
             {
               "label": "void",
               "value": "void"
+            },
+            {
+              "label": "no-journal",
+              "value": "no-journal"
             }
           ],
           "purpose": [
@@ -38520,6 +38541,10 @@
             {
               "label": "void",
               "value": "void"
+            },
+            {
+              "label": "no-journal",
+              "value": "no-journal"
             }
           ],
           "priority": [
@@ -67512,6 +67537,10 @@
               {
                 "label": "Archived",
                 "value": "archived"
+              },
+              {
+                "label": "no-journal",
+                "value": "no-journal"
               }
             ]
           },
@@ -67695,6 +67724,10 @@
             {
               "label": "void",
               "value": "void"
+            },
+            {
+              "label": "no-journal",
+              "value": "no-journal"
             }
           ],
           "purpose": [
@@ -67816,6 +67849,10 @@
             {
               "label": "void",
               "value": "void"
+            },
+            {
+              "label": "no-journal",
+              "value": "no-journal"
             }
           ]
         },
@@ -87295,6 +87332,10 @@
               {
                 "label": "Canceled",
                 "value": "canceled"
+              },
+              {
+                "label": "no-journal",
+                "value": "no-journal"
               }
             ]
           },
@@ -87940,6 +87981,10 @@
             {
               "label": "cancelled",
               "value": "cancelled"
+            },
+            {
+              "label": "no-journal",
+              "value": "no-journal"
             }
           ],
           "purpose": [
@@ -88267,6 +88312,10 @@
             {
               "label": "cancelled",
               "value": "cancelled"
+            },
+            {
+              "label": "no-journal",
+              "value": "no-journal"
             }
           ],
           "priority": [

@@ -253,12 +253,16 @@ def unapplied_cash(through: int) -> Dict[str, Any]:
 
 def not_journalized(through: int) -> Dict[str, Any]:
     """The documents made by ``through`` that are not in the GL yet, as the Journalize reports count
-    them. Posted after the close, they are in the next period. {count, documents: [...]}"""
+    them. Posted after the close, they are in the next period. Those their status keeps out of the GL are
+    counted apart (journal_blocks). {count, documents: [...], held: [{model, status, count, ...}]}"""
+    from apps.transactions.services import journal_blocks
     from apps.accounts.services.journalize_report import POSTING_MODELS, party_name, total_of, unposted_query
     rows = [{"model": model, "id": doc.pk, "ida": doc.ida, "dt_created": doc.dt_created, "status": doc.status or "",
              "party": party_name(doc), "total": total_of(doc)}
-            for model in POSTING_MODELS for doc in unposted_query(model, end=through)]
-    return {"count": len(rows), "documents": rows}
+            for model in POSTING_MODELS for doc in journal_blocks.postable(unposted_query(model, end=through), model)]
+    held = [{"model": model, **entry} for model in POSTING_MODELS
+            for entry in journal_blocks.counts(unposted_query(model, end=through), model)]
+    return {"count": len(rows), "documents": rows, "held": held}
 
 
 def _warnings(end_date: str, unapplied: Dict[str, Any], unposted: Dict[str, Any]) -> list:
@@ -271,6 +275,7 @@ def _warnings(end_date: str, unapplied: Dict[str, Any], unposted: Dict[str, Any]
     if unposted["count"]:
         said.append(f"Documents made through {day} are not journalized yet: {unposted['count']}. "
                     f"Once the period is closed they post to the next one.")
+    said.extend(entry["message"] for entry in unposted["held"] if entry["count"])
     return said
 
 

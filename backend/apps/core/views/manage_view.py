@@ -835,7 +835,7 @@ _ACTION_DISPATCH = {
     # ── Journalize: a record posts through its door command, POST /wcapi/<model>/<id>/journalize/
     #    (journal_commands). The Journalize report's run posts the ticked rows, each through that
     #    door on its own (Bill, 2026-11-07: never automatic — a person chooses and posts). ──
-    "journalize_selected": lambda p: __import__('apps.accounts.services.journalize_report', fromlist=['post_selected']).post_selected(_acting_actor(p), p['model'], p.get('ids') or [], p.get('options') or {}),
+    "journalize_selected": lambda p: __import__('apps.accounts.services.journalize_report', fromlist=['post_selected']).post_selected(_acting_actor(p), p['model'], p.get('ids') or [], p.get('options') or {}, p.get('period')),
     # ── Commission ──
     "get_commission_report": lambda p: __import__('apps.transactions.services.pricing.commission_compute', fromlist=['get_commission_report']).get_commission_report(p['period_start'], p['period_end'], p.get('rep_id'), p.get('model_name', 'invoice')),
     # ── Vendor Scorecard ──

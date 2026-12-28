@@ -182,7 +182,7 @@ def test_a_directly_called_service_writes_its_audit_row_as_the_person():
     from apps.core.services.door import acting_actor
     seen = {}
 
-    def fake_post_selected(actor, model, ids, options):
+    def fake_post_selected(actor, model, ids, options, period=None):
         seen['acting'] = acting_actor()
         Log.write('audit', 'probe', model_name='invoice', record_id=1)
         return {'posted': 0}

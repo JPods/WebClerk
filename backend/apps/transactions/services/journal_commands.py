@@ -82,29 +82,25 @@ def journalize(ctx) -> Dict[str, Any]:
     events; an invoice and a cash post their entries (2026-10-27: the flight simulator posts each
     document through this one door, after its journal_preview)."""
     from apps.accounts.services import journalize as posting
-    from apps.transactions.services import validate_status
+    from apps.transactions.services import journal_blocks, validate_status
+    held = '' if ctx.obj.dt_journaled else journal_blocks.blocked_by(ctx.obj, ctx.model_key)
+    if held:      # the only statuses that refuse; a blank one never does (Q823)
+        raise Refused(409, 'journal_held', journal_blocks.coaching(ctx.obj, ctx.model_key), {'status': held})
     missing = validate_status.incomplete(ctx.obj, ctx.model_key)
     if missing:   # a money step: the document is complete or it stays as it is (the team, 2026-11-06)
         raise Refused(409, 'incomplete_document',
                       validate_status.incomplete_coaching(ctx.model_key, 'journalize', missing),
                       {'missing': missing})
     released_here = ''
-    # A coached post, not a barrier (Bill, 2026-11-08): a planned document releases in the same
-    # act as its post, through the save door as the person (its release gate and hooks run), and
-    # the answer names both acts. The GL never holds an entry for a document still marked planned.
-    # Checked before may_post: a receipt has no JOURNALIZE_FROM row (it posts whatever its status)
-    # and still releases when it posts planned (Bill, 2026-11-26).
-    if not validate_status.releases_on_post(ctx.obj, ctx.model_key) and \
-            not validate_status.may_post(ctx.obj, ctx.model_key):     # released first (JOURNALIZE_FROM)
-        raise Refused(409, 'not_released',
-                      validate_status.not_released_coaching(ctx.model_key, ctx.obj.status),
-                      {'status': ctx.obj.status})
+    # A coached post, not a barrier (Bill, 2026-11-08): a document that is not released yet, and that no
+    # status calls a plan, releases in the same act as its post, through the save door as the person (its
+    # release gate and hooks run), and the answer names both acts.
     if validate_status.releases_on_post(ctx.obj, ctx.model_key):
         from apps.core.services.save import save_record
         was = ctx.obj.status
         save_record(ctx.actor, {'id': ctx.obj.pk, 'status': 'released'}, model_key=ctx.model_key)
         ctx.obj.refresh_from_db()
-        released_here = f"{ctx.obj.ida or ctx.obj.pk} was {was}: released and posted."
+        released_here = f"{ctx.obj.ida or ctx.obj.pk} was {was or 'without a status'}: released and posted."
     post = {'invoice': posting.journalize_invoice, 'cash': posting.journalize_cash,
             'receipt': posting.journalize_receipt,
             'workorder': posting.journalize_workorder}[ctx.model_key]

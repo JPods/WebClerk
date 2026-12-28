@@ -3,7 +3,7 @@
     manage.py release_journalized_invoices                             # dry run: the rows
     manage.py release_journalized_invoices --apply --backup <pg_dump>  # write, after a backup that exists
 
-Before the release gate (validate_status.JOURNALIZE_FROM, 10e4099) an invoice could be posted to the
+Before posting released an invoice (validate_status.RELEASES_ON_POST) an invoice could be posted to the
 GL at planned, open, active or pending, and once posted no status moves — so those invoices were
 frozen short of release. Bill's ruling: set them to released, with a comment on each saying why;
 the GL entries stand. Written with a queryset update (the journal lock refuses a save), version and
@@ -12,7 +12,7 @@ dt_modified bumped. Idempotent: a comment carries a key.
 import time
 
 from django.core.management.base import BaseCommand
-from django.db.models import F
+from django.db.models import F, Q
 
 from apps.core.services import named_backup
 
@@ -21,9 +21,10 @@ FAULT = 'FAULT 20261107T195226'
 
 def frozen_invoices():
     from apps.transactions.models import Invoice
-    from apps.transactions.services.validate_status import JOURNALIZE_FROM
+    from apps.transactions.services.journal_blocks import PLANNED
+    from apps.transactions.services.validate_status import RELEASES_ON_POST
     return (Invoice.objects.filter(dt_journaled__gt=0, is_active=True)
-            .exclude(status__in=JOURNALIZE_FROM['invoice']).order_by('pk'))
+            .filter(Q(status__isnull=True) | Q(status__in=(PLANNED, *RELEASES_ON_POST['invoice']))).order_by('pk'))
 
 
 def release(invoice) -> str:

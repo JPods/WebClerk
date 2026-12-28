@@ -19,6 +19,7 @@ from typing import Optional
 
 from django.apps import apps as dj_apps
 
+from apps.transactions.services.journal_blocks import NO_JOURNAL
 from apps.transactions.services.validate_transaction import ValidationResult
 from apps.core.services.door import Actor
 from apps.core.services.save import save_record
@@ -111,6 +112,13 @@ TRANSITIONS = {
         'void':             [],
     },
 }
+#: A document that is journalized may be held out of the GL from any open status, and let go again.
+for _kind in ('invoice', 'workorder', 'cash'):
+    for _next in TRANSITIONS[_kind].values():
+        if _next:
+            _next.append(NO_JOURNAL)
+    TRANSITIONS[_kind][NO_JOURNAL] = [s for s in ('planned', 'released', 'in-progress', 'complete', 'canceled')
+                                      if s in TRANSITIONS[_kind]]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -213,19 +221,14 @@ REQUIRES = {
 #: customer and terms the invoice bills on. Receiving is goods arriving: a vendor and lines; the terms
 #: bind at the bill, not at the dock (the lead, 2026-11-06). Other converts are planning steps and free.
 CONVERT_REQUIRES = {'invoice': ('customer', 'terms', 'lines'), 'receipt': ('vendor', 'lines')}
-#: Posting is the last money step. An invoice posts to the GL released (the goods left, the bill
-#: went out) or further along. Once posted no status moves (validate_transition), so a planned
-#: invoice posted as it is would freeze at planned — wc_demo held eleven such rows on 2026-11-07.
-#: Bill, 2026-11-08 ("we can guide but not create barriers"): posting a planned or signoff-request
-#: invoice releases it in the same act and says so (RELEASES_ON_POST); the GL never holds an entry
-#: for a document still marked planned, and the person meets no refusal. An invoice on hold is the
-#: person's own stop and is still refused: take the hold off, then post. Cash completes itself when
-#: it posts, a receipt's gate is receiving, a workorder posts events: none needs a row here.
-JOURNALIZE_FROM = {'invoice': ('released', 'in-progress', 'complete', 'partially-paid', 'paid')}
-#: A receipt releases when it receives (behaviours.release_when_received); one posted before any
-#: line received releases in the same act, so the GL never holds a planned receipt (Bill,
-#: 2026-11-26). It has no JOURNALIZE_FROM row: a receipt the person put on hold still posts.
-RELEASES_ON_POST = {'invoice': ('planned', 'signoff-request'), 'receipt': ('planned', 'signoff-request', '')}
+#: Posting releases a document that nothing says is a plan, in the same act, and says so (Bill, 2026-11-08: "we
+#: can guide but not create barriers"): once posted no status moves (validate_transition), so one posted as it
+#: is would freeze there; wc_demo held eleven such invoices on 2026-11-07, at planned, open, active and pending.
+#: A blank status is one of these: it never blocks (Bill, Q823). What does block, planned among them, is journal_blocks.BLOCKS.
+#: A receipt releases when it receives (behaviours.release_when_received); one posted before any line received
+#: releases here (Bill, 2026-11-26). Cash completes itself when it posts, and a workorder posts events.
+_NOT_YET = ('', 'new', 'draft', 'signoff-request')
+RELEASES_ON_POST = {'invoice': (*_NOT_YET, 'open', 'active', 'pending'), 'receipt': _NOT_YET}
 _LINE_MODELS = {'quote': 'QuoteLine', 'order': 'OrderLine', 'invoice': 'InvoiceLine', 'purchase': 'PurchaseLine',
                 'receipt': 'ReceiptLine', 'workorder': 'WorkOrderLine', 'requisition': 'RequisitionLine'}
 
@@ -268,13 +271,6 @@ def _holds_its_own_stock(instance, model_type: str) -> bool:
         parent_model='workorder', parent_id=instance.pk).exists()
 
 
-def may_post(instance, model_type: str) -> bool:
-    """Whether ``instance`` is far enough along to post to the GL (JOURNALIZE_FROM); a model
-    without a row posts whatever its status."""
-    allowed = JOURNALIZE_FROM.get(model_type)
-    return allowed is None or (getattr(instance, 'status', '') or '') in allowed
-
-
 def releases_on_post(instance, model_type: str) -> bool:
     """Whether posting ``instance`` releases it in the same act (RELEASES_ON_POST)."""
     return (getattr(instance, 'status', '') or '') in RELEASES_ON_POST.get(model_type, ())
@@ -282,12 +278,6 @@ def releases_on_post(instance, model_type: str) -> bool:
 
 def release_on_post_note(model_type: str, status: str) -> str:
     return f"Posting releases this {status or 'blank'} {model_type} in the same act."
-
-
-def not_released_coaching(model_type: str, status: str) -> str:
-    return (f"{_article(model_type)} {model_type} posts to the GL only after release; this one is "
-            f"'{status or 'blank'}'. Take it off hold and release it, then journalize — once posted, "
-            f"its status cannot move.")
 
 
 def _article(word: str) -> str:

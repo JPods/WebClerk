@@ -42,6 +42,8 @@ def test_a_credit_invoice_line_journalized():
     invoice_id = convert_order_to_invoice(order.pk)['invoice_id']
     item.refresh_from_db()
     assert item.quantity['on_hand'] == 8, 'the credit puts 3 back on the shelf'
+    from apps.transactions.models import Invoice
+    Invoice.objects.filter(pk=invoice_id).update(status='released')       # it is born planned
     out = journalize_invoice(invoice_id)
     assert out.get('created'), out
     rows = _rows('invoice', invoice_id)

@@ -26,6 +26,7 @@ import time
 from django.apps import apps as dj_apps
 from django.db import models, transaction
 
+from apps.transactions.services import journal_blocks
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,12 @@ def journal_ida(kind: str, source_ida) -> str:
 
 def _now_ms():
     return int(time.time() * 1000)
+
+
+def _held(document, kind: str) -> dict:
+    """What a poster answers for a document its status keeps out of the GL (journal_blocks.BLOCKS)."""
+    return {'created': 0, 'status': 'held', 'held': journal_blocks.blocked_by(document, kind),
+            'error': journal_blocks.coaching(document, kind)}
 
 
 # ---------------------------------------------------------------------------
@@ -360,25 +367,11 @@ def journalize_invoice(invoice_id: int) -> dict:
     except Invoice.DoesNotExist:
         return {'created': 0, 'error': f'Invoice {invoice_id} not found'}
 
-    # Skip consignment invoices — revenue not yet earned (wc2 pattern).
-    # Any invoice with status 'consigned' is skipped until status changes.
-    inv_status = getattr(invoice, 'status', '') or ''
-    if inv_status.lower() == 'consigned':
-        return {'created': 0, 'status': 'skipped_consigned',
-                'error': 'Consigned invoice — revenue deferred until status changes'}
-
-    # Skip deferred invoices — revenue recognition delayed until dt_needed.
-    # dt_needed serves as the "recognize after" date for deferred revenue.
-    if inv_status.lower() == 'deferred':
-        dt_needed = getattr(invoice, 'dt_needed', None) or 0
-        if dt_needed > _now_ms():
-            return {'created': 0, 'status': 'skipped_deferred',
-                    'error': 'Deferred invoice — revenue not recognized until deferred date'}
-        # Date has passed — allow journalization to proceed
-
     # Guard against double-posting (a reversed invoice may be corrected and posted again)
     if _posted_and_not_reversed(GlJournal, invoice_id, 'invoice'):
         return {'created': 0, 'error': 'Already journalized'}
+    if journal_blocks.blocked_by(invoice, 'invoice'):
+        return _held(invoice, 'invoice')
 
     lines = InvoiceLine.objects.filter(invoice_id=invoice_id)
     if not lines.exists():
@@ -729,15 +722,12 @@ def journalize_cash(cash_id: int) -> dict:
     if _cash_posted_and_not_reversed(GlJournal, cash_id):
         return {'created': 0, 'error': 'Already journalized'}
 
-    # H11: Cash on Hold skip GL (WC2 GL_JrnlCash rule)
-    pay_status = (getattr(cash, 'status', '') or '').lower()
-    if pay_status == 'on-hold':
-        return {'created': 0, 'status': 'skipped_hold', 'error': f'Cash on hold (status={cash.status})'}
-
     # A card payment in flight (connection-payservice) holds its amount in metadata.payservice
     # until the gateway says yes: it is not a zero-amount cash, it is not yet anything (Fable).
     if getattr(cash, 'purpose', '') == 'connection-payservice':
         return {'created': 0, 'status': 'skipped_payservice', 'cash_ida': cash.ida}
+    if journal_blocks.blocked_by(cash, 'cash'):
+        return _held(cash, 'cash')
 
     # H10: Zero-amount cash auto-complete without GL (WC2 GL_JrnlCash rule)
     # Adjusting entries, memo credits — mark as journalized immediately.
@@ -921,6 +911,8 @@ def journalize_receipt(receipt_id: int, post_unallocated: bool = False) -> dict:
         return {'created': 0, 'error': sting_rejected(receipt)}
     if receipt.dt_journaled:
         return {'created': 0, 'error': 'Already journalized'}
+    if journal_blocks.blocked_by(receipt, 'receipt'):
+        return _held(receipt, 'receipt')
 
     lines = list(ReceiptLine.objects.filter(receipt_id=receipt_id))
     received = [l for l in lines if float((l.quantity or {}).get('active') or 0) > 0]
@@ -1078,6 +1070,8 @@ def journalize_workorder(workorder_id: int) -> dict:
     wo = WorkOrder.objects.filter(pk=workorder_id).first()
     if wo is None:
         return {'created': 0, 'error': f'Workorder {workorder_id} not found'}
+    if journal_blocks.blocked_by(wo, 'workorder'):
+        return _held(wo, 'workorder')
     lines = {l.pk: l for l in WorkOrderLine.objects.filter(workorder_id=wo.pk)}
     is_count = getattr(wo, 'kind', '') == 'count'
     opening = is_count and bool((wo.config or {}).get('opening'))

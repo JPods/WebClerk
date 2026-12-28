@@ -5,7 +5,12 @@ GET /wcapi/<model_name>/fields/?id=<pk>
 Returns what this user may see and change, by role (the model's wc:model Setting), and —
 when an id is given — what the record's own state locks:
 
-    {"view": [...], "edit": [...], "locked": [...], "journalized": bool, "json_objects": [...]}
+    {"view": [...], "edit": [...], "locked": [...], "journalized": bool, "json_objects": [...],
+     "journal_blocks": [{status, why, to_post}], "journal_held": "<status>"}
+
+``journal_blocks`` are the statuses that keep this kind of document out of the GL
+(transactions/services/journal_blocks.py), [] for a model that is not journalized; ``journal_held`` is
+the one that holds this record, or ''.
 
 ``json_objects`` is every JSON object the model has that this user may see any part of, in the
 model's own order: what a form's json panel lists (Bill, 2026-11-12: list all objects in the
@@ -100,8 +105,12 @@ class FieldRulesView(APIView):
         else:
             denied_edit = []
 
+        from apps.transactions.services import journal_blocks
+        kind = model._meta.model_name
         return api_response(data={
             'model_name': model_name,
+            'journal_blocks': journal_blocks.for_kind(kind),
+            'journal_held': journal_blocks.blocked_by(record, kind) if record is not None else '',
             'id': record.pk if record is not None else None,
             'view': view_fields,
             'edit': edit_fields,
