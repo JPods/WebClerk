@@ -757,10 +757,22 @@ def reverse_gl_entries(instance, reason: str = '', event_id: str | None = None,
 
     Returns the number of reversal GlJournal records created.
     """
-    GlJournal = dj_apps.get_model('accounts', 'GlJournal')
+    created = reverse_gl_rows(instance._meta.model_name, instance.pk, event_id=event_id, accounts=accounts)
+    if created:
+        instance.refresh_from_db(fields=['comments'])     # a reversal dated in a later month noted it there
 
-    source_id = instance.pk
-    source_model = instance._meta.model_name
+    # A GL function reverses GL; it never writes a mark on the source. The unjournalize
+    # command clears dt_journaled (invoice 1050-inv was left journalized with its lock
+    # cleared here: Fable review H11, 2026-09-28).
+
+    return created
+
+
+def reverse_gl_rows(source_model: str, source_id: int, *, event_id: str | None = None, accounts=None,
+                    source: str = 'automation', note: str = '') -> int:
+    """The one place GL rows are reversed: the mirror of each standing row of this source, naming the row it
+    reverses. A record's entry (reverse_gl_entries) and a manual one (manual_entry) both come here. Returns how many."""
+    GlJournal = dj_apps.get_model('accounts', 'GlJournal')
 
     originals = GlJournal.objects.filter(
         source_id=source_id,
@@ -791,8 +803,9 @@ def reverse_gl_entries(instance, reason: str = '', event_id: str | None = None,
             account=orig.account,
             debit=orig.credit,    # original credit becomes reversal debit
             credit=orig.debit,    # original debit becomes reversal credit
-            source='automation',
+            source=source,
             type=orig.type,
+            note=note,
             source_id=source_id,
             source_model=reversal_model,
             event_id=orig.event_id,
@@ -800,12 +813,6 @@ def reverse_gl_entries(instance, reason: str = '', event_id: str | None = None,
             dt_document=orig.dt_document,         # the period of the row it takes back, while it is open
         )
         created += 1
-    instance.refresh_from_db(fields=['comments'])     # a reversal dated in a later month noted it there
-
-    # A GL function reverses GL; it never writes a mark on the source. The unjournalize
-    # command clears dt_journaled (invoice 1050-inv was left journalized with its lock
-    # cleared here: Fable review H11, 2026-09-28).
-
     return created
 
 

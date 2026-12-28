@@ -72,6 +72,8 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'refund': _command('refund'),
     'applied': _command('applied'),                 # cash~applied, invoice~applied: what may be unapplied; writes nothing
     'unapply': _command('unapply'),                 # cash~unapply, invoice~unapply: one application taken back, with a reason (Q787)
+    'journal_entry': _command('journal_entry'),     # gl_account~journal_entry: a balanced manual entry (accounts/services/manual_entry.py)
+    'reverse_entry': _command('reverse_entry'),     # gl_journal~reverse_entry: its exact opposite, linked to it (Q788)
     'receive': _command('receive'),
     # to_<model>: the one way a document is made from a document (Bill, 2026-11-29), each pair a
     # row in the registry (transactions/services/convert/convert.py PAIRS): quote~to_order,
@@ -450,7 +452,7 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
 
 #: Commands that write nothing, or that write their own process comment.
 NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'applied', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
-                             'journalize', 'unjournalize'})
+                             'journalize', 'unjournalize', 'reverse_entry'})
 
 
 def _process_note(ctx, result) -> None:

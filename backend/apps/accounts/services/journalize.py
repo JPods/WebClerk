@@ -30,6 +30,8 @@ from django.db import models, transaction
 logger = logging.getLogger(__name__)
 
 IDA_MAX = 40   # common.models BaseModel.ida
+#: source_model of a manual entry's rows: no record of ours stands behind them.
+MANUAL = 'manual'
 
 
 def journal_ida(kind: str, source_ida) -> str:
@@ -1333,6 +1335,27 @@ def journalize_adjustment(item_id: int, qty: Decimal, cost: Decimal, reason: str
         ]
 
     return {'created': created, 'postings': posting_list, 'batch_id': batch_id}
+
+
+def journalize_manual(postings: list, memo: str) -> dict:
+    """Post an entry a person typed (Bill, 2026-12-28, Q788): ``postings`` is [{account, debit, credit}], checked by
+    manual_entry. The rows share a number, taken from the journal's own sequence, as their source and in their ida.
+    One that does not balance is not written, whoever calls."""
+    from django.db import connection
+    GlJournal = dj_apps.get_model('accounts', 'GlJournal')
+    check = _check_balance({n: p for n, p in enumerate(postings)})
+    if not check['balanced']:
+        raise ValueError(f'The entry does not balance: debits less credits is {check["residual"]}.')
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT nextval(pg_get_serial_sequence(%s, 'id'))", [GlJournal._meta.db_table])
+            number = cursor.fetchone()[0]
+        ida = journal_ida('MJ', number)
+        rows = [GlJournal.objects.create(
+            ida=ida, account=p['account'], debit=float(p['debit']) if p['debit'] else None,
+            credit=float(p['credit']) if p['credit'] else None, source='manual', type='general',
+            source_id=number, source_model=MANUAL, batch_id=ida, note=memo) for p in postings]
+    return {'created': len(rows), 'entry': ida, 'rows': rows}
 
 
 # ---------------------------------------------------------------------------
