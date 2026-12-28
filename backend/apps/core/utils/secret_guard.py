@@ -171,6 +171,31 @@ _CODE_VALUE_RE = re.compile(
 def _is_code_reference(v: str) -> bool:
     return bool(_CODE_VALUE_RE.match(v))
 
+_DIGIT_GROUPS_RE = re.compile(r"\d+(?:[ .\-]\d+)*")
+
+
+def holds_card_number(text: str | None) -> bool:
+    """A payment card's number is in this text: 13 to 19 digits, in one run or in groups, that pass the cards' own
+    check (Luhn). Not part of ``scan``: a long number is an ordinary thing in most text, so a door asks this only of a
+    field where a person may type a card by mistake (cash~settle_refund, audit M4, 2026-12-28)."""
+    for found in _DIGIT_GROUPS_RE.finditer(str(text or "")):
+        groups = re.split(r"[ .\-]", found.group(0))
+        for start in range(len(groups)):
+            digits = ""
+            for group in groups[start:]:
+                digits += group
+                if len(digits) > 19:
+                    break
+                if len(digits) >= 13 and digits[0] in "23456" and _luhn(digits):
+                    return True
+    return False
+
+
+def _luhn(digits: str) -> bool:
+    doubled = [int(d) * (1 + n % 2) for n, d in enumerate(reversed(digits))]
+    return sum(d - 9 if d > 9 else d for d in doubled) % 10 == 0
+
+
 def scan(text: str | None) -> list[Finding]:
     """Return findings for anything in text that looks like a credential. Never the value."""
     if not text or not isinstance(text, str):

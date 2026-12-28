@@ -56,6 +56,10 @@ STAFF_ROLES = ('superuser', 'admin', 'accounting', 'sales', 'production',
 #: The staff who send the books out: the GL for a period, as a file for the accountant (the lead,
 #: 2026-11-27). Every staff role reached GET /wcapi/reports/gl-export/ before.
 ACCOUNTING_ROLES = ('superuser', 'admin', 'accounting')
+#: The staff who charge a card (Bill, 2026-12-28, Q813: "accounting and admin both; sales may charge but not refund";
+#: then "support cards also": support charges as sales does).
+#: A refund, and what a person records of a charge or refund with no clear answer, are ACCOUNTING_ROLES'.
+CARD_CHARGE_ROLES = (*ACCOUNTING_ROLES, 'sales', 'support')
 #: The company's own people (Bill, 2026-11-29: "accounts read everyone, edit only accounting,
 #: admin+" — "everyone" is the employees). Not rep or agent: a rep sells for us from outside, and
 #: an agent works through the roles it is given.
@@ -498,11 +502,22 @@ STAFF_MESSAGE_ACCESS = {
 
 #: Commands a portal person may run; every other command is staff's.
 #: Each one checks for itself whose record it is.
-PORTAL_COMMANDS = frozenset({('cash', 'pay'), ('serial', 'assign'), ('serial', 'claim'),
+PORTAL_COMMANDS = frozenset({('cash', 'pay'), ('cash', 'charge_preview'), ('serial', 'assign'), ('serial', 'claim'),
                              ('action', 'comment')})
 #: Open support actions one portal contact may hold at a time (Bill, 2026-09-28).
 PORTAL_OPEN_ACTIONS = 3
 PORTAL_CLOSED_ACTION_STATUSES = ('complete', 'canceled')
+
+
+def cash_blocks() -> dict:
+    """What each employee role does with payment records (Bill, 2026-12-28, Q822: "production and warehouse, read
+    only"; "accounting, sales and support read and write payment records"). Charging and refunding a card are the
+    commands' own roles (CARD_CHARGE_ROLES, ACCOUNTING_ROLES)."""
+    def block(writes: bool) -> dict:
+        return {'view': ['@all'], 'edit': ['@all'] if writes else [], 'scope': {}, 'create': writes, 'delete': False,
+                'edit_scope': {}}
+    return {**{role: block(True) for role in ('accounting', 'sales', 'support')},
+            **{role: block(False) for role in ('production', 'warehouse')}}
 
 
 def package_blocks() -> dict:
@@ -546,6 +561,8 @@ def default_access(key: str) -> dict:
     roles = {'superuser': full, 'admin': dict(full), 'agent': agent}
     if key == 'package':
         roles = package_blocks()
+    if key == 'cash':
+        roles.update(cash_blocks())
     for own_rows, staff_roles, block in (('log', LOG_STAFF_ROLES, STAFF_LOG_ACCESS),
                                          ('ai_message', MESSAGE_STAFF_ROLES, STAFF_MESSAGE_ACCESS)):
         if key == own_rows:

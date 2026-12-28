@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import { getUI, setUI } from '@/utils/contactUI';
 import { useAppSelector } from '../../store/hooks';
+import { usePermissions } from '../../context/PermissionsContext';
 import type { DraftGetter } from '../../hooks/useFormDraft';
 import { useDispatch } from 'react-redux';
 import { showToast } from '../../store/slices/toastSlice';
@@ -125,6 +126,10 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   }, [dateFrom, dateTo, staffFilter, queryFilters]);
 
   const db = useDataBrowser(isAuthenticated, defaultModel, extraFilters);
+  const { hasModelAccess } = usePermissions();
+  // As the server's create right: a role that reads a model and makes none of it is not offered Add (Q822).
+  const mayAdd = !!db.selectedModel && hasModelAccess(db.selectedModel, 'create');
+  const mayChange = !!db.selectedModel && hasModelAccess(db.selectedModel, 'edit');
 
   // Emit date range event for DDCardDashboard to re-tally cards
   useEffect(() => {
@@ -252,7 +257,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   const [detailMayEdit, setDetailMayEdit] = useState<boolean | undefined>(undefined); // the form's may_edit, once read
   // Edit-in-list (Bill, 2026-10-31): offered only when the company turns it on
   // (company profile prefs.behavior.edit_in_list); off each time a model's list opens.
-  const editInListOffered = useAppSelector((s) => s.company.behavior?.edit_in_list === true);
+  const editInListOffered = useAppSelector((s) => s.company.behavior?.edit_in_list === true) && mayChange;
   const [editInList, setEditInList] = useState(false);
   useEffect(() => { setEditInList(false); }, [db.selectedModel]);
   const dispatch = useDispatch();
@@ -405,7 +410,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   // record on the server (the model's Setting defaults, then its hooks, marked config.is_new)
   // and hands it back; selecting its id opens it in db.detail, in the current view's form.
   const addRecord = useCallback(async () => {
-    if (!db.selectedModel) return;
+    if (!mayAdd) return;
     try {
       const { newRecord } = await import('@/api/wcapi');
       const made = await newRecord(db.selectedModel);
@@ -414,7 +419,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
       console.error('[AddRecord] error:', err);
       alert('Add failed: ' + (err?.message || JSON.stringify(err)));
     }
-  }, [db.selectedModel, db.fetchRecords, db.setSelectedId]);
+  }, [mayAdd, db.selectedModel, db.fetchRecords, db.setSelectedId]);
 
   // Keyboard shortcuts
   React.useEffect(() => {
@@ -711,7 +716,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
           <ToolbarIcon action={TB.omit} title="Omit Selected" active={db.subsetMode === 'omit'} onClick={() => db.setSubsetMode(db.subsetMode === 'omit' ? 'all' : 'omit')} />
           <ToolbarIcon action={TB.print} title="Reports" onClick={() => setShowReportsDialog(db.selectedId ? 'detail' : 'list')} />
           {/* Apply to Selection — bulk set field values on selected rows */}
-          {db.selectedRowIds.size > 0 && (
+          {mayChange && db.selectedRowIds.size > 0 && (
             <select
               className="db-apply-select"
               value=""
@@ -832,7 +837,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
           <Btn small variant="ghost" onClick={() => setShowReassignDialog(true)}>
             Reassign{db.selectedRowIds.size > 0 ? ` (${db.selectedRowIds.size})` : ''}
           </Btn>
-          <ToolbarIcon action={TB.addRecord} title={`Add ${db.modelLabel || 'Record'} (⌘N)`} disabled={!db.selectedModel} onClick={() => addRecord()} />
+          {mayAdd && <ToolbarIcon action={TB.addRecord} title={`Add ${db.modelLabel || 'Record'} (⌘N)`} onClick={() => addRecord()} />}
           {editInListOffered && (
             <label data-wc="db-edit-in-list" className={`db-edit-in-list${editInList ? ' db-edit-in-list--on' : ''}`}
               title="Double-click a cell to edit it; each change saves when you leave the cell. Enter: down, Tab: right, Esc: cancel.">
@@ -861,7 +866,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
           <>
             <div className="db-toolbar-divider" />
             <div data-wc="db-detail-toolbar" className="db-list-toolbar" data-zone="db.DetailToolbar | .db-detail-toolbar | DataBrowser.tsx" style={{ gap: 4, width: detailWidth, maxWidth: DETAIL_MAX, flexShrink: 0 }}>
-              <ToolbarIcon action={TB.addRecord} title="Add New Record" onClick={() => addRecord()} />
+              {mayAdd && <ToolbarIcon action={TB.addRecord} title="Add New Record" onClick={() => addRecord()} />}
               <ToolbarIcon action={TB.save} title="Save" disabled={!detailIsEditing && !db.isDirty} onClick={() => {
                 if (detailSaveRef.current) { detailSaveRef.current(); }
                 else { db.handleSaveRecord(); }

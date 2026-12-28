@@ -43,6 +43,8 @@ time_rule = importlib.import_module('apps.transactions.migrations.0073_time_role
 def ruling(model):
     if model in time_rule.MODELS:
         return {r: time_rule.editor() for r in time_rule.EMPLOYEE_ROLES}
+    if model == 'cash':                              # ruled again after 0080 (Q822, 2026-12-28)
+        return access.cash_blocks()
     return employee_rule.employee_blocks(model)
 
 

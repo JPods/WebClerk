@@ -60,7 +60,8 @@ class Gateway(FakeGateway):
 
 
 #: What Spreedly says of the card beside its last four digits: none of it is kept.
-CARD = {'last_four_digits': '4242', 'card_type': 'zz-visa', 'month': 12, 'year': 2031, 'fingerprint': 'fp' + 'a1' * 12}
+#: The year is longer than any timestamp or amount: 2031 was found by chance in the time of an audit entry.
+CARD = {'last_four_digits': '4242', 'card_type': 'zz-visa', 'month': 12, 'year': 20312031203120312031, 'fingerprint': 'fp' + 'a1' * 12}
 
 
 @pytest.fixture
@@ -91,7 +92,7 @@ def spreedly(monkeypatch):
         return answer
     monkeypatch.setattr(spreedly_gateway.requests, 'request', request)
     monkeypatch.setattr(cash_commands, '_gateway',
-                        lambda: spreedly_gateway.SpreedlyService('env', secret, gateway_token))
+                        lambda: spreedly_gateway.SpreedlyService('env', secret, gateway_token, currency='USD'))
     return says
 
 
@@ -269,7 +270,7 @@ def test_the_token_is_kept_nowhere_and_shown_nowhere(client, django_user_model, 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize('errors', [True, False], ids=['worded', 'unworded'])
-@pytest.mark.parametrize('status, cash_status', [(500, 'processing'), (422, 'failed'), (200, 'failed')])
+@pytest.mark.parametrize('status, cash_status', [(500, 'charge-unknown'), (422, 'failed'), (200, 'failed')])
 def test_a_refusal_that_quotes_the_token_is_passed_on_without_it(
         client, django_user_model, invoice, spreedly, caplog, status, cash_status, errors):
     """The gateway failing, refusing and declining, each in words that hold the card's token and the company's."""
@@ -284,8 +285,9 @@ def test_a_refusal_that_quotes_the_token_is_passed_on_without_it(
 
     said = 'The card [key removed] on [key removed] said so'
     noted = [e['details'].get('message', '') for e in cash.metadata['audit_trail']]
-    if status == 500:                            # it may have charged: kept for a person, and the payer told nothing
-        assert said in noted[-1] and answer.json()['data']['result']['message'] == ''
+    if status == 500:                            # it may have charged: kept for a person, and the payer told not to pay again
+        told = answer.json()['data']['result']['message']
+        assert said in noted[-1] and 'Do not pay again' in told and said not in told
     else:
         assert said in answer.json()['data']['result']['message']
     assert (said in caplog.text) == (status != 200)
@@ -419,7 +421,7 @@ def _of_the_card(cash):
     [row] = [row for table, row in _rows_holding(cash.uuid) if table == Cash._meta.db_table and row['id'] == cash.pk]
     return {name: _paths_holding(row, text) for name, text in {
         'charge': cash.gateway_transaction_id, 'processor': cash.gateway_payment_intent_id,
-        'type': CARD['card_type'], 'fingerprint': CARD['fingerprint'], 'year': '2031',
+        'type': CARD['card_type'], 'fingerprint': CARD['fingerprint'], 'year': str(CARD['year']),
         'code': 'ZQ7K2X', 'funding': 'zz-credit'}.items()}
 
 
@@ -602,7 +604,7 @@ def test_with_dual_pricing_on_a_card_pay_carries_the_surcharge(
     cash_id, token = _card_cash(client, invoice), card_token()
     Cash.objects.filter(pk=cash_id).update(method=saved_as)
     paid = _pay(client, django_capture_on_commit_callbacks, cash_id,
-                {'amount': '100.00', 'payment_method_token': token, **sent})
+                {'amount': '100.00', 'payment_method_token': token, 'charged': 103.5, **sent})
     assert paid.status_code == 200, paid.content
     assert gateway.purchases == [(token, 10350, f'wc3-{cash_id}')]
     cash = Cash.objects.get(pk=cash_id)
@@ -639,7 +641,7 @@ def _card_path_writes():
 def test_the_card_path_writes_what_this_test_says_it_does():
     assert _card_path_writes() == {
         'purpose': {'connection-payservice', 'payment'}, 'method': {'card'}, 'gateway': {'spreedly'},
-        'status': {'processing', 'complete', 'failed', 'refunded', 'partially-refunded'}}
+        'status': {'processing', 'complete', 'failed', 'refunded', 'partially-refunded', 'refund-unknown', 'charge-unknown'}}
 
 
 def test_an_installation_lists_every_value_the_card_path_writes(installed):
@@ -752,7 +754,7 @@ BEFORE = {
 }
 ADDED = {'purpose': ['connection-payservice', 'payment'],
          'method': ['small-balance', 'manual', 'fx-gain', 'fx-loss'],
-         'status': ['processing', 'failed', 'refunded', 'partially-refunded']}
+         'status': ['processing', 'failed', 'refunded', 'partially-refunded', 'refund-unknown', 'charge-unknown']}
 
 
 CARD_OPTION = {'label': 'card', 'value': 'card'}
@@ -764,14 +766,15 @@ def upgrade(db):
     from django.apps import apps
     from apps.core.models import Setting
     from apps.core.services import definition
-    forward = importlib.import_module(
-        'apps.transactions.migrations.0080_cash_lists_what_the_program_writes').forward
+    forwards = [importlib.import_module(f'apps.transactions.migrations.{name}').forward for name in (
+        '0080_cash_lists_what_the_program_writes', '0089_cash_lists_a_refund_nobody_answered')]
     cash = Setting.objects.filter(purpose='wc:model', parent_model='cash')
 
     def run(lists=None, **more):
         if lists is not None:
             cash.update(config={**cash.get().config, 'selectlists': lists, **more})
-        forward(apps, None)
+        for forward in forwards:
+            forward(apps, None)
         definition.clear('cash')
         return getattr(cash.first(), 'config', None)
     yield run

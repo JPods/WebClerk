@@ -45,16 +45,17 @@ def test_unapply_names_the_person_and_only_undoes_this_documents_own(books, buye
     cash = Cash.objects.create(security_level=1, amount='60', method='check', status='complete', customer_id=buyer.pk)
     pending = apply_cash_to_invoice(cash.pk, invoice.pk, 60)['pending_id']
 
-    assert _code(books, 'unapply', 'invoice', other.pk, {'pending_id': pending}) == (404, 'not_found')
+    why = {'application': pending, 'reason': 'wrong invoice'}
+    assert _code(books, 'unapply', 'invoice', other.pk, why) == (404, 'application_not_here')
     sales = Actor(user=login('sales')[0])
-    assert _code(sales, 'unapply', 'invoice', invoice.pk, {'pending_id': pending})[0] == 403
+    assert _code(sales, 'unapply', 'invoice', invoice.pk, why)[0] == 403
 
-    out = run_command(books, 'unapply', 'invoice', invoice.pk, {'pending_id': pending, 'reason': 'wrong invoice'})
+    out = run_command(books, 'unapply', 'invoice', invoice.pk, why)
     invoice.refresh_from_db(), cash.refresh_from_db()
     assert (invoice.totals['received'], invoice.totals['balance'], cash.available) == (0, 100.0, 60)
     reversal = Pending.objects.get(changes__reverses=pending)
-    assert reversal.changes['acted_by'] == books.user_id and out['reversal_id'] == reversal.pk
-    assert _code(books, 'unapply', 'invoice', invoice.pk, {'pending_id': pending}) == (409, 'unapply_refused')
+    assert reversal.changes['acted_by'] == books.user_id and out['unapplied'] == 60
+    assert _code(books, 'unapply', 'invoice', invoice.pk, why) == (404, 'application_not_here')
 
 
 def test_a_bills_payment_is_unapplied_on_the_bill(books):
@@ -63,9 +64,34 @@ def test_a_bills_payment_is_unapplied_on_the_bill(books):
     ReceiptLine.objects.create(receipt=bill, item={'description': 'Freight'}, quantity={'active': 1}, cost={'unit': 25})
     cash = Cash.objects.create(security_level=1, type='cash-out', amount='25', method='check', status='complete', vendor_id=mill.pk)
     pending = apply_cash_to_receipt(cash.pk, bill.pk, 25)['pending_id']
-    run_command(books, 'unapply', 'receipt', bill.pk, {'pending_id': pending})
+    listed, = run_command(books, 'applied', 'receipt', bill.pk, {})['applications']
+    assert (listed['application'], listed['cash_id'], listed['amount']) == (pending, cash.pk, 25)
+    assert _code(books, 'unapply', 'receipt', bill.pk, {'application': pending}) == (400, 'reason_required')
+    run_command(books, 'unapply', 'receipt', bill.pk, {'application': pending, 'reason': 'wrong bill'})
     bill.refresh_from_db()
     assert (bill.totals['paid'], bill.totals['balance']) == (0, 25.0)
+
+
+def test_a_bill_locked_by_hand_refuses_it_from_the_bill_and_from_the_cash_alike(books):
+    """Q820 (Bill, 2026-12-28): an admin unlocks it first."""
+    mill = Vendor.objects.create(security_level=1, company='Mill')
+    bill = Receipt.objects.create(security_level=1, vendor_id=mill.pk, terms='N30')
+    ReceiptLine.objects.create(receipt=bill, item={'description': 'Freight'}, quantity={'active': 1}, cost={'unit': 25})
+    cash = Cash.objects.create(security_level=1, type='cash-out', amount='25', method='check', status='complete', vendor_id=mill.pk)
+    pending = apply_cash_to_receipt(cash.pk, bill.pk, 25)['pending_id']
+    lock = {'dt': 1, 'by': {'name': 'Ann'}, 'reason': 'zz', 'status_before': bill.status}
+    Receipt.objects.filter(pk=bill.pk).update(metadata={'health': {'lock': lock}}, status='locked')
+    said = set()
+    for command, model, pk in (('unapply', 'receipt', bill.pk), ('unapply', 'cash', cash.pk)):
+        with pytest.raises(Refused) as refused:
+            run_command(books, command, model, pk, {'application': pending, 'reason': 'wrong bill'})
+        assert refused.value.code == 'document_locked', (command, model)
+        said.add(refused.value.message)
+    assert len(said) == 1
+    Receipt.objects.filter(pk=bill.pk).update(metadata={}, status=bill.status)
+    run_command(books, 'unapply', 'cash', cash.pk, {'application': pending, 'reason': 'wrong bill'})
+    bill.refresh_from_db()
+    assert bill.totals['balance'] == 25.0
 
 
 def test_a_credit_moves_as_the_person_and_only_where_it_may(books, buyer):

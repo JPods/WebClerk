@@ -12,8 +12,8 @@ Exempt on purpose — these are the places a password is supposed to go, and the
     no read shows it (sync/services/athena_auth.keep_token)
   - connection~keep_keys, exactly: a company's own keys, kept in the same place
     (sync/services/connection_key_commands.py)
-  - cash~pay, exactly, and of its body only the name payment_method_token: the card form's reference to a
-    card the gateway holds, which the pay sends on to the gateway (transactions/services/cash/
+  - cash~pay and cash~charge_preview, exactly, and of the body only the name payment_method_token: the card form's reference to a
+    card the gateway holds, which they send on to the gateway (transactions/services/cash/
     cash_commands.py; Bill, 2026-12-27, Q756). The name is not held against it; what it holds is still read
     as any text is, and every other name in that body is scanned as anywhere else
   - the ciphertext of a bundle sent to /wcapi/sync/receive/ (encrypted_payload.encrypted): random
@@ -36,7 +36,7 @@ logger = logging.getLogger("secret_guard")
 SCANNED_METHODS = {"POST", "PUT", "PATCH"}
 EXEMPT_PATH_PARTS = ("/token", "login", "password", "/logout")
 CREDENTIAL_DOOR = re.compile(r"/wcapi/connection/[0-9]+/(?:athena_token|keep_keys)/")      # fullmatch
-CARD_PAY_DOOR = re.compile(r"/wcapi/cash/[0-9]+/pay/")                                     # fullmatch
+CARD_PAY_DOOR = re.compile(r"/wcapi/cash/[0-9]+/(?:pay|charge_preview)/")                  # fullmatch
 CARD_PAY_KEY = "payment_method_token"
 BUNDLE_DOOR = "/wcapi/sync/receive/"
 PASSWORD_FORM_KEYS = {

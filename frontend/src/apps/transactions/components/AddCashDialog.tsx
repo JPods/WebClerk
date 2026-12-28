@@ -11,7 +11,7 @@
  * customer's cash paid out is listed, and what is applied to the memo is negative, as it is (Bill, 2026-12-20).
  * Replaces CashDialog and AddCashModal, which sent non-fields (cash_method_id, notes).
  * "Charge a card" (invoice only; never for reps — Bill, 2026-09-26) opens SpreedlyCardForm:
- * processGatewayCash makes a connection-payservice Cash, then pays it through the gateway.
+ * startCardCash makes a connection-payservice Cash, then payCardCash pays it through the gateway.
  */
 import ValueLabel from '@/components/common/ValueLabel';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -23,6 +23,7 @@ import SpreedlyCardForm from './SpreedlyCardForm';
 import { useAppSelector } from '@/store/hooks';
 import { showToast } from '@/store/slices/toastSlice';
 import { formatCurrency } from '@/utils/stringUtils';
+import { isCardChargeLogin } from '@/utils/adminLogin';
 
 type CashDocument = 'order' | 'invoice' | 'receipt';
 
@@ -67,10 +68,8 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
   // would post a disbursement that never happened).
   const canWriteOff = model === 'invoice' && balance >= 0;
   const isCredit = model === 'invoice' && balance < 0;
-  // Reps do not take card payments at this time (Bill, 2026-09-26).
-  const role = useAppSelector((state) => state.auth.user?.role);
-  const isRep = role === 'rep';
-  const canCharge = model === 'invoice' && !isRep && balance > 0;
+  const mayCharge = useAppSelector((state) => isCardChargeLogin(state.auth.user));
+  const canCharge = model === 'invoice' && mayCharge && balance > 0;
   const [charging, setCharging] = useState(false);
   const [chargeAmount, setChargeAmount] = useState('');
   useEffect(() => { if (isOpen) { setCharging(false); setChargeAmount(balance > 0 ? String(balance) : ''); } },

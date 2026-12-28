@@ -435,7 +435,6 @@ def accrue_commission(invoice_id: int) -> dict:
 
     Returns: {created: int, entries: [{rep, account, debit, credit}]}
     """
-    GlJournal = dj_apps.get_model('accounts', 'GlJournal')
     Invoice = dj_apps.get_model('transactions', 'Invoice')
     header = Invoice.objects.get(pk=invoice_id)
     if not header.dt_journaled:
@@ -477,6 +476,7 @@ def accrue_commission(invoice_id: int) -> dict:
                     pass
 
             from apps.accounts.services.chart import role_account
+            from apps.accounts.services.gl_posting import post
             from apps.accounts.services.journalize import journal_ida
             # Resolution: invoice.commission.gl → rep.gl_accounts → commission_config → gl_account_defaults → hardcoded
             comm_expense = (
@@ -500,34 +500,13 @@ def accrue_commission(invoice_id: int) -> dict:
             ida = journal_ida('CM', header.ida)
             rep_meta = {'rep_id': rep_id, 'rep_ida': rep.get('rep_ida', ''), 'rep_name': rep_name}
 
-            # Commission Expense debit
-            GlJournal.objects.create(
-                ida=ida,
-                account=comm_expense,
-                debit=amount,
-                credit=None,
-                source='automation',
-                type='general',
-                source_id=invoice_id,
-                source_model='invoice_commission',
-                metadata=rep_meta,
-            )
-            entries.append({'rep': rep_name, 'account': comm_expense, 'debit': amount, 'credit': 0})
-
-            # Commission Payable credit
-            GlJournal.objects.create(
-                ida=ida,
-                account=comm_payable,
-                debit=None,
-                credit=amount,
-                source='automation',
-                type='general',
-                source_id=invoice_id,
-                source_model='invoice_commission',
-                metadata=rep_meta,
-            )
-            entries.append({'rep': rep_name, 'account': comm_payable, 'debit': 0, 'credit': amount})
-            created += 2
+            sides = ((comm_expense, 'debit'), (comm_payable, 'credit'))
+            created += len(post([
+                dict(ida=ida, account=account, source='automation', type='general', source_id=invoice_id,
+                     source_model='invoice_commission', metadata=rep_meta, **{side: amount})
+                for account, side in sides]))
+            entries += [{'rep': rep_name, 'account': account, 'debit': 0, 'credit': 0, side: amount}
+                        for account, side in sides]
 
         # Mark accrued
         comm['accrued'] = True

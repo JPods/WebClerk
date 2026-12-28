@@ -32,6 +32,7 @@ import { useRecordForm, ORGS_WITH_CONTACTS, refusalMessage, type RecordFormActio
 import type { DraftGetter } from '@/hooks/useFormDraft';
 import { stashClosedDraft } from '@/hooks/closedDrafts';
 import { registerToastAction } from '@/utils/toastActions';
+import { isAccountingLogin } from '@/utils/adminLogin';
 import { COMMUNICATION_FIELDS, communicationField } from '@/utils/communicationFields';
 import { selectCompanyInfo, selectLogos } from '@/store/slices/companySlice';
 import { madeDocument, type MadeDocument } from '@/apps/transactions/utils/madeDocument';
@@ -351,7 +352,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
           userRole={authUser?.role}
           designMode={designMode}
           onEdit={form.startEdit}
-          onAddNew={form.addNew}
+          onAddNew={hasModelAccess(modelName, 'create') ? form.addNew : undefined}
           onSave={form.save}
           onCancel={form.cancel}
           onClose={handleClose}
@@ -361,7 +362,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
           onWorkflowRefresh={form.fetchData}
           // Money with some left: apply it across the customer's open invoices (one check, many), or
           // cash paid out to them across their credit memos
-          onApplyCash={modelName === 'cash' && Number(data?.available) > 0 && (data?.type === 'cash-in' || data?.customer)
+          onApplyCash={modelName === 'cash' && isAccountingLogin(authUser) && Number(data?.available) > 0 && (data?.type === 'cash-in' || data?.customer)
             ? () => windowManager.ensureWindow(`/transactions/apply-cash?cash=${data.id}`, 'Apply Cash') : undefined}
         />
       )}

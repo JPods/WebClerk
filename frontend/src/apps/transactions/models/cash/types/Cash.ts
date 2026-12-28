@@ -13,7 +13,9 @@ export type CashStatus =
   | 'failed'
   | 'canceled'
   | 'refunded'
-  | 'partially-refunded';
+  | 'partially-refunded'
+  | 'refund-unknown'
+  | 'charge-unknown';
 
 export type CashGateway = 'manual' | 'stripe' | 'paypal' | 'spreedly';
 

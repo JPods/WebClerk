@@ -17120,11 +17120,9 @@
               "view": [
                 "@all"
               ],
-              "edit": [
-                "@all"
-              ],
+              "edit": [],
               "scope": {},
-              "create": true,
+              "create": false,
               "delete": false,
               "edit_scope": {}
             },
@@ -17132,11 +17130,9 @@
               "view": [
                 "@all"
               ],
-              "edit": [
-                "@all"
-              ],
+              "edit": [],
               "scope": {},
-              "create": true,
+              "create": false,
               "delete": false,
               "edit_scope": {}
             },
@@ -18163,6 +18159,14 @@
             {
               "label": "partially-refunded",
               "value": "partially-refunded"
+            },
+            {
+              "label": "refund-unknown",
+              "value": "refund-unknown"
+            },
+            {
+              "label": "charge-unknown",
+              "value": "charge-unknown"
             }
           ],
           "gateway": [

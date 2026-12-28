@@ -27,6 +27,9 @@ class TransactionsConfig(AppConfig):
         # An invoice's money: apply_balance by rule (services/cash/invoice_commands.py).
         from .services.cash import invoice_commands
         invoice_commands.register()
+        # Applied money taken back off a document, with a reason (services/cash/unapply_commands.py).
+        from .services.cash import unapply_commands
+        unapply_commands.register()
 
         # A sale's commission from its customer's reps (services/pricing/commission_compute.py).
         from .services.pricing import commission_compute

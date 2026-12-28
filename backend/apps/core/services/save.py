@@ -144,7 +144,7 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
         from apps.core.services.role_filter import can_create
         if not can_create(actor, model_key):
             raise Refused(403, 'create_not_permitted',
-                          f'Your role may not create {model_key} records.',
+                          f'Your role may not create {model_key} records. Ask someone whose role does.',
                           {'model_name': model_key})
 
     # Row-level edit rights: wide visibility, narrow edit.
@@ -305,8 +305,10 @@ SERVER_KEPT_LEAVES = {
     **{m: ('allocations.spread', 'totals.unallocated', 'dt_completed', 'config.signoff')
        for m in ('invoice', 'order', 'purchase', 'quote', 'workorder')},
     # What is left to apply is the amount less the applications (cash_pending.available_by_journal). The
-    # audit trail, the amount held for the gateway's answer and the card's reference are what pay wrote.
-    'cash': ('available', 'metadata.audit_trail', 'metadata.payservice', 'refs.card'),
+    # audit trail, the amount held for the gateway's answer and the card's reference are what pay wrote; the
+    # refund that is out and the refunds made, what refund and settle_refund wrote (Q789).
+    'cash': ('available', 'metadata.audit_trail', 'metadata.payservice', 'metadata.refund_asked', 'metadata.refunds',
+             'refs.card'),
     # Which agent of this installation the login is (core/services/agent_logins.py): doors open by it.
     'contact': ('config.agent',),
     # A package is its commands' to write (order~pack, package~tracking, ~insure, ~void); a save changes
