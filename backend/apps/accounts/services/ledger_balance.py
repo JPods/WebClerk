@@ -793,10 +793,9 @@ def reverse_gl_rows(source_model: str, source_id: int, *, event_id: str | None =
     if not standing:
         return 0  # nothing posted, or everything posted is already reversed
 
-    created = 0
-    for orig in standing:
-        # Swap debit↔credit
-        GlJournal.objects.create(
+    from apps.accounts.services.gl_posting import post
+    return len(post([
+        dict(                         # Swap debit↔credit
             # The same document reference as the line it reverses: the pair reads together,
             # told apart by side and source_model. Unset, the ida fell back to the row id.
             ida=orig.ida,
@@ -811,9 +810,7 @@ def reverse_gl_rows(source_model: str, source_id: int, *, event_id: str | None =
             event_id=orig.event_id,
             reversal_of=orig.pk,
             dt_document=orig.dt_document,         # the period of the row it takes back, while it is open
-        )
-        created += 1
-    return created
+        ) for orig in standing], mends=standing))
 
 
 def _record_ledger_sync(invoice, ledger_records) -> None:

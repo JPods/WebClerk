@@ -267,12 +267,11 @@ def check_pendings(stuck_minutes=STUCK_MINUTES, item_id=None) -> tuple[list, dic
 
 
 def check_cash_available(org_id=None, cash_id=None) -> list:
-    """Every Cash: stored ``available`` == amount − Σ applied AR + Σ applied AP − refunds,
+    """Every Cash: stored ``available`` == amount − surcharge − Σ applied AR + Σ applied AP − refunds,
     and the Pendings never take it past zero (``cash.overspent``). The creation check under
     the cash row lock refuses an overspend; this warns when any path wrote one anyway —
     Rule 10: an applier never refuses, so the warning is the fail-safe (Bill, 2026-09-25)."""
-    from apps.transactions.services.cash.cash_pending import _applied, refunded
-    from apps.transactions.services.cash.cash_pending_receipt import _applied as _applied_ap
+    from apps.transactions.services.cash.cash_pending import available_by_journal, surcharge_in
     Cash = dj_apps.get_model('transactions', 'Cash')
     qs = Cash.objects.all()
     if org_id:
@@ -281,10 +280,9 @@ def check_cash_available(org_id=None, cash_id=None) -> list:
         qs = qs.filter(pk=cash_id)
     findings = []
     for cash in qs.order_by('pk'):
-        expect = ((_d(cash.amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
-                   - refunded(cash)) if cash.holds_money else Decimal('0'))
+        expect = available_by_journal(cash)
         have = _d(cash.available)
-        amount = _d(cash.amount)
+        amount = _d(cash.amount) - surcharge_in(cash)
         if expect and amount and (expect > 0) != (amount > 0):
             findings.append(_finding(
                 'cash.overspent', 'cash', cash.pk,

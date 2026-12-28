@@ -390,7 +390,7 @@ def record_outcome(cash_id: int, *, state: str, txn: Dict[str, Any]) -> Optional
     recorded. A failure rolls everything back, to be settled again by the next arrival."""
     from apps.core.models.pending import Pending
     from apps.transactions.models import Cash
-    from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice
+    from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice, surcharge_in
 
     cash = Cash.objects.select_for_update().get(pk=cash_id)
     event_id = txn.get('token') or cash.gateway_transaction_id or f'cash-{cash.pk}'
@@ -424,8 +424,8 @@ def record_outcome(cash_id: int, *, state: str, txn: Dict[str, Any]) -> Optional
     cash.status = 'complete'
     cash.dt_processed = timezone.now()
     # The money arrived: nothing could apply while it was processing (holds_money was
-    # false), so all of it is available. Left at 0, every card payment read as drift (Fable).
-    cash.available = _d(cash.amount)
+    # false), so all of it but the surcharge is available. Left at 0, every card payment read as drift (Fable).
+    cash.available = _d(cash.amount) - surcharge_in(cash)
     cash.gateway_response = {'succeeded': True, 'spreedly_token': event_id,
                              'gateway_transaction_id': txn.get('gateway_transaction_id', ''),
                              'message': txn.get('message', '')}
@@ -583,12 +583,13 @@ def record_refund(cash_id: int, cents: int, *, event_id: str,
 @transaction.atomic
 def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = None) -> Decimal:
     """Take a recorded refund off the documents it was applied to. Money the Cash still
-    held unapplied is refunded first; only the rest was on a document. Returns what was
-    reversed."""
+    held unapplied is refunded first; only the rest was on a document. The surcharge was on
+    none, and goes back last (cash_pending.refund_split). Returns what was reversed."""
     from apps.transactions.models import Cash
     from apps.transactions.services.cash import cash_door
     from apps.transactions.services.cash.cash_pending import (_applied,
-                                                              refresh_cash_available)
+                                                              refresh_cash_available, refund_split,
+                                                              surcharge_in)
     from apps.transactions.services.cash.cash_pending_receipt import _applied as _applied_ap
 
     cash = Cash.objects.select_for_update().get(pk=cash_id)
@@ -598,9 +599,11 @@ def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = Non
         return Decimal('0')
     other = sum(int(r.get('amount_cents') or 0) for r in refunds
                 if r is not entry) / Decimal(100)
-    unapplied = (_d(cash.amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
-                 - other)
-    left = _d(entry['amount_cents']) / 100 - max(unapplied, Decimal('0'))
+    before = refund_split(cash, other)[0]
+    owed = refund_split(cash, other + _d(entry['amount_cents']) / 100)[0] - before
+    unapplied = (_d(cash.amount) - surcharge_in(cash) - _applied(cash_id=cash.pk)
+                 + _applied_ap(cash_id=cash.pk) - before)
+    left = owed - max(unapplied, Decimal('0'))
     reversed_total = Decimal('0')
     for n, application in enumerate(reversed(cash_door._applications(cash_id=cash.pk))):
         if left <= 0:

@@ -19,6 +19,7 @@ from decimal import Decimal
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
+from apps.accounts.services.gl_posting import post
 from apps.core.services import named_backup
 
 REASON = 'GL by layer (Bill, 2026-09-30): a PO posts nothing; COGS comes from the layers'
@@ -109,10 +110,10 @@ class Command(BaseCommand):
         for row in rows.order_by('id'):
             if row.pk in reversed_ids:
                 continue
-            GlJournal.objects.create(ida=row.ida, account=row.account, debit=row.credit, credit=row.debit,
-                                     source='automation', type=row.type, source_id=row.source_id,
-                                     source_model='purchase_reversal', event_id=row.event_id,
-                                     reversal_of=row.pk, note=f'Orphan (purchase deleted): {REASON}'[:255])
+            post([dict(ida=row.ida, account=row.account, debit=row.credit, credit=row.debit,
+                       source='automation', type=row.type, source_id=row.source_id,
+                       source_model='purchase_reversal', event_id=row.event_id,
+                       reversal_of=row.pk, note=f'Orphan (purchase deleted): {REASON}'[:255])], mends=[row])
             done.append(f'row {row.pk} of deleted purchase {row.source_id} on {row.account} reversed')
         return done or ['no orphan purchase rows']
 
@@ -171,12 +172,10 @@ class Command(BaseCommand):
             amount = amount.quantize(Decimal('0.01'))
             if amount >= 0:
                 continue
-            for acct, debit, credit in ((account, -amount, None), (opening, None, -amount)):
-                GlJournal.objects.create(ida=ida, account=acct, debit=float(debit) if debit else None,
-                                         credit=float(credit) if credit else None, source='automation',
-                                         type='inventory', source_id=source_id, source_model='adjustment',
-                                         event_id='opening-reclass',
-                                         note='Adjusted stock the books opened with: to opening equity')
+            post([dict(ida=ida, account=acct, source='automation', type='inventory', source_id=source_id,
+                       source_model='adjustment', event_id='opening-reclass',
+                       note='Adjusted stock the books opened with: to opening equity', **{side: float(-amount)})
+                  for acct, side in ((account, 'debit'), (opening, 'credit'))])
             done.append(f'adjustment {ida}: {-amount:.2f} inventory credit moved to opening equity')
         return done or ['no legacy adjustment']
 
@@ -212,12 +211,10 @@ class Command(BaseCommand):
         inventory_accounts = set(GlAccount.objects.filter(used_for='inventory').values_list('ida', flat=True))
         opening = _role('opening_balance_equity', used_by='restate_gl_by_layer')
 
-        def _post(invoice, account, debit, credit, event_id, note):
-            GlJournal.objects.create(
-                ida=journal_ida('SJ', invoice.ida), account=account,
-                debit=float(debit) if debit else None, credit=float(credit) if credit else None,
-                source='automation', type='sales', source_id=invoice.pk, source_model='invoice',
-                event_id=event_id, note=note)
+        def _post(invoice, debit, credit, amount, event_id, note):
+            post([dict(ida=journal_ida('SJ', invoice.ida), account=account, source='automation', type='sales',
+                       source_id=invoice.pk, source_model='invoice', event_id=event_id, note=note,
+                       **{side: float(amount)}) for account, side in ((debit, 'debit'), (credit, 'credit'))])
 
         done = []
         for invoice in Invoice.objects.filter(dt_journaled__gt=0).order_by('pk'):
@@ -229,9 +226,8 @@ class Command(BaseCommand):
                     if not cost:
                         continue
                     gls = _get_item_gls(item_id) if item_id else {}
-                    _post(invoice, gls.get('cogs') or _role('cost_of_goods_sold'), cost, None,
-                          'cogs-by-layer', 'COGS restated from the layers')
-                    _post(invoice, gls.get('inventory') or _role('inventory'), None, cost,
+                    _post(invoice, gls.get('cogs') or _role('cost_of_goods_sold'),
+                          gls.get('inventory') or _role('inventory'), cost,
                           'cogs-by-layer', 'COGS restated from the layers')
                     posted += cost
                 InventoryMovement.objects.filter(pk__in=[m.pk for m in movements]).update(dt_journaled=_now_ms())
@@ -250,9 +246,7 @@ class Command(BaseCommand):
             for account, amount in net.items():
                 amount = amount.quantize(Decimal('0.01'))
                 if amount < 0:                     # inventory credited for goods never posted in
-                    _post(invoice, account, -amount, None, 'opening-reclass',
-                          'Sold from stock the books opened with: to opening equity')
-                    _post(invoice, opening, None, -amount, 'opening-reclass',
+                    _post(invoice, account, opening, -amount, 'opening-reclass',
                           'Sold from stock the books opened with: to opening equity')
                     moved += -amount
             done.append(f'invoice {invoice.ida}: before layers; COGS stands, {moved:.2f} inventory credit '

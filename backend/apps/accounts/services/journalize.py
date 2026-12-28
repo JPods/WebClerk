@@ -26,6 +26,8 @@ import time
 from django.apps import apps as dj_apps
 from django.db import models, transaction
 
+from apps.accounts.services.gl_posting import answers_unbalanced, post
+
 
 logger = logging.getLogger(__name__)
 
@@ -173,7 +175,7 @@ def force_to_balance(
     }
 
     with transaction.atomic():
-        GlJournal.objects.create(
+        post([dict(
             ida=ida,
             account=adj_account,
             debit=float(amount) if side == 'debit' else None,
@@ -185,7 +187,7 @@ def force_to_balance(
             batch_id=batch_id,
             note=f'Force-to-balance: {user_statement.strip()[:200]}',
             metadata=audit_record,
-        )
+        )], mends=existing)
 
         # Write audit trail to source transaction
         model_map = {
@@ -286,6 +288,7 @@ def _exchange_difference(cash) -> Optional[dict]:
     """
     from apps.accounts.services.exchange_rates import get_rate
     from apps.core.models.pending import Pending
+    from apps.transactions.services.cash.cash_pending import surcharge_in
     if cash.amount <= 0 or (cash.method or '').lower() in ADJUSTMENT_ROLES:
         return None
     paid: dict = {}
@@ -294,7 +297,7 @@ def _exchange_difference(cash) -> Optional[dict]:
             pk = int(p.changes['invoice_id'])
             paid[pk] = paid.get(pk, Decimal('0')) + Decimal(str(p.changes.get('amount') or 0))
     if not paid and cash.invoice_id:
-        paid[cash.invoice_id] = Decimal(str(cash.amount)) - Decimal(str(cash.fee_amount or 0))
+        paid[cash.invoice_id] = Decimal(str(cash.amount)) - surcharge_in(cash)
     invoices = dj_apps.get_model('transactions', 'Invoice').objects.in_bulk(list(paid))
     total, moved = Decimal('0'), []
     for pk, amount in paid.items():
@@ -415,6 +418,7 @@ def _invoice_cost_of_goods(lines):
     return movements, {k: v.quantize(Decimal('0.01')) for k, v in cost.items()}
 
 
+@answers_unbalanced('invoice')
 def journalize_invoice(invoice_id: int) -> dict:
     """Journalize a single invoice — line-level GL posting.
 
@@ -598,37 +602,14 @@ def journalize_invoice(invoice_id: int) -> dict:
         return {'created': 0, 'status': 'exception', 'error': str(e),
                 'source_id': invoice_id, 'source_model': 'invoice', 'postings': []}
 
-    # Write GlJournal records
-    created = 0
-    posting_list = []
+    posting_list = [
+        {'account': account, 'debit': 0, 'credit': 0, side: float(data[side]), 'purpose': data['purpose']}
+        for account, data in postings.items() for side in ('debit', 'credit') if data[side] > 0]
     with transaction.atomic():
-        for account, data in postings.items():
-            if data['debit'] > 0:
-                GlJournal.objects.create(
-                    ida=ida,
-                    account=account,
-                    debit=float(data['debit']),
-                    credit=None,
-                    source='automation',
-                    type='sales',
-                    source_id=invoice_id,
-                    source_model='invoice',
-                )
-                created += 1
-                posting_list.append({'account': account, 'debit': float(data['debit']), 'credit': 0, 'purpose': data['purpose']})
-            if data['credit'] > 0:
-                GlJournal.objects.create(
-                    ida=ida,
-                    account=account,
-                    debit=None,
-                    credit=float(data['credit']),
-                    source='automation',
-                    type='sales',
-                    source_id=invoice_id,
-                    source_model='invoice',
-                )
-                created += 1
-                posting_list.append({'account': account, 'debit': 0, 'credit': float(data['credit']), 'purpose': data['purpose']})
+        created = len(post([
+            dict(ida=ida, account=row['account'], debit=row['debit'] or None, credit=row['credit'] or None,
+                 source='automation', type='sales', source_id=invoice_id, source_model='invoice')
+            for row in posting_list]))
 
         # Mark invoice as journalized — dt_journaled non-zero = locked
         now = _now_ms()
@@ -776,6 +757,7 @@ def _record_exchange_loss(cash, fx: Optional[dict]) -> None:
         comments=_process_comment(f'Exchange loss of {abs(fx["amount"])} on cash {cash.ida}'))
 
 
+@answers_unbalanced('cash')
 def journalize_cash(cash_id: int) -> dict:
     """Journalize a cash entry — checkbook convention (signed amounts).
 
@@ -871,80 +853,36 @@ def journalize_cash(cash_id: int) -> dict:
         return {'created': 0, 'status': 'exception', 'error': str(e),
                 'source_id': cash_id, 'source_model': 'cash', 'postings': []}
 
-    created = 0
-    posting_list = []
+    # The surcharge in a card payment is income, not the customer's money: receivables are credited the rest (L2c-001).
+    from apps.transactions.services.cash.cash_pending import surcharge_in
+    surcharge = surcharge_in(cash)
+    posting_list = [
+        {'account': debit_account, 'debit': float(abs_amount), 'credit': 0, 'purpose': debit_purpose},
+        {'account': credit_account, 'debit': 0, 'credit': float(abs_amount - surcharge), 'purpose': credit_purpose}]
+    if surcharge:
+        from apps.transactions.services.pricing.dual_pricing import get_dual_pricing_config
+        posting_list.append({
+            'account': get_dual_pricing_config().get('gl_account') or _role('other_income', 'dual pricing surcharge'),
+            'debit': 0, 'credit': float(surcharge), 'purpose': 'dual-pricing-surcharge'})
+    # The exchange difference, in this entry: cash on one side, the exchange difference
+    # account on the other (Bill, 2026-12-18, Q311). A gain debits cash, a loss credits it.
+    note = ''
+    if fx:
+        difference = abs(fx['amount'])
+        fx_account = _role('fx_gain_loss', f'cash {cash.ida} exchange {fx["direction"]}')
+        debit, credit = ((cash_account, fx_account) if fx['direction'] == 'gain' else (fx_account, cash_account))
+        note = f'Exchange {fx["direction"]}: ' + ', '.join(
+            f'{i["currency"]} {i["captured_rate"]} to {i["current_rate"]}' for i in fx['invoices'])
+        for account, side in ((debit, 'debit'), (credit, 'credit')):
+            posting_list.append({'account': account, 'debit': 0, 'credit': 0, side: difference,
+                                 'purpose': f'fx-{fx["direction"]}'})
+
     with transaction.atomic():
-
-        GlJournal.objects.create(
-            ida=ida,
-            account=debit_account,
-            debit=float(abs_amount),
-            credit=None,
-            source='automation',
-            type='general',
-            source_id=cash_id,
-            source_model='cash',
-        )
-        created += 1
-        posting_list.append({'account': debit_account, 'debit': float(abs_amount), 'credit': 0, 'purpose': debit_purpose})
-
-        GlJournal.objects.create(
-            ida=ida,
-            account=credit_account,
-            debit=None,
-            credit=float(abs_amount),
-            source='automation',
-            type='general',
-            source_id=cash_id,
-            source_model='cash',
-        )
-        created += 1
-        posting_list.append({'account': credit_account, 'debit': 0, 'credit': float(abs_amount), 'purpose': credit_purpose})
-
-        # Dual pricing surcharge — post card surcharge to surcharge revenue GL
-        fee_amount = Decimal(str(getattr(cash, 'fee_amount', 0) or 0))
-        if is_received and fee_amount > 0:
-            meta = cash.metadata if isinstance(getattr(cash, 'metadata', None), dict) else {}
-            fees = meta.get('processing_fees', [])
-            is_dual_pricing = any(f.get('type') == 'dual-pricing-surcharge' for f in fees)
-            if is_dual_pricing:
-                from apps.transactions.services.pricing.dual_pricing import get_dual_pricing_config
-                dp_config = get_dual_pricing_config()
-                surcharge_gl = dp_config.get('gl_account') or _role('other_income', 'dual pricing surcharge')
-                GlJournal.objects.create(
-                    ida=ida,
-                    account=surcharge_gl,
-                    debit=None,
-                    credit=float(fee_amount),
-                    source='automation',
-                    type='general',
-                    source_id=cash_id,
-                    source_model='cash',
-                )
-                created += 1
-                posting_list.append({
-                    'account': surcharge_gl, 'debit': 0,
-                    'credit': float(fee_amount), 'purpose': 'dual-pricing-surcharge',
-                })
-                # The debit side of the surcharge is already captured in the
-                # full cash_receipt debit (abs_amount includes surcharge).
-                # This credit splits the surcharge revenue from AR.
-
-        # The exchange difference, in this entry: cash on one side, the exchange difference
-        # account on the other (Bill, 2026-12-18, Q311). A gain debits cash, a loss credits it.
-        if fx:
-            difference = abs(fx['amount'])
-            fx_account = _role('fx_gain_loss', f'cash {cash.ida} exchange {fx["direction"]}')
-            debit, credit = ((cash_account, fx_account) if fx['direction'] == 'gain' else (fx_account, cash_account))
-            note = f'Exchange {fx["direction"]}: ' + ', '.join(
-                f'{i["currency"]} {i["captured_rate"]} to {i["current_rate"]}' for i in fx['invoices'])
-            for account, side in ((debit, 'debit'), (credit, 'credit')):
-                GlJournal.objects.create(
-                    ida=ida, account=account, source='automation', type='general', note=note,
-                    source_id=cash_id, source_model='cash', **{'debit': None, 'credit': None, side: difference})
-                created += 1
-                posting_list.append({'account': account, 'debit': 0, 'credit': 0, side: difference,
-                                     'purpose': f'fx-{fx["direction"]}'})
+        created = len(post([
+            dict(ida=ida, account=row['account'], debit=row['debit'] or None, credit=row['credit'] or None,
+                 source='automation', type='general', source_id=cash_id, source_model='cash',
+                 note=note if row['purpose'].startswith('fx-') and fx else '')
+            for row in posting_list]))
         before = cash.metadata or {}
         if fx or 'fx' in before:                        # posted again, it says this posting's
             kept = {k: v for k, v in before.items() if k != 'fx'}
@@ -973,6 +911,7 @@ def journalize_cash(cash_id: int) -> dict:
     return result
 
 
+@answers_unbalanced('receipt')
 def journalize_receipt(receipt_id: int, post_unallocated: bool = False) -> dict:
     """Journalize a received receipt: payables from the receipt, inventory from its layers
     (Bill, 2026-09-28/30; plan 2026-09-30-gl-by-layer.md). The PO posts nothing.
@@ -996,7 +935,6 @@ def journalize_receipt(receipt_id: int, post_unallocated: bool = False) -> dict:
     Sets dt_journaled on the receipt and on each movement it posted. Refuses a receipt that is
     journalized already or has received nothing.
     """
-    GlJournal = dj_apps.get_model('accounts', 'GlJournal')
     Receipt = dj_apps.get_model('transactions', 'Receipt')
     ReceiptLine = dj_apps.get_model('transactions', 'ReceiptLine')
     InventoryMovement = dj_apps.get_model('products', 'InventoryMovement')
@@ -1081,14 +1019,8 @@ def journalize_receipt(receipt_id: int, post_unallocated: bool = False) -> dict:
         rows.append((rnb, payable, Decimal('0'), 'purchase', ''))
         rows.append((ap_account, Decimal('0'), payable, 'purchase', ''))
 
-    debits = sum(r[1] for r in rows)
-    credits = sum(r[2] for r in rows)
     inventory_net = (sum(r[1] for r in rows if r[0] != rnb and r[3] == 'inventory')
                      - sum(r[2] for r in rows if r[0] != rnb and r[3] == 'inventory'))
-    if debits != credits:
-        return {'created': 0, 'status': 'exception', 'source_id': receipt_id, 'source_model': 'receipt',
-                'error': f'Out of balance: debits {debits} credits {credits}'}
-
     try:
         ida = journal_ida('RJ', receipt.ida)
     except ValueError as e:
@@ -1097,12 +1029,11 @@ def journalize_receipt(receipt_id: int, post_unallocated: bool = False) -> dict:
 
     now = _now_ms()
     with transaction.atomic():
-        for account, debit, credit, kind, event_id, *rest in rows:
-            GlJournal.objects.create(
-                ida=ida, account=account,
-                debit=float(debit) if debit else None, credit=float(credit) if credit else None,
-                source='automation', type=kind, source_id=receipt_id, source_model='receipt',
-                event_id=event_id, note=rest[0] if rest else '')
+        post([dict(ida=ida, account=account,
+                   debit=float(debit) if debit else None, credit=float(credit) if credit else None,
+                   source='automation', type=kind, source_id=receipt_id, source_model='receipt',
+                   event_id=event_id, note=rest[0] if rest else '')
+              for account, debit, credit, kind, event_id, *rest in rows])
         InventoryMovement.objects.filter(pk__in=[m.pk for m in movements]).update(dt_journaled=now)
         Receipt.objects.filter(pk=receipt_id).update(dt_journaled=now, dt_modified=now)
 
@@ -1139,6 +1070,7 @@ def _workorder_has_activity(wo, lines) -> bool:
     return any(line.events for line in lines.values())
 
 
+@answers_unbalanced('workorder')
 def journalize_workorder(workorder_id: int) -> dict:
     """Post a workorder's unposted events (Bill, 2026-09-28: workorders journalize on command, per
     event; 2026-09-30: scrap is expensed; an opening is a count with config.opening).
@@ -1245,11 +1177,6 @@ def journalize_workorder(workorder_id: int) -> dict:
             WorkOrder.objects.filter(pk=wo.pk).update(dt_journaled=now, dt_modified=now)
             return {'created': 0, 'status': COMPLETES_NO_ENTRIES, 'workorder_ida': wo.ida}
         return {'created': 0, 'error': 'Nothing to journalize'}
-    debits = sum(r[1] for r in rows)
-    credits = sum(r[2] for r in rows)
-    if debits != credits:
-        return {'created': 0, 'status': 'exception', 'source_id': wo.pk, 'source_model': 'workorder',
-                'error': f'Out of balance: debits {debits} credits {credits}'}
     try:
         ida = journal_ida('WJ', wo.ida or wo.pk)
     except ValueError as e:
@@ -1257,12 +1184,11 @@ def journalize_workorder(workorder_id: int) -> dict:
                 'source_id': wo.pk, 'source_model': 'workorder', 'postings': []}
     now = _now_ms()
     with transaction.atomic():
-        for account, debit, credit, event_id in rows:
-            GlJournal.objects.create(
-                ida=ida, account=account,
-                debit=float(debit) if debit else None, credit=float(credit) if credit else None,
-                source='automation', type='inventory', source_id=wo.pk, source_model='workorder',
-                event_id=event_id)
+        post([dict(ida=ida, account=account,
+                   debit=float(debit) if debit else None, credit=float(credit) if credit else None,
+                   source='automation', type='inventory', source_id=wo.pk, source_model='workorder',
+                   event_id=event_id)
+              for account, debit, credit, event_id in rows])
         InventoryMovement.objects.filter(pk__in=[m.pk for m in movements]).update(dt_journaled=now)
         # The workorder is journalized: its lines are locked like any journalized document's, and
         # unjournalize reverses it. A further count goes on a new count workorder.
@@ -1281,7 +1207,6 @@ def journalize_adjustment(item_id: int, qty: Decimal, cost: Decimal, reason: str
     Positive qty = found extra (debit inventory, credit adjustment).
     Negative qty = lost/scrapped (credit inventory, debit adjustment).
     """
-    GlJournal = dj_apps.get_model('accounts', 'GlJournal')
 
     item_gls = _get_item_gls(item_id)
     inv_account = item_gls.get('inventory') or _role('inventory')
@@ -1291,48 +1216,20 @@ def journalize_adjustment(item_id: int, qty: Decimal, cost: Decimal, reason: str
     if amount == 0:
         return {'created': 0, 'error': 'Zero amount'}
 
-    created = 0
-    posting_list = []
     batch_id = f'ADJ-{item_id}-{int(time.time())}'
     try:
         ida = journal_ida('ADJ', _item_ida(item_id))
     except ValueError as e:
         return {'created': 0, 'status': 'exception', 'error': str(e)}
 
-    with transaction.atomic():
-        if qty > 0:
-            # Found extra inventory
-            GlJournal.objects.create(
-                ida=ida, account=inv_account,
-                debit=float(amount), credit=None, source='automation', type='adjustment',
-                source_id=item_id, source_model='adjustment', batch_id=batch_id,
-                note=reason,
-            )
-            GlJournal.objects.create(
-                ida=ida, account=adj_account,
-                debit=None, credit=float(amount), source='automation', type='adjustment',
-                source_id=item_id, source_model='adjustment', batch_id=batch_id,
-                note=reason,
-            )
-        else:
-            # Lost/scrapped inventory
-            GlJournal.objects.create(
-                ida=ida, account=adj_account,
-                debit=float(amount), credit=None, source='automation', type='adjustment',
-                source_id=item_id, source_model='adjustment', batch_id=batch_id,
-                note=reason,
-            )
-            GlJournal.objects.create(
-                ida=ida, account=inv_account,
-                debit=None, credit=float(amount), source='automation', type='adjustment',
-                source_id=item_id, source_model='adjustment', batch_id=batch_id,
-                note=reason,
-            )
-        created = 2
-        posting_list = [
-            {'account': inv_account, 'amount': float(amount), 'side': 'debit' if qty > 0 else 'credit'},
-            {'account': adj_account, 'amount': float(amount), 'side': 'credit' if qty > 0 else 'debit'},
-        ]
+    # Found extra inventory debits it; lost or scrapped credits it.
+    debit, credit = (inv_account, adj_account) if qty > 0 else (adj_account, inv_account)
+    posting_list = [{'account': debit, 'amount': float(amount), 'side': 'debit'},
+                    {'account': credit, 'amount': float(amount), 'side': 'credit'}]
+    created = len(post([
+        dict(ida=ida, account=row['account'], source='automation', type='adjustment', source_id=item_id,
+             source_model='adjustment', batch_id=batch_id, note=reason, **{row['side']: row['amount']})
+        for row in posting_list]))
 
     return {'created': created, 'postings': posting_list, 'batch_id': batch_id}
 
@@ -1340,21 +1237,18 @@ def journalize_adjustment(item_id: int, qty: Decimal, cost: Decimal, reason: str
 def journalize_manual(postings: list, memo: str) -> dict:
     """Post an entry a person typed (Bill, 2026-12-28, Q788): ``postings`` is [{account, debit, credit}], checked by
     manual_entry. The rows share a number, taken from the journal's own sequence, as their source and in their ida.
-    One that does not balance is not written, whoever calls."""
+    """
     from django.db import connection
     GlJournal = dj_apps.get_model('accounts', 'GlJournal')
-    check = _check_balance({n: p for n, p in enumerate(postings)})
-    if not check['balanced']:
-        raise ValueError(f'The entry does not balance: debits less credits is {check["residual"]}.')
     with transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SELECT nextval(pg_get_serial_sequence(%s, 'id'))", [GlJournal._meta.db_table])
             number = cursor.fetchone()[0]
         ida = journal_ida('MJ', number)
-        rows = [GlJournal.objects.create(
+        rows = post([dict(
             ida=ida, account=p['account'], debit=float(p['debit']) if p['debit'] else None,
             credit=float(p['credit']) if p['credit'] else None, source='manual', type='general',
-            source_id=number, source_model=MANUAL, batch_id=ida, note=memo) for p in postings]
+            source_id=number, source_model=MANUAL, batch_id=ida, note=memo) for p in postings])
     return {'created': len(rows), 'entry': ida, 'rows': rows}
 
 

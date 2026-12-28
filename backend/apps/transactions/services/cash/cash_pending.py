@@ -93,6 +93,24 @@ def refunded(cash) -> Decimal:
     return Decimal(cents) / 100
 
 
+def surcharge_in(cash) -> Decimal:
+    """The card surcharge inside a Cash's amount: income of ours (journalize posts it so), never the customer's money
+    to apply. 0 for a Cash with none, and for a fee of another kind (audit L2c-001, 2026-12-28)."""
+    meta = cash.metadata if isinstance(getattr(cash, 'metadata', None), dict) else {}
+    fees = meta.get('processing_fees') or []
+    if _d(cash.amount) <= 0 or not any(isinstance(f, dict) and f.get('type') == 'dual-pricing-surcharge' for f in fees):
+        return Decimal('0')
+    return _d(cash.fee_amount)
+
+
+def refund_split(cash, refunds: Decimal) -> tuple:
+    """(from the customer's money, from the surcharge) of what was refunded: the customer's money goes back first, so a
+    refund of 50.00 opens the invoice by 50.00, and the surcharge goes back with the last of it."""
+    surcharge = surcharge_in(cash)
+    money = min(refunds, _d(cash.amount) - surcharge) if surcharge else refunds
+    return money, refunds - money
+
+
 def _check_policy(invoice, kind: str, value: Decimal) -> None:
     """The company's policy for adjustments, if it has one (company profile
     config.cash_policy): {discount_limit, discount_limit_pct}. No policy = the user decides.
@@ -247,10 +265,10 @@ def refresh_invoice_cash(invoice) -> Dict[str, Any]:
 
 
 def available_by_journal(cash) -> Decimal:
-    """What a cash still has to give: its amount less what its applications and refunds took."""
+    """What a cash still has to give: its amount less its surcharge and what its applications and refunds took."""
     from apps.transactions.services.cash.cash_pending_receipt import _applied as _applied_ap
-    return (_d(cash.amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
-            - refunded(cash)) if cash.holds_money else Decimal('0')
+    return (_d(cash.amount) - surcharge_in(cash) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
+            - refund_split(cash, refunded(cash))[0]) if cash.holds_money else Decimal('0')
 
 
 def refresh_cash_available(cash, *, before_use: bool = False) -> Decimal:
@@ -267,7 +285,7 @@ def refresh_cash_available(cash, *, before_use: bool = False) -> Decimal:
     """
     # Compare the row, not the instance: a caller may hold a copy loaded before this
     # application applied (reverse_application does), which read as false drift (Fable).
-    cash.refresh_from_db(fields=['available', 'version', 'dt_modified', 'amount', 'metadata'])
+    cash.refresh_from_db(fields=['available', 'version', 'dt_modified', 'amount', 'fee_amount', 'metadata'])
     available = available_by_journal(cash)
     if _d(cash.available) != available:
         # After an application the recompute is meant to move available by its amount.
@@ -370,7 +388,7 @@ def _check_application(cash, target, amount: Decimal, *,
     # A credit transfer carries no money of its own (amount 0) and its two legs net to
     # zero, so there is no cash to bound — only the two documents.
     if bound_cash:
-        cash_amount = _d(cash.amount)
+        cash_amount = _d(cash.amount) - surcharge_in(cash)
         take = -amount if is_ap else amount
         if cash_spent is None:
             available = refresh_cash_available(cash, before_use=True)
