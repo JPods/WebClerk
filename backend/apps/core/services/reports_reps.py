@@ -26,16 +26,6 @@ def rep_logins() -> int:
             .exclude(password__startswith='!').count())
 
 
-def _latest():
-    from apps.core.models import Action
-    return Action.objects.filter(purpose=PURPOSE).order_by('-id').first()
-
-
-def _is_open(action) -> bool:
-    from apps.core.services.access import PORTAL_CLOSED_ACTION_STATUSES
-    return action.status not in PORTAL_CLOSED_ACTION_STATUSES
-
-
 def _closed_by_alice(action) -> bool:
     refs = action.refs if isinstance(action.refs, dict) else {}
     return ((refs.get('alice') or {}).get('closed_by') == CLOSED_BY_ALICE)
@@ -54,31 +44,21 @@ def _text(n: int) -> tuple[str, str]:
 
 def tell_admin() -> Optional[int]:
     """Alice's daily look: the one Action made, updated, closed or left closed. Returns its id."""
-    from apps.core.models import Action
-    from apps.core.services import select_lists, system_admin
+    from apps.core.services import alice_action, system_admin
     n = rep_logins()
-    action = _latest()
+    action = alice_action.latest(PURPOSE)
     if not n:
-        if action is not None and _is_open(action):
-            refs = dict(action.refs or {})
-            refs['alice'] = {**(refs.get('alice') or {}), 'source': PURPOSE, 'closed_by': CLOSED_BY_ALICE}
-            action.refs, action.status = refs, 'complete'
-            action.save()
+        if action is not None and alice_action.is_open(action):
+            told = (action.refs or {}).get('alice') or {}
+            alice_action.close(action, {**told, 'source': PURPOSE, 'closed_by': CLOSED_BY_ALICE})
         return None
-    if action is not None and not _is_open(action) and not _closed_by_alice(action):
+    if action is not None and not alice_action.is_open(action) and not _closed_by_alice(action):
         return None                                  # an admin closed it: told, once
     admin = system_admin.current()
     if admin is None:
         logger.warning('reports_reps: %d rep login(s) and no system administrator', n)
         return None
-    if select_lists.unlisted('action', {'purpose': PURPOSE}):
-        select_lists.add_value('action', 'purpose', PURPOSE, label='Reps and reports')
-    if action is None or not _is_open(action):
-        action = Action(purpose=PURPOSE, status='open', priority=3, assigned_to=[{'id': admin['id']}],
-                        refs={'alice': {'source': PURPOSE}})
     title, body = _text(n)
-    action.action = {'en': title}
-    action.description = {'en': body}
-    action.refs = {**(action.refs or {}), 'alice': {'source': PURPOSE, 'rep_logins': n}}
-    action.save()
-    return action.pk
+    return alice_action.tell(PURPOSE, 'Reps and reports', to=admin['id'], title=title, body=body,
+                             facts={'source': PURPOSE, 'rep_logins': n},
+                             action=action if action is not None and alice_action.is_open(action) else None).pk

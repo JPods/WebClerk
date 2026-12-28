@@ -51,8 +51,9 @@ def audit(now: Optional[datetime] = None) -> Dict[str, list]:
 
 def run() -> Dict[str, Any]:
     """Nightly: switch off what has expired and tell the system administrator, together."""
-    from apps.core.models import Action
-    from apps.core.services import select_lists, system_admin
+    from apps.core.services import alice_action, system_admin
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
     found = audit()
     for connection in found['unreadable']:
         logger.warning('connection_sunset: Connection %s (%s) has an end date that cannot be read; left on',
@@ -69,17 +70,13 @@ def run() -> Dict[str, Any]:
     lines = '\n'.join(f'- {c.name} (Connection {c.pk}), ended {ends(c):%Y-%m-%d %H:%M} UTC' for c in expired)
     with transaction.atomic():
         for connection in expired:
-            connection.is_active = False
-            connection.save(update_fields=['is_active', 'dt_modified', 'version'])
-        if select_lists.unlisted('action', {'purpose': PURPOSE}):
-            select_lists.add_value('action', 'purpose', PURPOSE, label='Connection expired')
-        action = Action(
-            purpose=PURPOSE, status='open', priority=2, assigned_to=[{'id': admin['id']}],
-            action={'en': f'{len(expired)} Connection(s) past their end date were switched off'},
-            description={'en': (
+            save_record(Actor.system(source='alice'), {'id': connection.pk, 'is_active': False}, model_key='connection')
+        action = alice_action.tell(
+            PURPOSE, 'Connection expired', to=admin['id'], priority=2,
+            title=f'{len(expired)} Connection(s) past their end date were switched off',
+            body=(
                 f'{lines}\n\nNothing is sent or received over them now. To renew one, set a later '
                 'config.sunset on the Connection and turn is_active on. If it is no longer needed, '
-                'leave it off. Close this when settled.')},
-            refs={'alice': {'source': PURPOSE, 'connections': [c.pk for c in expired]}})
-        action.save()
+                'leave it off. Close this when settled.'),
+            facts={'source': PURPOSE, 'connections': [c.pk for c in expired]})
     return {'switched_off': [c.pk for c in expired], 'action': action.pk, **counts}

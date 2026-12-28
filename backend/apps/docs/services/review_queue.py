@@ -163,33 +163,22 @@ def _age(hours: float) -> str:
     return f'{hours:.0f} hour(s)' if hours < 48 else f'{hours / 24:.0f} day(s)'
 
 
-def _open_action():
-    from apps.core.models import Action
-    from apps.core.services.access import PORTAL_CLOSED_ACTION_STATUSES
-    return (Action.objects.filter(purpose=PURPOSE).exclude(status__in=PORTAL_CLOSED_ACTION_STATUSES)
-            .order_by('-id').first())
-
-
 def tell_admin() -> Optional[int]:
     """Alice's daily look: the one open Action made, updated or closed. Returns its id, or None."""
-    from apps.core.models import Action
-    from apps.core.services import select_lists, system_admin
+    from apps.core.services import alice_action, system_admin
     from apps.docs.services.athena_pass import athena_login
     found = summary()
     refused = unaccepted()
     signs = attack_signs()
-    action = _open_action()
+    action = alice_action.open_one(PURPOSE)
     if not found['waiting'] and not refused:
         if action is not None:
-            action.status = 'complete'
-            action.save()
+            alice_action.close(action)
         return None
     admin = system_admin.current()
     if admin is None:
         logger.warning('review_queue: %d document(s) waiting and no system administrator', found['waiting'])
         return None
-    if select_lists.unlisted('action', {'purpose': PURPOSE}):
-        select_lists.add_value('action', 'purpose', PURPOSE, label='Documents waiting for review')
     n, age = found['waiting'], _age(found['oldest_hours'] or 0)
     title = (f'{n} document(s) waiting for review, oldest {age}' if n else 'No document waits for review')
     if refused:
@@ -213,13 +202,8 @@ def tell_admin() -> Optional[int]:
                           for r in refused[:50])
         body += (f"\n\nNot accepted ({len(refused)}): each stays listed until it is deleted at "
                  f"/held-documents.\n{lines}")
-    if action is None:
-        action = Action(purpose=PURPOSE, status='open', priority=3, assigned_to=[{'id': admin['id']}],
-                        refs={'alice': {'source': PURPOSE}})
-    action.action = {'en': title}
-    action.description = {'en': body}
-    action.priority = 1 if signs else 3
-    action.refs = {**(action.refs or {}), 'alice': {'source': PURPOSE, **found, 'unaccepted': len(refused),
-                                                    'attack_signs': [s['rule'] for s in signs]}}
-    action.save()
-    return action.pk
+    return alice_action.tell(
+        PURPOSE, 'Documents waiting for review', to=admin['id'], title=title, body=body, action=action,
+        priority=1 if signs else 3, keep_priority=False,
+        facts={'source': PURPOSE, **found, 'unaccepted': len(refused),
+               'attack_signs': [s['rule'] for s in signs]}).pk
