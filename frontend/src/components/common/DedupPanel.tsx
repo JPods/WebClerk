@@ -129,11 +129,19 @@ export default function DedupPanel({ model, matchFields, onMergeComplete, onClos
     setMerging(true);
     try {
       const { manageAction } = await import('@/api/wcapi');
-      const merged = await manageAction('merge_records', {
+      let merged = await manageAction('merge_records', {
         model,
         winner_id: selectedWinner,
         loser_ids: loserIds,
       });
+      // In a large database celery does the merge: ask until it is done. A refusal is thrown as it is here.
+      if (merged?.queued) {
+        const taskId = merged.task_id;
+        do {
+          await new Promise(resolve => setTimeout(resolve, 3000));
+          merged = await manageAction('merge_result', { task_id: taskId });
+        } while (merged?.state !== 'done');
+      }
       setNotCarried((merged?.not_carried || []).filter((l: { fields: string[] }) => l.fields.length)
         .map((l: { id: number; fields: string[] }) => `#${l.id}: ${l.fields.join(', ')}`).join('; '));
       // Remove this group and advance

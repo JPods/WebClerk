@@ -10,13 +10,18 @@ known kind of name is followed without a line here, and one under an unknown nam
 record_dedup calls, all in one transaction:
 
     mergeable(model)                 the kinds that merge at all; the duplicate search asks it too
-    found = refuse(loser)            what may not be moved stops the merge, before anything is written
+    found = refuse(losers)           what may not be moved stops the merge, before anything is written
     reached = follow(found, ...)     each row that names the loser names the winner
     delete_record(loser)
     take_reached, take_links         a person's own email, phone, address and domain records, after the
                                      delete, because an address belongs to one contact at a time
     settle_refresh                   the loser's place on the links-refresh stack
-    refuse_if_still_named            nothing names the loser now, or none of it happened
+    refuse_if_still_named            nothing names a loser now, or none of it happened
+
+Every table but the log is read once, for all the losers together, and in it only the columns where the
+registry places an organization or a person (_columns). The last check reads again only the rows written
+since the first (their xmin), so it costs next to nothing and still sees every write, whoever made it.
+Reading grows with the database: record_dedup.merge_or_queue gives a long one to celery.
 
 What may not be moved:
   - a name on a posted document or its lines, or on a ledger row or journal batch: those are locked
@@ -31,11 +36,10 @@ name kept beside an id in a document (company.name, reps[].name) stays as it was
 """
 from __future__ import annotations
 
-import json
 from typing import Dict, Iterator, List, Optional, Tuple
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, models, transaction
+from django.db import IntegrityError, connection, models, transaction
 from django.db.models import F, Q
 from django.db.models.expressions import RawSQL
 
@@ -60,6 +64,11 @@ MERGED = 'config.merged_records'
 REACHED_BY = ('email', 'phone', 'address', 'domain')
 #: Lists of who is on something: one place each. A list of stamps (updated_by) keeps every entry.
 ROSTERS = ('assigned_to', 'put_to')
+#: JSON columns that name neither an organization nor a person: figures. (commission names reps, count its counter.)
+FIGURES_ONLY = frozenset({'totals', 'cost', 'price', 'quantity', 'physical', 'tax', 'metrics', 'financial', 'finance',
+                          'stats', 'relationship_stats', 'measure', 'costs'})
+#: Who made, changed or remarked on a row: people, never an organization. A Report's metadata lists what used it.
+PEOPLE_ONLY = frozenset({'metadata', 'comments', 'updated_by', 'created_by'})
 
 Found = List[Tuple[type, int]]
 
@@ -88,29 +97,47 @@ def _is_contact(obj) -> bool:
     return _label(obj) == _CONTACT
 
 
-def _json_columns(model) -> List[str]:
+def _columns(model, label: str) -> List[str]:
+    """The JSON columns of ``model`` that may name an organization, or a contact (``label``).
+    tests/test_merge_moves_every_pointer.py holds this to every place the registry finds."""
     name = model._meta.model_name
-    return [f.name for f in model._meta.concrete_fields if isinstance(f, models.JSONField) and (name, f.name) not in OUTSIDE]
+    skipped = FIGURES_ONLY if label == _CONTACT or name == 'report' else FIGURES_ONLY | PEOPLE_ONLY
+    return [f.name for f in model._meta.concrete_fields
+            if isinstance(f, models.JSONField) and (name, f.name) not in OUTSIDE and f.name not in skipped]
 
 
-def _may_name(model, label: str, pk: int) -> Optional[Q]:
-    """The rows worth reading: a column that could hold this id does, or a JSON value anywhere is it."""
+def _may_name(model, label: str, pks: List[int]) -> Optional[Q]:
+    """The rows worth reading: a column that could hold one of these ids does, or a JSON value is one."""
     q = Q()
     for f in model._meta.concrete_fields:
         if f.primary_key:
             continue
         if f.is_relation:
             if f.related_model._meta.concrete_model._meta.label == label and f.target_field.primary_key:
-                q |= Q(**{f.attname: pk})
+                q |= Q(**{f'{f.attname}__in': pks})
         elif isinstance(f, models.IntegerField) and (f.name.endswith(('_id', '_by')) or kind(f.name)):
-            q |= Q(**{f.name: pk})
+            q |= Q(**{f'{f.name}__in': pks})
         elif isinstance(f, (models.CharField, models.TextField)) and f.name.endswith('_id'):
-            q |= Q(**{f.name: str(pk)})
-    ids = json.dumps({'n': pk, 's': str(pk)})
-    for name in _json_columns(model):
-        q |= Q(RawSQL(f'jsonb_path_exists("{model._meta.db_table}"."{name}", %s::jsonpath, %s::jsonb)',
-                      ['$.** ? (@ == $n || @ == $s)', ids], output_field=models.BooleanField()))
+            q |= Q(**{f'{f.name}__in': [str(pk) for pk in pks]})
+    held = [f'"{model._meta.db_table}"."{model._meta.get_field(name).column}"' for name in _columns(model, label)]
+    if held:
+        # The digits are sought in the columns' text first, which is quicker than walking the JSON; CASE keeps the order.
+        texts = f"concat_ws(' ', {', '.join(held)})"
+        path = '$.** ? (' + ' || '.join(f'@ == {pk} || @ == "{pk}"' for pk in pks) + ')'
+        q |= Q(RawSQL(f"CASE WHEN {' OR '.join([f'strpos({texts}, %s) > 0'] * len(pks))} "
+                      f"THEN {' OR '.join([f'jsonb_path_exists({c}, %s::jsonpath)' for c in held])} ELSE false END",
+                      [*(str(pk) for pk in pks), *[path] * len(held)], output_field=models.BooleanField()))
     return q or None
+
+
+def rows_to_read() -> int:
+    """About how many rows ``refuse`` reads, by PostgreSQL's own count."""
+    from apps.core.services.links_sync import concrete_models_with
+    tables = [m._meta.db_table for m in concrete_models_with('id') if m._meta.model_name not in LEFT]
+    with connection.cursor() as cursor:
+        cursor.execute('SELECT coalesce(sum(greatest(reltuples, 0)), 0)::bigint FROM pg_class '
+                       'WHERE oid = ANY(SELECT to_regclass(quote_ident(t)) FROM unnest(%s::text[]) t)', [tables])
+        return cursor.fetchone()[0]
 
 
 def pointers(model, row: dict, label: str, pk: int) -> List[Reference]:
@@ -130,21 +157,40 @@ def pointers(model, row: dict, label: str, pk: int) -> List[Reference]:
     return out
 
 
-def _naming(obj) -> Iterator[Tuple[type, dict, List[Reference]]]:
-    """(model, row, where) for every row that names ``obj``, but its own."""
+def _naming(objs, since: Optional[str] = None, again: Found = ()) -> Iterator[Tuple[type, dict, Dict[int, List[Reference]]]]:
+    """(model, row, {pk: where}) for every row that names one of ``objs``, records of one kind, but
+    their own. ``since`` (now): only rows written after it, and those of ``again``."""
     from apps.core.services.links_sync import concrete_models_with
-    label, pk = _label(obj), obj.pk
+    label, pks = _label(objs[0]), sorted(int(obj.pk) for obj in objs)
     for model in concrete_models_with('id'):
-        may = None if model._meta.model_name in LEFT else _may_name(model, label, pk)
+        may = None if model._meta.model_name in LEFT else _may_name(model, label, pks)
         if may is None:
             continue
-        rows = model._base_manager.filter(may).order_by('pk')
-        if model._meta.label == label:
-            rows = rows.exclude(pk=pk)
-        for row in rows.values().iterator(chunk_size=500):
-            found = pointers(model, row, label, pk)
-            if found:
-                yield model, row, found
+        rows = model._base_manager.filter(may)
+        if since is not None:
+            rows = model._base_manager.filter(pk__in={*_written(model, since), *(pk for m, pk in again if m is model)}).filter(may)
+        # The ids first and at once: a server-side cursor would keep PostgreSQL from reading in parallel.
+        ids = sorted(rows.values_list('pk', flat=True))
+        for at in range(0, len(ids), 500):
+            for row in model._base_manager.filter(pk__in=ids[at:at + 500]).order_by('pk').values():
+                found = {pk: refs for pk in pks if not (model._meta.label == label and row['id'] == pk)
+                         and (refs := pointers(model, row, label, pk))}
+                if found:
+                    yield model, row, found
+
+
+def now() -> str:
+    """The oldest transaction still open, ours among them: a row it or a later one wrote is new."""
+    with connection.cursor() as cursor:
+        cursor.execute('SELECT pg_snapshot_xmin(pg_current_snapshot())::xid::text')
+        return cursor.fetchone()[0]
+
+
+def _written(model, since: str) -> List[int]:
+    """The ids of the rows of ``model`` written since: read from the rows' heads, no JSON opened."""
+    with connection.cursor() as cursor:
+        cursor.execute(f'SELECT id FROM "{model._meta.db_table}" WHERE age(xmin) <= age(%s::xid)', [since])
+        return [pk for (pk,) in cursor.fetchall()]
 
 
 def _header_of(model) -> Optional[models.Field]:
@@ -179,45 +225,52 @@ def _must_have(model, found: List[Reference]) -> bool:
     return any(ref.path in fields and fields[ref.path].remote_field.on_delete is models.PROTECT for ref in found)
 
 
-def refuse(loser) -> Found:
-    """Refused, with nothing written, when what names ``loser`` may not be moved to another; else
-    the rows that name it."""
-    key = loser._meta.model_name
-    if not _is_contact(loser):
+def refuse(losers) -> Dict[int, Found]:
+    """Refused, with nothing written, when what names a loser may not be moved to another; else, for
+    each loser, the rows that name it."""
+    key = losers[0]._meta.model_name
+    if not _is_contact(losers[0]):
         from apps.transactions.services import org_delete_guard
-        try:
-            org_delete_guard.refuse_delete_with_business(type(loser), loser)
-        except org_delete_guard.OrgHasPostedBusiness as e:
-            raise Refused(409, 'merge_refused', str(e), {'model_name': key, 'id': loser.pk}) from e
-        except org_delete_guard.OrgHasOpenBusiness:
-            pass                              # open business moves to the winner, still open
-    out: Found = []
-    held: Dict[str, List[str]] = {}
-    for model, row, found in _naming(loser):
-        why = _locked(model, row) or (str(model._meta.verbose_name_plural) if _must_have(model, found) else '')
-        if why:
-            held.setdefault(why, []).append(f"{row.get('ida') or '#%s' % row['id']} {found[0].path}")
-        out.append((model, row['id']))
-    if held:
+        for loser in losers:
+            try:
+                org_delete_guard.refuse_delete_with_business(type(loser), loser)
+            except org_delete_guard.OrgHasPostedBusiness as e:
+                raise Refused(409, 'merge_refused', str(e), {'model_name': key, 'id': loser.pk}) from e
+            except org_delete_guard.OrgHasOpenBusiness:
+                pass                              # open business moves to the winner, still open
+    out: Dict[int, Found] = {loser.pk: [] for loser in losers}
+    held: Dict[int, Dict[str, List[str]]] = {}
+    for model, row, found in _naming(losers):
+        locked = _locked(model, row)
+        for pk, refs in found.items():
+            why = locked or (str(model._meta.verbose_name_plural) if _must_have(model, refs) else '')
+            if why:
+                held.setdefault(pk, {}).setdefault(why, []).append(f"{row.get('ida') or '#%s' % row['id']} {refs[0].path}")
+            out[pk].append((model, row['id']))
+    for pk, whys in held.items():
         listed = '; '.join(f"{len(rows)} {why} ({', '.join(rows[:5])}{', …' if len(rows) > 5 else ''})"
-                           for why, rows in sorted(held.items()))
+                           for why, rows in sorted(whys.items()))
         person = (' Whether a person named on a posted record may be merged is not decided yet, so it is refused.'
-                  if _is_contact(loser) and any('posted' in why for why in held) else '')
+                  if _is_contact(losers[0]) and any('posted' in why for why in whys) else '')
         raise Refused(409, 'merge_refused',
-                      f'{key} #{loser.pk} is named on {listed}, which a merge does not rewrite. Nothing was merged.{person} '
+                      f'{key} #{pk} is named on {listed}, which a merge does not rewrite. Nothing was merged.{person} '
                       f'Keep this one and merge the other into it, or make it inactive (is_active off).',
-                      {'model_name': key, 'id': loser.pk})
+                      {'model_name': key, 'id': pk})
     return out
 
 
-def refuse_if_still_named(loser) -> None:
-    """The merge's own check of its work: a name it left would be a pointer to nothing."""
-    left = [f"{model._meta.model_name} #{row['id']} {ref.path}" for model, row, found in _naming(loser) for ref in found]
-    if left:
+def refuse_if_still_named(losers, since: str, found: Dict[int, Found]) -> None:
+    """The merge's own check of its work: a name it left would be a pointer to nothing. It reads
+    the rows ``refuse`` found, and every row written since; the others were read already, as they are."""
+    key, left = losers[0]._meta.model_name, {}
+    for model, row, found in _naming(losers, since, [row for rows in found.values() for row in rows]):
+        for pk, refs in found.items():
+            left.setdefault(pk, []).extend(f"{model._meta.model_name} #{row['id']} {ref.path}" for ref in refs)
+    for pk, places in left.items():
         raise Refused(409, 'merge_incomplete',
-                      f"{loser._meta.model_name} #{loser.pk} is still named on {', '.join(left[:5])}"
-                      f"{', …' if len(left) > 5 else ''}. Nothing was merged. Correct those records, then merge again.",
-                      {'model_name': loser._meta.model_name, 'id': loser.pk, 'named_on': left[:50]})
+                      f"{key} #{pk} is still named on {', '.join(places[:5])}"
+                      f"{', …' if len(places) > 5 else ''}. Nothing was merged. Correct those records, then merge again.",
+                      {'model_name': key, 'id': pk, 'named_on': places[:50]})
 
 
 def follow(found: Found, loser, winner) -> Dict[str, List[int]]:

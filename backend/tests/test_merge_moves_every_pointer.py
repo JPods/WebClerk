@@ -383,3 +383,95 @@ def test_a_pointer_under_an_unknown_name_is_seen(monkeypatch):
 def test_a_pointer_no_schema_describes_is_known_by_its_name(label, column, value, names):
     [ref] = references(label, {column: value})
     assert (ref.label, ref.value, ref.sure) == (names, 7, True)
+
+
+# ── What a merge reads, and how long it may take ──────────────────────
+
+def test_every_place_the_registry_finds_is_in_a_column_the_merge_reads():
+    unread = [(label, path) for label, path, names in _places()[0]
+              if (model := apps.get_model(label)) and model._meta.model_name not in merge_links.LEFT
+              and (model._meta.model_name, path.split('.')[0]) not in merge_links.OUTSIDE
+              and isinstance(model._meta.get_field(path.split('.')[0]), models.JSONField)
+              and path.split('.')[0] not in merge_links._columns(model, names)]
+    assert not unread, unread
+
+
+def test_the_tables_are_read_once_however_many_go_and_the_last_check_opens_no_json(boss):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+    counts = []
+    for n in (1, 3):
+        winner, losers = Customer.objects.create(company='W'), [Customer.objects.create(company='L') for _ in range(n)]
+        with CaptureQueriesContext(connection) as said:
+            _merge(boss, 'customer', winner, *losers)
+        reads = [q['sql'] for q in said.captured_queries if 'jsonb_path_exists' in q['sql']]
+        counts.append(sum('age(xmin)' not in sql and '."id" IN (' not in sql for sql in reads))
+    assert counts[0] == counts[1] > 40
+
+
+def test_a_name_written_while_the_merge_runs_is_caught(boss, monkeypatch):
+    """By any road: an update() moves no dt_modified, and the last check sees it by the row's xmin."""
+    winner, loser = _two(Customer)
+    action, real = Action.objects.create(action={'en': 'x'}), merge_links.settle_refresh
+
+    def late(gone, kept):
+        real(gone, kept)
+        Action.objects.filter(pk=action.pk).update(config={'billable': {'customer_id': loser.pk}})
+    monkeypatch.setattr(merge_links, 'settle_refresh', late)
+    said = _refused(boss, 'customer', winner, loser)
+    assert said.code == 'merge_incomplete' and f'action #{action.pk}' in said.message
+
+
+def _manage(actor, action, **params):
+    from rest_framework.test import APIClient
+    from tests.utils import sign_in
+    return sign_in(APIClient(), actor.user).post('/wcapi/_manage/', {'action': action, 'params': params}, format='json')
+
+
+def test_a_merge_too_long_for_a_request_is_queued_and_its_answer_read_later(admin, monkeypatch):
+    from types import SimpleNamespace
+    from apps.core import tasks
+    winner, loser = _two(Customer)
+    results = {}
+
+    def queue(args, retry):
+        results['t1'] = SimpleNamespace(state='PENDING', result=None)
+        results['run'] = lambda: tasks.merge_records_task(*args)
+        return SimpleNamespace(id='t1')
+    monkeypatch.setattr(record_dedup, 'MERGE_NOW_ROWS', -1)
+    monkeypatch.setattr(tasks.merge_records_task, 'apply_async', queue)
+    monkeypatch.setattr('celery.result.AsyncResult', results.get)
+    asked = dict(model='customer', winner_id=winner.pk, loser_ids=[loser.pk])
+    assert _manage(admin, 'merge_records', **asked).json()['data'] == {'queued': True, 'task_id': 't1'}
+    assert Customer.objects.filter(pk=loser.pk).exists()
+    assert _manage(admin, 'merge_result', task_id='t1').json()['data'] == {'state': 'waiting'}
+
+    OrgBase.objects.filter(pk=loser.pk).update(security_level=4)
+    results['t1'] = SimpleNamespace(state='SUCCESS', result=results['run']())
+    refused = _manage(admin, 'merge_result', task_id='t1')
+    assert refused.status_code == 409 and refused.json()['error']['code'] == 'merge_access_differs'
+
+    OrgBase.objects.filter(pk=loser.pk).update(security_level=winner.security_level)
+    results['t1'] = SimpleNamespace(state='SUCCESS', result=results['run']())
+    done = _manage(admin, 'merge_result', task_id='t1').json()['data']
+    assert (done['state'], done['merged']) == ('done', 1) and not Customer.objects.filter(pk=loser.pk).exists()
+
+
+def test_a_queued_merge_asks_again_who_may(admin):
+    from apps.core.tasks import merge_records_task
+    winner, loser = _two(Customer)
+    Contact.objects.filter(pk=admin.user.pk).update(role='sales')
+    said = merge_records_task(admin.user.pk, 'customer', winner.pk, [loser.pk], 'fill_empty')
+    assert said['refused']['code'] == 'role_required' and Customer.objects.filter(pk=loser.pk).exists()
+
+
+def test_a_queue_that_is_down_says_so_and_nothing_merges(admin, monkeypatch):
+    from apps.core import tasks
+
+    def down(*a, **k):
+        raise ConnectionError('refused')
+    winner, loser = _two(Customer)
+    monkeypatch.setattr(record_dedup, 'MERGE_NOW_ROWS', -1)
+    monkeypatch.setattr(tasks.merge_records_task, 'apply_async', down)
+    answer = _manage(admin, 'merge_records', model='customer', winner_id=winner.pk, loser_ids=[loser.pk])
+    assert answer.status_code == 503 and answer.json()['error']['code'] == 'merge_not_queued'

@@ -31,6 +31,9 @@ from django.conf import settings
 DEDUP_JOURNAL_DIR = Path(settings.DATA_DIR) / 'dedup_journal'
 #: One search compares this many records at most; more is refused, never cut short without a word.
 DEDUP_READ_LIMIT = 10000
+#: A merge reads every table that may name the loser: 100,000 rows in about 3 s on a Mac, longer on a small
+#: server. gunicorn ends a request at 60 s, so above this many rows celery does it.
+MERGE_NOW_ROWS = 100_000
 
 
 def _journal_record(model_name: str, record, action: str, context: str = ''):
@@ -261,6 +264,37 @@ def journal_delete(model_name, record_ids):
     return {"journaled": len(records)}
 
 
+def merge_or_queue(actor, model_name, winner_id, loser_ids, merge_strategy='fill_empty') -> dict:
+    """The merge done now, with its answer; or, in a database too large to read within one request,
+    given to celery: {"queued": true, "task_id": ...}, whose answer is ``merge_result``'s."""
+    from apps.core.services import merge_links
+    from apps.core.tasks import merge_records_task
+    model_name = merge_links.mergeable(model_name)[1]
+    if merge_links.rows_to_read() <= MERGE_NOW_ROWS:
+        return merge_records(actor, model_name, winner_id, loser_ids, merge_strategy)
+    try:
+        task = merge_records_task.apply_async((actor.user.pk, model_name, winner_id, loser_ids, merge_strategy), retry=False)
+    except Exception as e:
+        log.exception('merge not queued')
+        raise Refused(503, 'merge_not_queued', 'This merge is too long for one request and the task queue did not take it. '
+                      'Nothing was merged. Ask whoever runs the server whether redis and celery are up.') from e
+    return {'queued': True, 'task_id': task.id}
+
+
+def merge_result(task_id) -> dict:
+    """What became of a queued merge: {"state": "waiting" | "running"}, or its answer with state "done".
+    A refusal is raised as the merge itself would have. An unknown id is waiting: celery cannot tell."""
+    from celery.result import AsyncResult
+    task = AsyncResult(str(task_id or ''))
+    if task.state == 'FAILURE':
+        raise Refused(500, 'merge_failed', f'The merge stopped: {task.result}. Nothing was merged.')
+    if task.state != 'SUCCESS':
+        return {'state': 'waiting' if task.state == 'PENDING' else 'running'}
+    if 'refused' in task.result:
+        raise Refused(*(task.result['refused'][k] for k in ('status', 'code', 'message', 'details')))
+    return {'state': 'done', **task.result}
+
+
 @acts
 def merge_records(actor, model_name, winner_id, loser_ids, merge_strategy='fill_empty'):
     """Merge loser records into the winner, as ``actor``: all of it or none of it.
@@ -391,7 +425,8 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
         return {"error": "No loser records found"}
 
     _refuse_other_access(model_name, winner, losers)
-    named_on = {loser.pk: merge_links.refuse(loser) for loser in losers}
+    since = merge_links.now()
+    named_on = merge_links.refuse(losers)
 
     # Journal: snapshot winner before update and all losers before delete
     _journal_record(model_name, winner, 'merge_winner_before', f'merging {len(losers)} losers into #{winner_id}')
@@ -446,8 +481,7 @@ def _merge_into_winner(actor, model_name, winner_id, loser_ids, merge_strategy):
         })
         not_carried.append({'id': kept_pk, 'fields': _not_carried(loser, winner)})
     links_sync.enqueue(winner, fields_updated)       # a blank it took from a loser: the copies follow
-    for loser in losers:
-        merge_links.refuse_if_still_named(loser)
+    merge_links.refuse_if_still_named(losers, since, named_on)
 
     return {
         'merged': len(losers),
