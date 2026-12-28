@@ -90,7 +90,7 @@ def test_a_retired_repair_is_gone(command):
 
 def _item(**more):
     from apps.products.models import Item
-    item = Item.objects.create(sku='REPAIR-1', name='Repair', price={'base': 10.0}, cost={'average': 6.0},
+    item = Item.objects.create(sku='REPAIR-1', name='Repair', price={'base': 10.0}, cost={'standard': 6.0},
                                security_level=1, **more)
     Item.objects.filter(pk=item.pk).update(margin_pct=None)
     return item
@@ -103,7 +103,7 @@ def test_the_margin_repair_reports_then_writes(backup_file, capsys):
     assert '1 of 1 item(s)' in capsys.readouterr().out
     assert Item.objects.get(pk=item.pk).margin_pct is None
     call_command('recompute_item_margin', '--apply', '--backup', backup_file)
-    assert Item.objects.get(pk=item.pk).margin_pct is not None
+    assert Item.objects.get(pk=item.pk).margin_pct == 40
 
 
 def test_the_totals_repair_reports_then_writes(backup_file, capsys):
@@ -120,6 +120,8 @@ def test_the_totals_repair_reports_then_writes(backup_file, capsys):
 
 def test_ai_intelligence_writes_nothing_on_a_bare_run(backup_file, monkeypatch, capsys):
     """L9c-101: it called itself a dry run and wrote health_rating, and proposals to the cleanup console."""
+    from django.apps import apps
+    from django.db import connection
     from apps.ai_assistant.models.alice import AliceObservation
     from apps.communications.models.phone import Phone
     from apps.core.models import Contact, Log
@@ -128,6 +130,9 @@ def test_ai_intelligence_writes_nothing_on_a_bare_run(backup_file, monkeypatch, 
     Phone.objects.create(number='(217) 555-0100', country_code='')
     kept = lambda: (Contact.objects.get(pk=person.pk).health_rating, AliceObservation.objects.count(), Log.objects.count())
     before = kept()
+    # A model another test file declares has no table; the command reads every model that is registered.
+    tables, every = set(connection.introspection.table_names()), apps.get_models
+    monkeypatch.setattr(apps, 'get_models', lambda *a, **k: [m for m in every(*a, **k) if m._meta.db_table in tables])
     call_command('ai_intelligence')
     out = capsys.readouterr().out
     assert kept() == before
