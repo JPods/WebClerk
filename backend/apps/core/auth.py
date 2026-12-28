@@ -35,6 +35,12 @@ class RoleValidatingJWTAuthentication(JWTAuthentication):
                 code='role_mismatch'
             )
 
+        # A session that was ended (signed out, or its address or password changed by another) ends now,
+        # not when this half-hour token runs out.
+        from apps.core.services.sessions import ended_since
+        if ended_since(user.pk, validated_token['iat']):
+            raise exceptions.AuthenticationFailed(_('This session was ended. Sign in again.'), code='session_ended')
+
         # An agent may act as another role for this request (X-WC-Act-As). Validated
         # here, carried on the request — never written onto the user object — and read by
         # Actor.from_request, which runs after DRF has authenticated.

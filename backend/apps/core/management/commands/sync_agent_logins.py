@@ -7,6 +7,9 @@ their emails at level 4 (common.levels.EMPLOYEE_LEVEL, Q752), so employees read 
 Run it at install and at every deploy; after a database restore it brings the agents
 back. Without an LLM (OLLAMA_BASE_URL empty) they are passengers — they still log in.
 
+Whatever it repairs, it ends that login's sessions: one opened as Athena before the repair still renewed
+itself and still cleared held files (core/services/sessions.py). The agent signs in again.
+
 Each of the three carries a mark, config.agent, and the doors that open for one agent only read the
 mark, never the address (core/services/agent_logins.py). This command writes it. An agent is found
 by its mark first, so a database copied from another installation has its three logins given this
@@ -24,6 +27,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from apps.core.services.agent_logins import AGENTS, agent_key, env_address, marked
+from apps.core.services.sessions import end_sessions
 
 
 def _contact_of(key: str, email: str):
@@ -67,6 +71,7 @@ class Command(BaseCommand):
                 for other in others:
                     other.config = {k: v for k, v in other.config.items() if k != 'agent'}
                     other.save(update_fields=['config', 'dt_modified'])
+                    end_sessions(other.pk, f'was marked as {name} too')
                     self.stdout.write(f'  {name:6} contact #{other.pk} was marked as {name} too: mark taken off')
                 created = contact is None
                 if created:
@@ -90,6 +95,7 @@ class Command(BaseCommand):
                     contact.set_password(password); changed.append('password')
                 if changed:
                     contact.save()
+                    end_sessions(contact.pk, f'{name}: ' + ', '.join(changed))
                 if was and was != email:             # else it is a second address, and could become the login
                     contact.emails.filter(email__iexact=was).delete()
                 if raise_with_emails(contact, EMPLOYEE_LEVEL):

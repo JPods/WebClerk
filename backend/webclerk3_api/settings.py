@@ -383,8 +383,9 @@ SIMPLE_JWT = {
     # Rotation stays manual (CookieTokenRefreshView mints a new refresh each time) and the old one
     # is NOT blacklisted on refresh: two tabs share one cookie and refresh at once, and the
     # second would be refused (the race that removed the blacklist before). Revocation is at
-    # logout: token_blacklist is installed, logout blacklists the user's outstanding refresh
-    # tokens, and every refresh checks the blacklist (security audit M11, 2026-11-29).
+    # logout, and when another changes the login's address or password (core/services/sessions.py):
+    # the user's outstanding refresh tokens are blacklisted, every refresh checks the blacklist,
+    # and an access token made before that is refused (security audit M11, 2026-11-29).
     'ROTATE_REFRESH_TOKENS': False,
     'BLACKLIST_AFTER_ROTATION': False,
     'AUTH_HEADER_TYPES': ('Bearer',),

@@ -418,13 +418,6 @@ def sign_up(email: str, *, name_first: str = '', name_last: str = '', company: s
     invite(contact, reason='Someone asked to open an account for this address.', then='your account')
 
 
-def _end_sessions(contact) -> None:
-    """Revoke every outstanding refresh token: a session opened with the old password ends."""
-    from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
-    for outstanding in OutstandingToken.objects.filter(user_id=contact.pk).exclude(blacklistedtoken__isnull=False):
-        BlacklistedToken.objects.get_or_create(token=outstanding)
-
-
 def accept(contact_id, token: str, password: str) -> Optional[object]:
     """Set the password when the token is this contact's and still good. The contact, or None.
 
@@ -442,7 +435,6 @@ def accept(contact_id, token: str, password: str) -> Optional[object]:
         return None
     validate_password(password, user=contact)
     contact.set_password(password)
-    contact.save(update_fields=['password'])
-    _end_sessions(contact)
+    contact.save(update_fields=['password'])          # and every session opened before it ends (sessions.py)
     logger.info('[INVITE] password set by contact %s', contact.pk)
     return contact

@@ -9,6 +9,9 @@ installed one gets it for the contact that has the address .env gives the agent.
 Nothing is guessed: a contact at that address whose role is not 'agent', or that is a superuser or
 not active, is not marked, and the migration says so. Until `manage.py sync_agent_logins` has been
 run there, that agent's doors stay shut. A second run finds nothing to do.
+
+Every session of a login it marks is ended: before the mark, whoever moved the address and set a
+password could be signed in there, and that session would now open the agent's doors.
 """
 from django.conf import settings
 from django.db import migrations
@@ -20,7 +23,9 @@ def mark(apps, schema_editor):
     Contact = apps.get_model('core', 'Contact')
     if not Contact.objects.exists():
         return                                   # a new database: sync_agent_logins makes them
-    marked, already = 0, 0
+    Outstanding = apps.get_model('token_blacklist', 'OutstandingToken')
+    Blacklisted = apps.get_model('token_blacklist', 'BlacklistedToken')
+    marked, already, ended = 0, 0, 0
     for key, name in AGENTS.items():
         if Contact.objects.filter(config__agent__key=key).exists():
             already += 1
@@ -38,12 +43,16 @@ def mark(apps, schema_editor):
                   f'{contact.is_active}). Look at that contact, then run manage.py sync_agent_logins.', end='')
             continue
         Contact.objects.filter(pk=contact.pk).update(config={**(contact.config or {}), 'agent': {'key': key}})
+        held = Outstanding.objects.filter(user_id=contact.pk, blacklistedtoken__isnull=True)
+        ended += len(Blacklisted.objects.bulk_create([Blacklisted(token=t) for t in held]))
         marked += 1
-    print(f'\n  core.0123: agent logins marked {marked}, already marked {already}, of {len(AGENTS)}.', end=' ')
+    print(f'\n  core.0123: agent logins marked {marked}, already marked {already}, of {len(AGENTS)}; '
+          f'sessions ended {ended}.', end=' ')
 
 
 class Migration(migrations.Migration):
 
-    dependencies = [('core', '0122_internal_leaves_stay_inside')]
+    dependencies = [('core', '0122_internal_leaves_stay_inside'),
+                    ('token_blacklist', '0013_alter_blacklistedtoken_options_and_more')]
 
     operations = [migrations.RunPython(mark, migrations.RunPython.noop)]
