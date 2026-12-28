@@ -18,7 +18,8 @@ interface AdjustmentLine {
   qty_on_hand: number;
   adjust: number;
   new_on_hand: number;
-  unit_cost: number;
+  /** What the person typed for stock that is added; blank sends none and the server values it (Q560). */
+  unit_cost: string;
   reason: string;
   notes: string;
 }
@@ -66,7 +67,6 @@ export default function InventoryAdjust() {
         typeof qty === "object"
           ? (qty.on_hand ?? qty.available ?? (qty.received || 0) - (qty.issued || 0) - (qty.scrapped || 0))
           : 0;
-      const cost = item.cost?.standard ?? item.cost?.landed ?? item.unit_cost ?? 0;
 
       setLines((prev) => [
         ...prev,
@@ -77,7 +77,7 @@ export default function InventoryAdjust() {
           qty_on_hand: Number(on_hand) || 0,
           adjust: 0,
           new_on_hand: Number(on_hand) || 0,
-          unit_cost: Number(cost) || 0,
+          unit_cost: "",
           reason: "cycle-count",
           notes: "",
         },
@@ -95,6 +95,10 @@ export default function InventoryAdjust() {
           : l
       )
     );
+  }, []);
+
+  const updateCost = useCallback((idx: number, unit_cost: string) => {
+    setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, unit_cost } : l)));
   }, []);
 
   // Update reason for a line
@@ -132,7 +136,7 @@ export default function InventoryAdjust() {
           item_id: l.item_id,
           line_type: "adjust" as const,
           quantity: l.adjust,
-          unit_cost: l.adjust > 0 ? l.unit_cost : undefined,
+          unit_cost: l.adjust > 0 && l.unit_cost !== "" ? Number(l.unit_cost) : undefined,
           reason: [l.reason, l.notes].filter(Boolean).join(": "),
         }))
       );
@@ -142,7 +146,7 @@ export default function InventoryAdjust() {
         prev.map((l) => {
           const done = toApply.find((a) => a.item_id === l.item_id);
           const onHand = done ? l.qty_on_hand + l.adjust : l.qty_on_hand;
-          return { ...l, qty_on_hand: onHand, adjust: 0, new_on_hand: onHand };
+          return { ...l, qty_on_hand: onHand, adjust: 0, new_on_hand: onHand, unit_cost: "" };
         })
       );
     } catch (err: any) {
@@ -175,7 +179,12 @@ export default function InventoryAdjust() {
                        color: l.new_on_hand < 0 ? 'var(--db-accent-red)' : l.adjust !== 0 ? 'var(--db-text)' : 'var(--db-text-muted)' }}>
           {l.new_on_hand}</span>
       ) },
-    { key: 'unit_cost', label: 'Cost', align: 'right', width: 80, render: (l) => l.unit_cost.toFixed(2) },
+    { key: 'unit_cost', label: 'Unit cost', align: 'right', width: 90, render: (l) => (
+        <input type="number" min={0} step="any" value={l.unit_cost} disabled={l.adjust <= 0} aria-label={`Unit cost of ${l.ida}`}
+          title="For stock you add. Leave it blank for the item's average cost."
+          onChange={(e) => updateCost(l._idx, e.target.value)} onClick={(e) => e.stopPropagation()}
+          className="db-input w-20 text-right" />
+      ) },
     { key: 'remove', label: '', width: 36, render: (l) => (
         <button onClick={(e) => { e.stopPropagation(); removeLine(l._idx); }} className="db-text-dim"
           style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, padding: '0 6px' }} title="Remove">×</button>
