@@ -173,7 +173,6 @@ MIDDLEWARE = [
     'common.middleware.ActorMiddleware',                         # request.actor, lazy: built after DRF auth
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',   # sends X_FRAME_OPTIONS (audit M6)
-    'common.middleware.HttpsEnforcementMiddleware',             # HTTPS-only on wcapi/sync
     'common.middleware.WriteGateMiddleware',
     'common.middleware.SecretGuardMiddleware',                  # refuse passwords typed into shared records
     'common.middleware.AthenaValidationMiddleware',
@@ -656,6 +655,8 @@ SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 # SAMEORIGIN, not DENY (security audit M6, 2026-11-29): the app frames its own pages — the admin
 # dashboard frames admin changelists, the report parade frames a preview page it fetched itself, and the
+# Asked over plain HTTP by programs on this machine (Andi's readings, a health probe). From outside,
+# the shipped nginx file answers every plain request with a redirect before it reaches here.
 # parade form and list tools frame the app's routes. Other sites still may not frame it. The
 # setting sent nothing until XFrameOptionsMiddleware was added to MIDDLEWARE.
 X_FRAME_OPTIONS = 'SAMEORIGIN'
