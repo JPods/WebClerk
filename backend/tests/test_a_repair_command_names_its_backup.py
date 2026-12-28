@@ -42,6 +42,7 @@ RETIRED = (
     'convert_price_tiers',          # L4a-052: every item's prices from its base price
     'fill_dt_fields',               # L9c-047: 'not yet' became 'now' on every date
     'sync_terms',                   # L9c-049: a second list of terms; seed_terms is the one
+    'align_action_contacts',        # L9c-051: a person guessed from part of a name
 )
 
 
