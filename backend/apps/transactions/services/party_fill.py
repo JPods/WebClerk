@@ -245,8 +245,10 @@ def _tax(ctx, org, ship_address: str) -> None:
         match = _ZIP.search(ship_address or '')
         apply_tax_to_finance(tax, zip_code=match.group(1) if match else '', force=True)
         if tax['sales_tax_rate'] is None:
+            if not any((obj.finance or {}).get(key) for key in NO_TAX):
+                return                               # it holds no tax: there is nothing to take off
             tax = dict(NO_TAX)
-            if (obj.finance or {}).get('sales_tax_rate'):       # a company that charges no tax is not told each time
+            if obj.finance.get('sales_tax_rate'):
                 ctx.messages.append(
                     f'No sales tax rate was found for {org.company or "this customer"}, so the last rate was taken '
                     f'off. Give the customer a tax jurisdiction, end the ship-to address with a ZIP code, or type '
