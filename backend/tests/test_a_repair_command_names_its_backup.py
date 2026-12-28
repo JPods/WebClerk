@@ -118,6 +118,18 @@ def test_the_totals_repair_reports_then_writes(backup_file, capsys):
     assert Order.objects.get(pk=order.pk).totals['total'] == 10
 
 
+def test_one_document_that_cannot_be_totaled_does_not_stop_the_rest(backup_file, capsys):
+    from apps.transactions.models import Order, OrderLine
+    bad, good = (Order.objects.create(status='open', security_level=1) for _ in range(2))
+    OrderLine.objects.create(order=good, quantity={'staged': 2, 'active': 2}, price={'unit': 5.0})
+    Order.objects.filter(pk=bad.pk).update(totals={}, allocations={'discount_percent': 5})     # and no line to carry it
+    Order.objects.filter(pk=good.pk).update(totals={})
+    with pytest.raises(CommandError, match=f'Order #{bad.pk}'):
+        call_command('backfill_totals', '--model', 'order', '--apply', '--backup', backup_file)
+    assert f'Order #{bad.pk}: not recalculated' in capsys.readouterr().out
+    assert Order.objects.get(pk=good.pk).totals['total'] == 10 and Order.objects.get(pk=bad.pk).totals == {}
+
+
 def test_ai_intelligence_writes_nothing_on_a_bare_run(backup_file, monkeypatch, capsys):
     """L9c-101: it called itself a dry run and wrote health_rating, and proposals to the cleanup console."""
     from django.apps import apps
