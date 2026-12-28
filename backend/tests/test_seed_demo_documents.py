@@ -37,7 +37,14 @@ def demo(tmp_path, settings, demo_data):
         yield ours, theirs, inv_ours, inv_theirs
 
 
+@pytest.fixture(autouse=True)
+def _backup(backup_file, monkeypatch):
+    monkeypatch.setitem(globals(), 'BACKUP', backup_file)
+
+
 def _run(*args):
+    if '--apply' in args:
+        args = (*args, '--backup', BACKUP)         # noqa: F821  _backup sets it
     out = StringIO()
     call_command('seed_demo_documents', *args, stdout=out)
     return out.getvalue()

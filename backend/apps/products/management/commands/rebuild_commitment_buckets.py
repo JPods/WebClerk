@@ -11,14 +11,15 @@ on_hand and allocated are NOT touched: on_hand is what is on the shelf, and allo
 a person's decision. Neither can be derived from documents.
 
     manage.py rebuild_commitment_buckets              # dry run, shows the gaps
-    manage.py rebuild_commitment_buckets --apply
-    manage.py rebuild_commitment_buckets --item 612 --apply
+    manage.py rebuild_commitment_buckets --apply --backup FILE
+    manage.py rebuild_commitment_buckets --item 612 --apply --backup FILE
 """
 from collections import defaultdict
 
 from django.apps import apps as dj_apps
 from django.db.models import Prefetch
 from django.core.management.base import BaseCommand
+from apps.core.services import named_backup
 
 #: document type -> the bucket it commits
 SPEC = (('quote', 'on_qt'), ('order', 'on_so'), ('purchase', 'on_po'), ('workorder', 'on_wo'))
@@ -112,12 +113,12 @@ class Command(BaseCommand):
     help = "Rebuild on_qt / on_so / on_po / on_wo from open documents."
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='write the corrected buckets')
+        named_backup.add_arguments(parser)
         parser.add_argument('--item', type=int, help='one item only')
 
     def handle(self, *args, **options):
+        apply = named_backup.asked_to_apply(self, options)
         Item = dj_apps.get_model('products', 'Item')
-        apply_changes = options['apply']
         want = wanted_by_item(options.get('item'))
 
         items = Item.objects.all()
@@ -140,15 +141,15 @@ class Command(BaseCommand):
                 continue
             changed += 1
             gaps.append((item.pk, item.ida or item.name, deltas))
-            if apply_changes:
+            if apply:
                 post_repair(item, deltas)
 
         for pk, label, deltas in sorted(gaps, key=lambda g: -max(abs(h - t) for h, t in g[2].values()))[:20]:
             detail = ', '.join(f"{b} {h:g} -> {t:g}" for b, (h, t) in deltas.items())
             self.stdout.write(f"  item {pk:>5} {str(label)[:24]:<24} {detail}")
 
-        verb = 'Rebuilt' if apply_changes else 'Would rebuild'
+        verb = 'Rebuilt' if apply else 'Would rebuild'
         self.stdout.write(self.style.SUCCESS(
             f"{verb} commitment buckets on {changed} item(s). on_hand and allocated untouched."))
-        if not apply_changes and changed:
-            self.stdout.write("Dry run — pass --apply to write.")
+        if not apply and changed:
+            self.stdout.write("Dry run — pass --apply --backup <file> to write.")

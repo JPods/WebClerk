@@ -15,6 +15,7 @@ nor does a set the company named itself (all_less_private), which is printed (Q7
 from django.core.management.base import BaseCommand
 
 from apps.core.services import access
+from apps.core.services import command_log
 
 
 class Command(BaseCommand):
@@ -24,6 +25,7 @@ class Command(BaseCommand):
         parser.add_argument('--apply', action='store_true', help='Write the grown sets.')
         parser.add_argument('--model', help='Only this model key.')
 
+    @command_log.logs_what_changed('core.Setting')
     def handle(self, *args, **options):
         from apps.core.models.setting import Setting
 

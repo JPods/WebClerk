@@ -32,6 +32,7 @@ Usage:
 """
 from django.core.management.base import BaseCommand
 from apps.core.models import Setting
+from apps.core.services import command_log
 
 
 def is_new_format(layout):
@@ -161,6 +162,7 @@ class Command(BaseCommand):
         parser.add_argument('--apply', action='store_true', help='Write changes (default is dry run)')
         parser.add_argument('--model', type=str, help='Migrate one model only')
 
+    @command_log.logs_what_changed('core.Setting')
     def handle(self, *args, **options):
         apply = options['apply']
         model_filter = options.get('model')

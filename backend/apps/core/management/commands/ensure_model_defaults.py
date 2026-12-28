@@ -12,7 +12,7 @@ meets the version check. A run that wrote leaves one Log row.
 
 Usage:
     python manage.py ensure_model_defaults                  # report only
-    python manage.py ensure_model_defaults --apply          # write
+    python manage.py ensure_model_defaults --apply --backup FILE          # write
     python manage.py ensure_model_defaults --model=order
     python manage.py ensure_model_defaults --limit=100      # at most 100 records written per model
     python manage.py ensure_model_defaults --verbose
@@ -26,6 +26,7 @@ from django.db import transaction
 from django.db.models import F
 
 from common.models import BaseModel
+from apps.core.services import named_backup
 
 
 def add_missing(existing, defaults: dict, path: str) -> tuple:
@@ -66,15 +67,19 @@ class Command(BaseCommand):
     help = "Add the missing JSON keys to stored records. Reports only; --apply writes."
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Write. Without it, nothing is changed.')
+        named_backup.add_arguments(parser)
         parser.add_argument('--model', type=str, help='Only this model (e.g. order, invoice)')
         parser.add_argument('--limit', type=int, default=0, help='At most this many records written per model (0: all)')
         parser.add_argument('--verbose', action='store_true', help='Name each record')
 
     def handle(self, *args, **options):
+        apply = named_backup.asked_to_apply(self, options)
+        self.fill(apply=apply, model=options.get('model'), limit=options['limit'], verbose=options['verbose'])
+
+    def fill(self, *, apply: bool, model=None, limit: int = 0, verbose: bool = False):
+        """The work. The daily task runs this with no backup named: it only adds keys, and logs what it added."""
         from apps.core.models.log import Log
-        apply, limit = options['apply'], options['limit']
-        wanted = (options.get('model') or '').lower()
+        wanted = (model or '').lower()
         models = [m for m in apps.get_models() if issubclass(m, BaseModel) and wanted in ('', m._meta.model_name)]
         if wanted and not models:
             raise CommandError(f'{wanted} is not a model this command keeps.')
@@ -83,7 +88,7 @@ class Command(BaseCommand):
             names = {f.name for f in model._meta.concrete_fields}
             factories = {k: v for k, v in collect_json_factories_for_model(model).items() if k in names}
             if factories:
-                self._model(model, factories, apply, limit, options['verbose'], filled, kept, wrong)
+                self._model(model, factories, apply, limit, verbose, filled, kept, wrong)
         for label, count in filled.items():
             self.stdout.write(f"{label}: {count} {'filled' if apply else 'would be filled'}")
         for label, count in kept.items():
@@ -93,7 +98,7 @@ class Command(BaseCommand):
         if apply and filled:
             Log.write('alice', 'model_defaults', changes={
                 'filled': filled, 'kept': kept, 'wrong_type': {k: {'count': len(v), 'ids': v[:20]} for k, v in wrong.items()}})
-        self.stdout.write(f"{'COMPLETE' if apply else 'REPORT ONLY (add --apply to write)'}: {sum(filled.values())} record(s)")
+        self.stdout.write(f"{'COMPLETE' if apply else 'REPORT ONLY (add --apply --backup <file> to write)'}: {sum(filled.values())} record(s)")
 
     def _model(self, model, factories, apply, limit, verbose, filled, kept, wrong):
         from apps.core.services.defaults_sweep import kept_rows

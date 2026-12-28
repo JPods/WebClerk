@@ -1,7 +1,7 @@
 """Move working files into the work folders (Bill, 2026-09-27; common/work_folders.py).
 
     python manage.py move_to_work            # dry run: says what would move
-    python manage.py move_to_work --apply    # stop the server and Celery first
+    python manage.py move_to_work --apply --backup FILE    # stop the server and Celery first
 
 Moves data/bundles, data/logs, data/import-digest, the repo's backend/logs and the
 layout state that lived inside the repo. A log already at the destination gets the old lines in front;
@@ -14,16 +14,17 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 
 from common.work_folders import work_folder
+from apps.core.services import named_backup
 
 
 class Command(BaseCommand):
     help = 'Move working files out of data/ and the repo into WORK_DIR (dry run unless --apply).'
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true', help='Move the files (default: dry run).')
+        named_backup.add_arguments(parser)
 
     def handle(self, *args, **options):
-        apply = options['apply']
+        apply = named_backup.asked_to_apply(self, options)
         data, base = Path(settings.DATA_DIR), Path(settings.BASE_DIR)
         moves = [
             (data / 'bundles', work_folder('bundles')),
@@ -55,7 +56,7 @@ class Command(BaseCommand):
         self.stdout.write(f'{verb} {moved} file(s); {kept} already at the destination (left, named above); '
                           f'{stripped} document path(s) {"lose" if apply else "would lose"} "full".')
         if not apply:
-            self.stdout.write('Dry run. Stop the server and Celery, then: python manage.py move_to_work --apply')
+            self.stdout.write('Dry run. Stop the server and Celery, then: python manage.py move_to_work --apply --backup <file>')
 
     def _move(self, src: Path, dst: Path, apply: bool):
         if dst.exists() and src.suffix in ('.log', '.jsonl'):

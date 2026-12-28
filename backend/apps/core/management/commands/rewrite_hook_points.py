@@ -11,6 +11,8 @@ none (the registry is seeded by seed_hook_points, in the new form).
 A cleared hook's clearance is a hash of its payload, point included: a hook rewritten here needs
 clearing again. The report names any cleared hook it would touch.
 """
+import getpass
+
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
@@ -59,12 +61,12 @@ class Command(BaseCommand):
                 # A data rewrite, not an edit of the hook: written directly (Report.save gates hook
                 # edits to a superuser's own hand), and logged.
                 Report.objects.filter(pk=report.pk).update(config=config)
-                Log.write('audit', 'hook_point_rewritten', model_name='report', record_id=report.pk,
-                          details={'from': old, 'to': new})
+                Log.write('audit', 'hook_point_rewritten', model_name='report', record_id=report.pk, name='rewrite_hook_points',
+                          details={'from': old, 'to': new, 'shell_user': getpass.getuser()})
             for setting, renamed in settings:
                 config = dict(setting.config or {})
                 config['points'] = {renamed.get(k, k): v for k, v in (config.get('points') or {}).items()}
                 Setting.objects.filter(pk=setting.pk).update(config=config)
-                Log.write('audit', 'hook_points_rewritten', model_name='setting', record_id=setting.pk,
-                          details={'renamed': renamed})
+                Log.write('audit', 'hook_points_rewritten', model_name='setting', record_id=setting.pk, name='rewrite_hook_points',
+                          details={'renamed': renamed, 'shell_user': getpass.getuser()})
         self.stdout.write(f'{verb} {len(reports)} report(s) and {sum(len(r) for _s, r in settings)} registry point(s).')

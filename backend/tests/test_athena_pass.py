@@ -89,7 +89,7 @@ def test_an_old_document_whose_check_breaks_does_not_stop_the_rest(world, monkey
     assert [r['id'] for r in out['cleared']] == [good.pk]
 
 
-def test_the_command_reports_first_and_applies_on_word(world):
+def test_the_command_reports_first_and_applies_on_word(world, backup_file):
     good, bad, _ = world
     Contact.objects.create(email=ATHENA, role='agent', config={'agent': {'key': 'athena'}})
     out = StringIO()
@@ -97,7 +97,7 @@ def test_the_command_reports_first_and_applies_on_word(world):
     assert 'would be cleared' in out.getvalue() and 'would be rejected' in out.getvalue()
     good.refresh_from_db()
     assert not good.downloadable
-    call_command('athena_pass', '--apply', stdout=StringIO())
+    call_command('athena_pass', '--apply', '--backup', backup_file, stdout=StringIO())
     good.refresh_from_db()
     assert good.downloadable
 

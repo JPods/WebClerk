@@ -12,6 +12,7 @@ Usage:
 """
 from django.core.management.base import BaseCommand
 from apps.core.models import Setting
+from apps.core.services import command_log
 
 
 def to_field_spec(item):
@@ -60,6 +61,7 @@ class Command(BaseCommand):
         parser.add_argument('--apply', action='store_true',
                             help='Write changes (default is dry run)')
 
+    @command_log.logs_what_changed('core.Setting')
     def handle(self, *args, **options):
         apply = options['apply']
         qs = Setting.objects.filter(purpose='wc:workbench_fields')

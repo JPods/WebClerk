@@ -93,14 +93,14 @@ def test_every_value_the_code_writes_is_on_its_list_on_a_fresh_install():
     assert not misses, '\n' + '\n'.join(misses)
 
 
-def test_collapse_moves_second_words_through_the_door_report_first(capsys):
+def test_collapse_moves_second_words_through_the_door_report_first(capsys, backup_file):
     from apps.core.models.action import Action
     from apps.core.models.log import Log
     a = Action.objects.create(status='planned', kanban_column='todo', action={'en': 'x'})
     call_command('collapse_listed_values')
     a.refresh_from_db()
     assert a.status == 'planned' and 'action.status' in capsys.readouterr().out
-    call_command('collapse_listed_values', '--apply')
+    call_command('collapse_listed_values', '--apply', '--backup', backup_file)
     a.refresh_from_db()
     assert (a.status, a.kanban_column) == ('open', 'Backlog')
     assert Log.objects.filter(purpose='audit', model_name__iexact='action', record_id=a.pk).exists()

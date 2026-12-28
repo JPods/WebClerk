@@ -3,7 +3,7 @@ center_demo_dates — Shift demo-tagged dates to center on today.
 
 Usage:
     python manage.py center_demo_dates              # dry run
-    python manage.py center_demo_dates --apply       # apply shifts
+    python manage.py center_demo_dates --apply --backup FILE       # apply shifts
     python manage.py center_demo_dates --target 2026-12-01  # center on a specific date
 
 Only touches records tagged as demo data:
@@ -24,6 +24,7 @@ from django.apps import apps
 from django.core.management.base import BaseCommand
 from django.db import connection
 from django.db.models import Avg, Q
+from apps.core.services import named_backup
 
 
 DEMO_SOURCE = 'demo-baseline'
@@ -183,16 +184,15 @@ class Command(BaseCommand):
     help = 'Shift demo-tagged dates to center on today (or a target date).'
 
     def add_arguments(self, parser):
-        parser.add_argument('--apply', action='store_true',
-                            help='Apply the shifts (default is dry run)')
+        named_backup.add_arguments(parser)
         parser.add_argument('--target', type=str, default=None,
                             help='Target center date (YYYY-MM-DD). Default: today.')
 
     def handle(self, *args, **options):
+        apply = named_backup.asked_to_apply(self, options)
         from apps.core.services.data_set import require_disposable
-        if options['apply']:
+        if apply:
             require_disposable('move the dates of sample records')
-        apply = options['apply']
         if options['target']:
             target_date = datetime.strptime(options['target'], '%Y-%m-%d').replace(
                 hour=12, tzinfo=timezone.utc)
@@ -284,4 +284,4 @@ class Command(BaseCommand):
                     self.stdout.write(f'  {line}')
 
         self.stdout.write(
-            f'\n{"Done." if apply else "Dry run complete. Use --apply to execute."}\n')
+            f'\n{"Done." if apply else "Dry run complete. Use --apply --backup <file> to execute."}\n')

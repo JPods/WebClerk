@@ -23,18 +23,18 @@ def test_an_open_expanded_build_shows_no_gap_on_its_parts(cart, depth):
     assert _gaps(*cart.values()) == []
 
 
-def test_apply_posts_nothing_on_the_parts_of_an_open_build(cart):
+def test_apply_posts_nothing_on_the_parts_of_an_open_build(cart, backup_file):
     from django.core.management import call_command
     from apps.core.models import Pending
     wo, line = _wo(cart['cart'], 10)
     _run('expand', wo, line_id=line.pk, depth=1)
     before = Pending.objects.count()
-    call_command('rebuild_commitment_buckets', '--apply')
+    call_command('rebuild_commitment_buckets', '--apply', '--backup', backup_file)
     assert Pending.objects.count() == before
     assert (_q(cart['wheel'], 'on_wo') or 0, _q(cart['cart'], 'on_wo')) == (0, 10)
 
 
-def test_apply_takes_away_the_false_figure_an_earlier_apply_left(cart):
+def test_apply_takes_away_the_false_figure_an_earlier_apply_left(cart, backup_file):
     from django.core.management import call_command
     from apps.core.models import Pending
     wo, line = _wo(cart['cart'], 10)
@@ -42,7 +42,7 @@ def test_apply_takes_away_the_false_figure_an_earlier_apply_left(cart):
     Pending.objects.create(model_name='item', record_id=str(cart['wheel'].pk), purpose='inventory-qty-change',
                            changes={'on_wo': -40})
     assert _q(cart['wheel'], 'on_wo') == -40
-    call_command('rebuild_commitment_buckets', '--apply')
+    call_command('rebuild_commitment_buckets', '--apply', '--backup', backup_file)
     assert _q(cart['wheel'], 'on_wo') == 0
 
 

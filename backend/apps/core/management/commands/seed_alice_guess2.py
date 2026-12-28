@@ -16,6 +16,7 @@ Usage:
 from django.core.management.base import BaseCommand
 from apps.core.models import Setting
 import copy
+from apps.core.services import command_log
 
 
 # Smart width by field name — same logic as React getDefaultFieldSpec
@@ -190,6 +191,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--apply', action='store_true')
 
+    @command_log.logs_what_changed('core.Setting')
     def handle(self, *args, **options):
         apply = options['apply']
         qs = Setting.objects.filter(purpose='wc:workbench_fields')

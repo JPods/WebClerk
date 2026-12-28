@@ -19,6 +19,7 @@ Usage:
 """
 from django.core.management.base import BaseCommand
 from apps.core.models import Setting
+from apps.core.services import command_log
 
 
 PLUMBING_FIELDS = {'id', 'uuid'}
@@ -68,6 +69,7 @@ class Command(BaseCommand):
         parser.add_argument('--model', type=str, default=None,
                             help='Process one model only (by Setting name or model key)')
 
+    @command_log.logs_what_changed('core.Setting')
     def handle(self, *args, **options):
         apply = options['apply']
         model_filter = options.get('model')

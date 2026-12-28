@@ -43,7 +43,7 @@ def test_a_supplier_document_is_linked_never_copied(media, base_url):
     assert not list((media / 'media').rglob('AF-2011.pdf'))
 
 
-def test_the_report_lists_old_copies_and_apply_removes_them_not_images(media, capsys):
+def test_the_report_lists_old_copies_and_apply_removes_them_not_images(media, capsys, backup_file):
     root = media / 'media' / 'images' / 'item' / 'AF-2011'
     (root / 'documents').mkdir(parents=True)
     (root / 'documents' / 'old.pdf').write_bytes(b'%PDF old copy')
@@ -52,7 +52,7 @@ def test_the_report_lists_old_copies_and_apply_removes_them_not_images(media, ca
                         metadata={'documents': [{'filename': 'old.pdf', 'path': 'images/item/AF-2011/documents/old.pdf'}]})
     call_command('catalog_document_copies')
     assert 'old.pdf' in capsys.readouterr().out and (root / 'documents' / 'old.pdf').exists()
-    call_command('catalog_document_copies', '--apply')
+    call_command('catalog_document_copies', '--apply', '--backup', backup_file)
     assert not (root / 'documents').exists() and (root / 'md.jpg').exists()
     [doc] = Item.objects.get(ida='AF-2011').metadata['documents']
     assert doc == {'filename': 'old.pdf', 'external': True}

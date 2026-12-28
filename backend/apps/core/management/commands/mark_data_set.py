@@ -8,6 +8,7 @@ The kind named must be the one ``.env`` gives (DATA_SET_KIND): a server pointed 
 database is stopped here, not believed (core/services/data_set.py).
 """
 from django.core.management.base import BaseCommand, CommandError
+from apps.core.services import command_log
 
 
 class Command(BaseCommand):
@@ -17,6 +18,7 @@ class Command(BaseCommand):
         parser.add_argument('kind')
         parser.add_argument('--apply', action='store_true', help='Write it (default: report only)')
 
+    @command_log.logs_what_changed('core.Setting')
     def handle(self, *args, kind, apply=False, **options):
         from django.db import connection
         from apps.core.models import Setting
