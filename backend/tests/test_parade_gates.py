@@ -107,7 +107,12 @@ def test_test_feedback_is_an_admins_on_a_developers_server(settings):
     admin = _client('admin')
     answer = admin.post('/wcapi/_test_parade_feedback/', body, format='json')
     assert answer.status_code == 200, answer.content           # it answered 500 to everyone
-    kept = Setting.objects.get(ida='test-parade-feedback').config['zz::gate']
+    first = Setting.objects.get(ida='test-parade-feedback')
+    again = admin.post('/wcapi/_test_parade_feedback/', {**body, 'test_id': 'tests/test_zz.py::second'}, format='json')
+    assert again.status_code == 200, again.content
+    stored = Setting.objects.get(ida='test-parade-feedback')
+    assert set(stored.config) >= {'zz::gate', 'tests/test_zz.py::second'} and stored.version > first.version
+    kept = stored.config['zz::gate']
     assert kept['reviewed_by'] == 'admin-parade@example.com'
     settings.DEBUG = False
     assert admin.post('/wcapi/_test_parade_feedback/', {**body, 'test_id': 'zz::other'}, format='json').status_code == 404
