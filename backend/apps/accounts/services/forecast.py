@@ -33,9 +33,11 @@ from django.db.models import Sum
 
 def _get_term_days(transaction) -> int:
     """Cash delay in days from the transaction's terms (a Term ida, else the company
-    default) — the one resolver AR and AP read. A term with no days_due counts as 30."""
+    default) — the one resolver AR and AP read. A term that says no days_due counts as 30; one
+    due on receipt (0) is due now."""
     from apps.accounts.services.terms_ledger import resolve_term
-    return int(resolve_term(transaction).days_due or 30)
+    days = resolve_term(transaction).days_due
+    return 30 if days is None else int(days)
 
 
 def _epoch_ms(d: date) -> int:
@@ -45,52 +47,67 @@ def _epoch_ms(d: date) -> int:
     return int(dt.timestamp() * 1000)
 
 
-def _get_budget_for_range(start_ms: int, end_ms: int) -> dict[str, dict]:
-    """Query Budget records whose period overlaps the given date range.
+def _get_budget_for_range(start_ms: int, end_ms: int) -> dict[str, list]:
+    """The Budget records whose period overlaps the given date range.
 
     Uses dt_period_start/dt_period_end for range overlap — works for any
     period granularity (weekly, monthly, quarterly).
 
-    Returns {period: {account: {debit, credit, net, description}, ...}, ...}
+    Returns {period: [entry, ...]}
     """
     Budget = dj_apps.get_model('accounts', 'Budget')
 
     # Overlap: entry.start < range.end AND entry.end > range.start
-    entries = Budget.objects.filter(
-        dt_period_start__lt=end_ms,
-        dt_period_end__gt=start_ms,
-        is_active=True,
-        ).values('period', 'account_debit', 'account_credit', 'debit', 'credit', 'description')
+    by_period: dict[str, list] = {}
+    for e in Budget.objects.filter(dt_period_start__lt=end_ms, dt_period_end__gt=start_ms,
+                                   is_active=True).values('period', *BUDGET_ENTRY):
+        by_period.setdefault(e['period'], []).append(e)
+    return by_period
 
-    result: dict[str, dict] = {}
+
+#: What the figures below read of a budget entry.
+BUDGET_ENTRY = ('account_debit', 'account_credit', 'debit', 'credit', 'description')
+
+
+def _budget_accounts(entries) -> dict[str, dict]:
+    """{account: {debit, credit, net, description}} of some budget entries. An entry is a balanced
+    line: its debit goes to account_debit and its credit to account_credit, and each account sums
+    every entry that names it."""
+    accounts: dict[str, dict] = {}
     for e in entries:
-        period = e['period']
-        if period not in result:
-            result[period] = {}
-        # A budget entry is a balanced line: its debit goes to account_debit and its credit to
-        # account_credit. Each account sums every entry that names it (there was no 'account'
-        # field, and a second entry overwrote the first).
         for account, dr, cr in ((e['account_debit'], Decimal(str(e['debit'] or 0)), Decimal(0)),
                                 (e['account_credit'], Decimal(0), Decimal(str(e['credit'] or 0)))):
             if not account or (dr == 0 and cr == 0):
                 continue
-            row = result[period].setdefault(account, {'debit': 0.0, 'credit': 0.0, 'net': 0.0,
-                                                       'description': e['description'] or ''})
-            row['debit'] = float(Decimal(str(row['debit'])) + dr)
-            row['credit'] = float(Decimal(str(row['credit'])) + cr)
-            row['net'] = float(Decimal(str(row['debit'])) - Decimal(str(row['credit'])))
+            row = accounts.setdefault(account, {'debit': Decimal(0), 'credit': Decimal(0),
+                                                'description': e['description'] or ''})
+            row['debit'] += dr
+            row['credit'] += cr
+            row['net'] = row['debit'] - row['credit']
+    return accounts
 
-    return result
+
+#: The account types a cost is debited to (chart.NORMAL_BALANCE).
+COST_TYPES = ('cost-of-sales', 'expense', 'other-expense')
 
 
-def _budget_period_totals(period_accounts: dict) -> dict:
-    """Sum a period's budget entries into debit/credit/net totals."""
-    total_dr = Decimal('0')
-    total_cr = Decimal('0')
-    for acct_data in period_accounts.values():
-        total_dr += Decimal(str(acct_data['debit']))
-        total_cr += Decimal(str(acct_data['credit']))
+def _budget_outflow(entries) -> Decimal:
+    """The money a period's budget entries say will be spent: their debits to a cost account. The
+    credit side of an entry is where the money comes from, and takes nothing off it. Depreciation (a
+    cost credited to a contra-asset) spends none."""
+    GlAccount = dj_apps.get_model('accounts', 'GlAccount')
+    types = dict(GlAccount.objects.values_list('ida', 'type'))
+    return sum((Decimal(str(e['debit'] or 0)) for e in entries
+                if types.get(e['account_debit']) in COST_TYPES
+                and types.get(e['account_credit']) != 'contra-asset'), Decimal(0))
+
+
+def _budget_period_totals(period_accounts: dict, outflow: Decimal) -> dict:
+    """Sum a period's budget entries into debit/credit/net totals, and say what they spend."""
+    total_dr = sum((row['debit'] for row in period_accounts.values()), Decimal(0))
+    total_cr = sum((row['credit'] for row in period_accounts.values()), Decimal(0))
     return {
+        'outflow': float(outflow),
         'debit': float(total_dr),
         'credit': float(total_cr),
         'net': float(total_dr - total_cr),
@@ -102,7 +119,7 @@ def cash_flow_forecast(
     months_ahead: int = 6,
     as_of_date: Optional[date] = None,
 ) -> dict:
-    """Project cash inflows and outflows for the next N months.
+    """Project cash inflows and outflows for N months, the current one first.
 
     Returns:
         {
@@ -118,9 +135,10 @@ def cash_flow_forecast(
                     'outflows': {
                         'purchases': 35000.00,
                         'budget': {
+                            'outflow': 32000.00,
                             'debit': 32000.00,
-                            'credit': 0.00,
-                            'net': 32000.00,
+                            'credit': 32000.00,
+                            'net': 0.00,
                             'account_count': 8,
                         },
                         'total': 67000.00,
@@ -142,12 +160,12 @@ def cash_flow_forecast(
     if as_of_date is None:
         as_of_date = date.today()
 
-    # Build list of future periods (month boundaries for the forecast grid)
+    # The months of the grid, from this one: what is due before it ends belongs to it
     import calendar
     future_periods = []
     for i in range(months_ahead):
-        y = as_of_date.year + (as_of_date.month + i) // 12
-        m = (as_of_date.month + i) % 12 + 1
+        y = as_of_date.year + (as_of_date.month - 1 + i) // 12
+        m = (as_of_date.month - 1 + i) % 12 + 1
         last_day = calendar.monthrange(y, m)[1]
         future_periods.append({
             'label': f"{y}-{m:02d}",
@@ -217,12 +235,12 @@ def cash_flow_forecast(
         committed = committed_by_month.get(period, Decimal('0'))
         purchases = purchases_by_month.get(period, Decimal('0'))
 
-        period_budget = budget_by_period.get(period, {})
-        budget_totals = _budget_period_totals(period_budget)
-        budget_net = Decimal(str(budget_totals['net']))
+        entries = budget_by_period.get(period, [])
+        period_budget = _budget_accounts(entries)
+        budget_outflow = _budget_outflow(entries)
 
         inflow_total = pipeline + committed
-        outflow_total = purchases + budget_net
+        outflow_total = purchases + budget_outflow
 
         total_inflow += inflow_total
         total_outflow += outflow_total
@@ -236,10 +254,11 @@ def cash_flow_forecast(
             },
             'outflows': {
                 'purchases': float(purchases),
-                'budget': budget_totals,
+                'budget': _budget_period_totals(period_budget, budget_outflow),
                 'total': float(outflow_total),
             },
-            'budget_detail': period_budget,
+            'budget_detail': {account: {**row, **{k: float(row[k]) for k in ('debit', 'credit', 'net')}}
+                              for account, row in period_budget.items()},
             'net': float(inflow_total - outflow_total),
         })
 
@@ -279,16 +298,7 @@ def budget_vs_actual(
     # Budget entries for this period
     budget_qs = Budget.objects.filter(
         period=period, is_active=True, )
-    budget_entries = budget_qs.values('account_debit', 'account_credit', 'debit', 'credit', 'description')
-
-    budget_map: dict[str, dict] = {}
-    for e in budget_entries:
-        budget_map[e['account_debit']] = {
-            'debit': Decimal(str(e['debit'] or 0)),
-            'credit': Decimal(str(e['credit'] or 0)),
-            'account_credit': e['account_credit'] or '',
-            'description': e['description'] or '',
-        }
+    budget_map = _budget_accounts(budget_qs.values(*BUDGET_ENTRY))
 
     # If no explicit range, try to get it from the Budget records
     if dt_start is None or dt_end is None:
