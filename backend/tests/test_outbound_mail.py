@@ -334,18 +334,18 @@ def test_the_mail_login_test_says_why_it_sent_nothing(demo_data):
     assert mail.outbox == []
 
 
-def test_a_letter_and_a_campaign_on_demo_data(demo_data, customer, buyer):
+def test_a_letter_on_demo_data(demo_data, customer, buyer):
     from apps.docs.models import Document
     from apps.transactions.models import Order
-    from apps.communications.services.mail_merge import bulk_send
+    from apps.communications.services.mail_merge import send_email
     letter = Document.objects.create(name='News', target_model='letter', config={'subject': 'News', 'body': 'Hello'})
     orders = [Order.objects.create(customer=customer, contact_id=buyer.pk) for _ in range(2)]
     mail.outbox.clear()
-    run = acts(lambda actor: bulk_send(letter.pk, 'order', [o.pk for o in orders]))
+    run = acts(lambda actor: [send_email(actor, letter.pk, 'order', o.pk) for o in orders])
     held = run(Actor(user=_person()))
-    assert (held['sent'], held['failed']) == (0, 2) and held['errors'][0]['error'] == NO_DEMO_ADDRESS
+    assert [(h['sent'], h['error']) for h in held] == [(False, NO_DEMO_ADDRESS)] * 2
     assert mail.outbox == []
-    assert run(Actor(user=_person('tom@staff.test', demo=TESTER)))['sent'] == 2
+    assert [h['sent'] for h in run(Actor(user=_person('tom@staff.test', demo=TESTER)))] == [True, True]
     assert _everyone() == [TESTER, TESTER]
     orders[0].refresh_from_db()
     assert [c['to'] for c in orders[0].metadata['communications']] == [TESTER]

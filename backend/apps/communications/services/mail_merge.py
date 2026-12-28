@@ -1,10 +1,13 @@
-"""
-Letter / Email Template Service (Mail Merge)
-=============================================
+"""The token fill of an emailed letter (Q627, Bill 2026-12-25: "Cut to token fill").
 
-Template-based document generation and email sending. Templates are stored
-as Document records (model_name='template' or 'letter'). Placeholders use
-{{field}} syntax with support for nested fields like {{customer.company}}.
+A letter is a Document (target_model 'template', 'letter' or 'email_template') whose subject and body
+hold {{field}} placeholders. ``send_email`` fills them from one record and sends the letter. There is
+no other merge: preview, merge without sending, and sending to many were withdrawn.
+
+The fill reads and never calls, and it reads only what the sender could read on the record's own page:
+the rows of record_serialize.visible_queryset and the leaves of field_projection.filter_response_data,
+as the wcapi read does. It holds no rule of its own about what is secret. A placeholder that names
+anything else refuses the whole letter by name; a letter is never sent with a hole in it.
 
 All datetimes are UTC (Axiom 14).
 """
@@ -21,249 +24,118 @@ from django.conf import settings
 from django.db import transaction
 from django.utils.html import strip_tags
 
+from apps.core.services.door import Refused
 from common import outbound_mail
 
 logger = logging.getLogger(__name__)
 
-# Regex for {{field.subfield}} placeholders
-_PLACEHOLDER_RE = re.compile(r"\{\{(\w+(?:\.\w+)*)\}\}")
+#: Everything between two braces is a placeholder, so one that names no field is refused, not mailed.
+_PLACEHOLDER_RE = re.compile(r"\{\{([^{}]*)\}\}")
+TEMPLATE_KINDS = ('template', 'letter', 'email_template')
+#: The records a letter is about, and the parties on one it may also name ({{customer.company}}).
+LETTER_MODELS = ('order', 'invoice', 'quote', 'purchase', 'cash', 'contact', 'customer', 'vendor',
+                 'item', 'document', 'project')
+PARTIES = ('customer', 'vendor', 'manufacturer', 'contact')
 
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
-def _resolve_field(obj, field_path: str) -> str:
-    """Resolve a dotted field path against an object or dict.
+class _Readable:
+    """One record as this actor reads it."""
 
-    Supports:
-        - Django model attributes
-        - JSON dict fields (metadata, refs, financial, etc.)
-        - Nested paths like customer.financial.customer.aging.total
+    def __init__(self, actor, model_key: str, record_id):
+        from apps.core.services.field_projection import filter_response_data
+        from apps.core.services.record_serialize import to_dict, visible_queryset
+        from apps.core.services.role_filter import get_allowed_fields
+        self.model_key = model_key
+        self.obj = visible_queryset(model_key, actor=actor)[1].filter(pk=record_id).first()
+        if self.obj is None:
+            raise Refused(404, 'not_found', f'{model_key} {record_id} not found',
+                          {'model_name': model_key, 'id': record_id})
+        self.data = filter_response_data(actor, model_key, to_dict(self.obj))
+        self.viewed = frozenset(get_allowed_fields(actor, model_key, mode='view') or ())
 
-    It reads; it never calls. A part that names something callable, or that
-    begins with an underscore, is not followed.
-
-    Returns the string representation of the value, or '' if not found.
-    """
-    parts = field_path.split(".")
-    current = obj
-
-    for part in parts:
-        if current is None or part.startswith("_"):
-            return ""
-
-        if isinstance(current, dict):
-            current = current.get(part)
-        elif hasattr(current, part):
-            current = getattr(current, part)
-        else:
-            return ""
-        # Template text is written by users: a callable is never run.
-        if callable(current):
-            return ""
-
-    if current is None:
-        return ""
-    return str(current)
+    def text(self, path: str) -> Optional[str]:
+        """The value at a dotted path, '' when it is empty, None when it is not one value this actor reads."""
+        from apps.core.services.record_serialize import is_never_served
+        if is_never_served(self.model_key, path):
+            return None
+        value: Any = self.data
+        for part in path.split('.'):
+            if not isinstance(value, dict) or part not in value:
+                # A leaf the role views that this record does not carry is an empty one.
+                return '' if path in self.viewed else None
+            value = value[part]
+        if isinstance(value, dict) or (isinstance(value, list) and any(isinstance(v, (dict, list)) for v in value)):
+            return None
+        return '' if value is None else ', '.join(map(str, value)) if isinstance(value, list) else str(value)
 
 
-def _load_record(model_name: str, record_id: int):
-    """Load a record by model name and ID.
+class _Letter:
+    """The placeholders of one letter, filled for one actor from one record."""
 
-    Supports common model names across the codebase.
-    """
-    model_map = {
-        "order": ("transactions", "Order"),
-        "invoice": ("transactions", "Invoice"),
-        "quote": ("transactions", "Quote"),
-        "purchase": ("transactions", "Purchase"),
-        "cash": ("transactions", "Cash"),
-        "contact": ("core", "Contact"),
-        "orgbase": ("orgs", "OrgBase"),
-        "org": ("orgs", "OrgBase"),
-        "customer": ("orgs", "OrgBase"),
-        "vendor": ("orgs", "OrgBase"),
-        "item": ("products", "Item"),
-        "document": ("docs", "Document"),
-        "project": ("transactions", "Project"),
-    }
+    def __init__(self, actor, record: _Readable):
+        self.actor, self.record = actor, record
+        self.parties: Dict[str, Optional[_Readable]] = {}
+        self.unread: List[str] = []
 
-    key = model_name.lower().strip()
-    if key not in model_map:
-        raise ValueError(f"Unknown model: {model_name}")
+    def party(self, name: str) -> Optional[_Readable]:
+        """The record's customer, vendor, manufacturer or contact, or None when it names none."""
+        if name not in self.parties:
+            pk = getattr(self.record.obj, f'{name}_id', None)
+            self.parties[name] = _Readable(self.actor, name, pk) if pk else None
+        return self.parties[name]
 
-    app_label, cls_name = model_map[key]
-    Model = dj_apps.get_model(app_label, cls_name)
+    def _value(self, path: str) -> Optional[str]:
+        if path == 'company_name':
+            return getattr(settings, 'COMPANY_NAME', '') or getattr(settings, 'SITE_NAME', 'WebClerk')
+        head, _, rest = path.partition('.')
+        if head in PARTIES and rest and hasattr(self.record.obj, f'{head}_id'):
+            party = self.party(head)
+            return '' if party is None else party.text(rest)
+        return self.record.text(path)
 
-    try:
-        return Model.objects.get(pk=record_id)
-    except Model.DoesNotExist:
-        raise ValueError(f"{cls_name} #{record_id} not found")
+    def fill(self, text: str) -> str:
+        def one(match):
+            path = match.group(1).strip()
+            value = self._value(path)
+            if value is None:
+                self.unread.append(path)
+                return ''
+            return value
+        return _PLACEHOLDER_RE.sub(one, text or '')
 
-
-def _build_merge_context(record) -> Dict[str, Any]:
-    """Build a flat + nested context dict from a record for template merging.
-
-    Includes the record itself plus related objects accessible via FK:
-    customer, vendor, contact, etc.
-    """
-    ctx: Dict[str, Any] = {"record": record}
-
-    # Add the record's direct fields
-    for field in record._meta.get_fields():
-        name = getattr(field, "name", None) or getattr(field, "attname", None)
-        if name:
-            try:
-                ctx[name] = getattr(record, name, None)
-            except Exception:
-                pass
-
-    # Follow common FK relationships
-    for fk_name in ("customer", "vendor", "manufacturer", "contact"):
-        try:
-            related = getattr(record, fk_name, None)
-            if related and hasattr(related, "pk"):
-                ctx[fk_name] = related
-        except Exception:
-            pass
-
-    # Company name from settings
-    ctx["company_name"] = getattr(settings, "COMPANY_NAME", "")
-    if not ctx["company_name"]:
-        ctx["company_name"] = getattr(settings, "SITE_NAME", "WebClerk")
-
-    return ctx
+    def recipient(self) -> str:
+        """The email of the record's contact, else of its customer, else its own."""
+        for name in ('contact', 'customer'):
+            party = self.party(name)
+            address = party.text('email') if party else ''
+            if address:
+                return address
+        return self.record.text('email') or ''
 
 
-def _merge_text(template_text: str, context: Dict[str, Any]) -> str:
-    """Replace all {{field}} placeholders in text with values from context."""
-    if not template_text:
-        return ""
-
-    def replacer(match):
-        field_path = match.group(1)
-        # Try direct context keys first
-        parts = field_path.split(".")
-        root = parts[0]
-
-        if root in context:
-            obj = context[root]
-            if len(parts) == 1:
-                return str(obj) if obj is not None else ""
-            remaining = ".".join(parts[1:])
-            return _resolve_field(obj, remaining)
-
-        # Try resolving against the record itself
-        record = context.get("record")
-        if record:
-            return _resolve_field(record, field_path)
-
-        return ""
-
-    return _PLACEHOLDER_RE.sub(replacer, template_text)
-
-
-def _get_recipient_info(record, context: Dict[str, Any]) -> Dict[str, str]:
-    """Extract recipient email and name from the record context."""
-    email = ""
-    name = ""
-
-    # Try contact first
-    contact = context.get("contact")
-    if contact:
-        email = getattr(contact, "email", "") or ""
-        name = getattr(contact, "display_name", "") or getattr(contact, "name", "") or ""
-
-    # Fall back to customer org
-    if not email:
-        customer = context.get("customer")
-        if customer:
-            email = getattr(customer, "email", "") or ""
-            name = getattr(customer, "attention", "") or getattr(customer, "name", "") or ""
-
-    # Fall back to record-level email
-    if not email:
-        email = getattr(record, "email", "") or ""
-
-    if not name:
-        name = getattr(record, "attention", "") or ""
-
-    return {"email": email, "name": name}
-
-
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
-
-def merge_template(
-    template_id: int,
-    record_model: str,
-    record_id: int,
-) -> Dict[str, Any]:
-    """Load a Document template and merge with record data.
-
-    Args:
-        template_id: PK of the Document template
-        record_model: model name of the record to merge with
-        record_id: PK of the record
-
-    Returns:
-        {subject, body_html, body_text, recipient_email, recipient_name}
-    """
-    Document = dj_apps.get_model("docs", "Document")
-    try:
-        template = Document.objects.get(pk=template_id)
-    except Document.DoesNotExist:
-        raise ValueError(f"Template #{template_id} not found")
-
-    # Verify it is a template
-    if template.target_model not in ("template", "letter", "email_template"):
-        raise ValueError(
-            f"Document #{template_id} is not a template (model_name={template.target_model})"
-        )
-
-    record = _load_record(record_model, record_id)
-    context = _build_merge_context(record)
-
-    # Merge body
-    body_html = _merge_text(template.body or "", context)
-    body_text = strip_tags(body_html)
-
-    # Merge subject (from template name or data.subject)
-    tmpl_data = template.config or {}
-    subject_template = tmpl_data.get("subject", "") or template.name or ""
-    subject = _merge_text(subject_template, context)
-
-    # Recipient
-    recipient = _get_recipient_info(record, context)
-
-    return {
-        "subject": subject,
-        "body_html": body_html,
-        "body_text": body_text,
-        "recipient_email": recipient["email"],
-        "recipient_name": recipient["name"],
-        "template_id": template_id,
-        "template_name": template.name or "",
-    }
-
-
-def preview_merge(
-    template_id: int,
-    record_model: str,
-    record_id: int,
-) -> Dict[str, Any]:
-    """Preview a template merge without sending.
-
-    Same as merge_template — returns preview data for UI confirmation.
-
-    Returns:
-        {subject, body_html, body_text, recipient_email, recipient_name}
-    """
-    result = merge_template(template_id, record_model, record_id)
-    result["preview"] = True
-    return result
+def _filled(actor, template_id: int, record_model: str, record_id: int) -> tuple:
+    """``(letter, subject, body)``, or a refusal that names every placeholder it could not fill."""
+    if record_model not in LETTER_MODELS:
+        raise Refused(400, 'letter_model', f'A letter is written about one of: {", ".join(LETTER_MODELS)}.',
+                      {'model_name': record_model})
+    template = _Readable(actor, 'document', template_id).obj
+    if template.target_model not in TEMPLATE_KINDS:
+        raise Refused(400, 'not_a_template', f'Document {template_id} is not a letter template.',
+                      {'template_id': template_id, 'target_model': template.target_model})
+    letter = _Letter(actor, _Readable(actor, record_model, record_id))
+    subject = letter.fill((template.config or {}).get('subject') or template.name)
+    body = letter.fill(template.body)
+    if letter.unread:
+        names = ', '.join('{{%s}}' % path for path in dict.fromkeys(letter.unread))
+        raise Refused(400, 'placeholder_not_readable',
+                      f'Not sent. The letter "{template.name}" names {names}, which is not one field of this '
+                      f'{record_model} that your role may read. Correct the placeholder, or ask someone whose role '
+                      f'reads it to send the letter.', {'placeholders': list(dict.fromkeys(letter.unread))})
+    return letter, subject, body
 
 
 def get_available_templates(
@@ -279,9 +151,7 @@ def get_available_templates(
         [{id, name, model_name, description}]
     """
     Document = dj_apps.get_model("docs", "Document")
-    qs = Document.objects.filter(
-        target_model__in=["template", "letter", "email_template"]
-    ).order_by("name")
+    qs = Document.objects.filter(target_model__in=TEMPLATE_KINDS).order_by("name")
 
     templates = []
     for doc in qs:
@@ -305,15 +175,18 @@ def get_available_templates(
 
 @transaction.atomic
 def send_email(
+    actor,
     template_id: int,
     record_model: str,
     record_id: int,
     to_email: Optional[str] = None,
     contact_id: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Merge template and send (common/outbound_mail.py: on demo data, to the tester only).
+    """Fill the letter as ``actor`` reads the record, and send it (common/outbound_mail.py: on demo
+    data, to the tester only).
 
     Args:
+        actor: the person sending
         template_id: PK of the template Document
         record_model: model name of the target record
         record_id: PK of the target record
@@ -323,20 +196,16 @@ def send_email(
     Returns:
         {sent, to, subject, dt_sent}, or {sent: False, to, subject, error, why}
     """
-    merged = merge_template(template_id, record_model, record_id)
+    letter, subject, body_html = _filled(actor, template_id, record_model, record_id)
 
-    recipient = to_email or merged["recipient_email"]
+    recipient = to_email or letter.recipient()
     if not recipient:
         raise ValueError("No recipient email available — provide to_email or ensure record has contact email")
 
-    subject = merged["subject"]
-
     try:
-        outcome = outbound_mail.send(subject=subject, text=merged["body_text"], to=[recipient],
-                                     html=merged["body_html"])
+        outcome = outbound_mail.send(subject=subject, text=strip_tags(body_html), to=[recipient], html=body_html)
     except Exception as e:
-        logger.error("send_email failed: template=%s record=%s/%s to=%s: %s",
-                      template_id, record_model, record_id, recipient, e)
+        logger.error("send_email failed: template=%s record=%s/%s: %s", template_id, record_model, record_id, e)
         return {
             "sent": False,
             "to": recipient,
@@ -353,7 +222,7 @@ def send_email(
 
     # Log the send in the record's metadata.communications[]
     try:
-        record = _load_record(record_model, record_id)
+        record = letter.record.obj
         meta = copy.deepcopy(getattr(record, "metadata", None) or {})
         comms = meta.setdefault("communications", [])
         if not isinstance(comms, list):
@@ -377,48 +246,4 @@ def send_email(
         "to": received,
         "subject": subject,
         "dt_sent": dt_sent,
-    }
-
-
-def bulk_send(
-    template_id: int,
-    record_model: str,
-    record_ids: List[int],
-) -> Dict[str, Any]:
-    """Send merged template to multiple records.
-
-    Args:
-        template_id: PK of the template Document
-        record_model: model name for all records
-        record_ids: list of record PKs
-
-    Returns:
-        {sent, failed, errors}
-    """
-    sent = 0
-    failed = 0
-    errors = []
-
-    for rid in record_ids:
-        try:
-            result = send_email(template_id, record_model, rid)
-            if result.get("sent"):
-                sent += 1
-            else:
-                failed += 1
-                errors.append({
-                    "record_id": rid,
-                    "error": result.get("error", "send returned False"),
-                })
-        except Exception as e:
-            failed += 1
-            errors.append({
-                "record_id": rid,
-                "error": str(e),
-            })
-
-    return {
-        "sent": sent,
-        "failed": failed,
-        "errors": errors,
     }

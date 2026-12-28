@@ -41,11 +41,8 @@ Actions:
     reopen_period                  — take back the last close (reason); 409 confirm_reopen until "proceed": true when it was sent
     send_period                    — send a closed period's GL entries never sent before (close_id); the file is GET /wcapi/reports/gl-export/?send=<id>
     reconcile_period               — say accounting's books agree with a closed period (close_id; "reconciled": false takes it back)
-  Letter / Email Template (Mail Merge):
-    merge_template                 — merge a Document template with a record
-    preview_merge                  — preview merge without sending
-    send_email                     — merge + send via Django email backend
-    bulk_send                      — send to multiple records
+  Letter / Email Template:
+    send_email                     — fill a letter's tokens from one record, as the sender reads it, and send it (Q627)
     get_available_templates        — list available templates
   Financial Reports (operational finance):
     get_aged_payables              — vendor aging by bucket (mirrors aged receivables)
@@ -943,11 +940,8 @@ _ACTION_DISPATCH = {
     "reopen_period": lambda p: __import__('apps.accounts.services.period_close', fromlist=['reopen_period']).reopen_period(p.get('reason'), p['_acted_by'], p.get('proceed') is True),
     "send_period": lambda p: __import__('apps.accounts.services.period_send', fromlist=['send_period']).send_period(p['close_id'], p.get('division') or '', p['_acted_by']),
     "reconcile_period": lambda p: __import__('apps.accounts.services.period_send', fromlist=['reconcile_period']).reconcile_period(p['close_id'], p.get('reconciled') is not False, p['_acted_by']),
-    # ── Letter / Email Template (Mail Merge) ──
-    "merge_template": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['merge_template']).merge_template(p['template_id'], p['record_model'], p['record_id']),
-    "preview_merge": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['preview_merge']).preview_merge(p['template_id'], p['record_model'], p['record_id']),
-    "send_email": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['send_email']).send_email(p['template_id'], p['record_model'], p['record_id'], p.get('to_email'), p.get('contact_id')),
-    "bulk_send": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['bulk_send']).bulk_send(p['template_id'], p['record_model'], p['record_ids']),
+    # ── Letter / Email Template ──
+    "send_email": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['send_email']).send_email(_acting_actor(p), p['template_id'], p['record_model'], p['record_id'], p.get('to_email'), p.get('contact_id')),
     "get_available_templates": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['get_available_templates']).get_available_templates(p.get('model_name')),
     # ── Clone / Duplicate ──
     "clone_record": lambda p: _door_command(p, 'clone', p['model_name'], p['record_id'],
@@ -1086,8 +1080,6 @@ _ACTION_DISPATCH = {
 # ---------------------------------------------------------------------------
 #: Who sends paid carrier requests (buy or void postage): the people who ship.
 CARRIER_ROLES = ('superuser', 'admin', 'warehouse', 'sales', 'support')
-#: Who sends one email to many: admin, sales, support.
-BULK_EMAIL_ROLES = ('superuser', 'admin', 'sales', 'support')
 #: Admin authority: superuser or a login whose own role is admin.
 ADMIN_ROLES = ('superuser', 'admin')
 
@@ -1169,8 +1161,6 @@ CARRIER_SPEND_ACTIONS = frozenset({"create_carrier_shipment", "cancel_carrier_sh
 
 #: Email to one person (ruling 5): employees.
 EMAIL_ACTIONS = frozenset({"send_email"})
-#: Email to many (ruling 5).
-BULK_EMAIL_ACTIONS = frozenset({"bulk_send"})
 
 #: Answering and grading support questions, and Alice's observations (rulings 6, 7): employees
 #: plus agent.
@@ -1201,7 +1191,7 @@ UNCALLED_ACTIONS = frozenset({
     "check_order_map_violations", "resolve_price", "resolve_cost", "get_price_matrix",
     "lookup_tax_jurisdiction", "get_tax_jurisdictions", "send_agent_message", "render_report",
     "get_available_reports", "get_conversion_history", "get_shipment_status", "get_shipping_rates",
-    "track_shipment", "validate_ship_address", "merge_template", "preview_merge",
+    "track_shipment", "validate_ship_address",
     "get_available_templates", "request_field_change", "save_wcui_prefs", "get_dashboard_counts",
     "get_architecture_node", "get_architecture_map", "get_architecture_svg",
     "list_architecture_flowcharts", "format_address", "validate_address", "get_inventory_log_check",
@@ -1219,7 +1209,6 @@ _ACTION_GROUPS = (
     (OPERATIONS_WRITE_ACTIONS, OPERATIONS_ROLES, 'is operations work'),
     (CARRIER_SPEND_ACTIONS, CARRIER_ROLES, 'buys or voids postage'),
     (EMAIL_ACTIONS, EMPLOYEE_ROLES, 'sends email for the company'),
-    (BULK_EMAIL_ACTIONS, BULK_EMAIL_ROLES, 'sends email to many people'),
     (SUPPORT_WORK_ACTIONS, OPERATIONS_ROLES, 'is support work'),
     (HELP_SEND_ACTIONS, EMPLOYEE_ROLES, 'sends a question to WCHQ'),
     (AGENT_INBOX_ACTIONS, EMPLOYEE_ROLES, "reads the agents' messages"),
