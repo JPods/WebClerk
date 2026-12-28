@@ -18,6 +18,7 @@ Usage:
 """
 from __future__ import annotations
 
+import functools
 import importlib
 import logging
 
@@ -124,19 +125,14 @@ _APP_SCHEMA_MAP = {
 }
 
 
-#: The save door names a model by its class in lower case ("questionanswer"), not by its
-#: registry key ("question_answer"), so a model whose key has an underscore never reached its own
-#: schema here and was checked against the base classes instead (found 2026-12-04). Listed here:
-#: the models whose own schema is now used. 28 others in _APP_SCHEMA_MAP are still checked
-#: against the base only (the transaction lines, gl_account and more); turning
-#: theirs on changes what their saves accept, so each is a decision, not a quiet fix.
-#: alice_observation joined 2026-12-25 (Q640): its config holds config.cleanup, a proposed correction, which
-#: the base refuses. Its own classes only add to the base (config.amount, config.cleanup, refs tags).
-#: bill_of_material joined 2026-12-25 (w10 re-review 4): its config holds config.cost_log, the log of
-#: the costs an agent set, which the base refuses, so a BOM with a log refused every save that
-#: carried config, the user's plain clear included. Its own classes only add to the base.
-_DOOR_KEYS = {'questionanswer': 'question_answer', 'timesheet': 'time_sheet', 'timeentry': 'time_entry',
-              'aliceobservation': 'alice_observation', 'billofmaterial': 'bill_of_material'}
+@functools.lru_cache(maxsize=1)
+def _keys_by_door_name() -> dict:
+    """{the save door's name for a model: its registry key}, for the models with a schema of their own.
+    The door names a model by its class in lower case ("questionanswer"), not by its key
+    ("question_answer"). Until L9-101 only five were translated, and the other models whose key has
+    an underscore were checked against the base classes instead of their own."""
+    from apps.core.constants.model_registry import MODEL_REGISTRY
+    return {MODEL_REGISTRY[key].model.rsplit('.', 1)[-1].lower(): key for key in _APP_SCHEMA_MAP if key in MODEL_REGISTRY}
 
 
 def _schema_key(model_key: str) -> str:
@@ -144,8 +140,8 @@ def _schema_key(model_key: str) -> str:
     over Setting) take that model's schema: the table decides, not the name."""
     if model_key in _APP_SCHEMA_MAP:
         return model_key
-    if model_key in _DOOR_KEYS:
-        return _DOOR_KEYS[model_key]
+    if model_key in _keys_by_door_name():
+        return _keys_by_door_name()[model_key]
     from apps.core.constants.model_registry import MODEL_REGISTRY
     meta = MODEL_REGISTRY.get(model_key)
     if meta:
