@@ -23,7 +23,6 @@ Actions:
     resolve_price              — sell price for item+customer+qty+level, with its cost and margin
     resolve_cost               — buy-side unit cost for item, with the list price it feeds
     get_price_matrix           — every level's price, qty breaks and cost for the item grid
-    apply_line_pricing         — resolve and write price on a saved sell line
   Tax Calculation:
     get_tax_jurisdictions      — list active tax jurisdictions with rates
     lookup_tax_jurisdiction    — resolve the rate for a ZIP/state/jurisdiction id (record → company default → state rates)
@@ -881,7 +880,6 @@ _ACTION_DISPATCH = {
     "resolve_price": lambda p: __import__('apps.products.services.price_resolver', fromlist=['price_answer']).price_answer(_acting_actor(p), p['item_id'], customer_id=p.get('customer_id'), qty=p.get('qty', 1), level=p.get('price_level')),
     "resolve_cost": lambda p: __import__('apps.products.services.price_resolver', fromlist=['cost_answer']).cost_answer(_acting_actor(p), p['item_id'], basis=p.get('basis')),
     "get_price_matrix": lambda p: __import__('apps.products.services.price_resolver', fromlist=['get_price_matrix']).get_price_matrix(_acting_actor(p), p['item_id']),
-    "apply_line_pricing": lambda p: __import__('apps.products.services.price_resolver', fromlist=['apply_line_pricing']).apply_line_pricing(_acting_actor(p), p['model_name'], p['line_id'], p.get('customer_id'), p.get('qty')),
     # ── Tax Calculation ──
     # calculate_transaction_tax removed — use recalculate_totals (single engine)
     "lookup_tax_jurisdiction": lambda p: __import__('apps.transactions.services.pricing.tax_resolve', fromlist=['lookup_tax_jurisdiction']).lookup_tax_jurisdiction(zip_code=p.get('zip_code', ''), state=p.get('state', ''), jurisdiction_id=int(p.get('jurisdiction_id') or 0)) or {},
@@ -1135,7 +1133,7 @@ OPERATIONS_WRITE_ACTIONS = frozenset({
     "allocate_inventory", "release_allocation", "create_serial_on_receive", "assign_serial_on_ship",
     "return_serial", "spawn_workorder", "record_production_action", "close_transaction",
     "create_draft_purchase", "update_vendor_scorecard", "recalculate_totals", "recalculate_line",
-    "apply_line_pricing", "lifecycle_record", "clone_record", "reassign_project",
+    "lifecycle_record", "clone_record", "reassign_project",
 })
 
 #: Carrier requests that spend money (ruling 4).
