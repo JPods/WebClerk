@@ -4288,7 +4288,7 @@
           "question_max": 45
         },
         "receivables": {
-          "note": "Receivables: due dates come from each document's Term (default_term when none). Finance charges are records: assess_finance_charges creates one finance-charge invoice per customer per month.",
+          "note": "Receivables: due dates come from each document's Term (default_term when none). Finance charges are records: assess_finance_charges --apply creates one finance-charge invoice per customer per month.",
           "default_term": "N30",
           "grace_period_1": 35,
           "grace_period_2": 65,
