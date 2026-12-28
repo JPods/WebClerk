@@ -46,6 +46,8 @@ print('RESULT ' + json.dumps({'unresolved': unresolved, 'late': late}))
 def _probe():
     env = dict(os.environ)
     env['DJANGO_SETTINGS_MODULE'] = 'webclerk3_api.settings'
+    # What an installation's .env says and has no default.
+    env.update(PORTAL_URL='https://name.example.test', TRUSTED_PROXY_HOPS='0')
     # No database is opened; the name is one that does not exist, so nothing could be read if it were.
     env['LOCAL_DATABASE_NAME'] = 'wc_no_such_database_models_probe'
     out = subprocess.run([sys.executable, '-c', PROBE], cwd=BACKEND, env=env,

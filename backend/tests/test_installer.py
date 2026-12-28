@@ -27,8 +27,12 @@ def _function(name):
 
 def _write_env(folder, kind, portal):
     writer = _function('write_env')
+    python = folder / 'venv' / 'bin' / 'python'          # what the installer made before it asks
+    python.parent.mkdir(parents=True)
+    python.symlink_to(sys.executable)
+    (folder / 'common').symlink_to(BACKEND / 'common')
     return subprocess.run(['bash', '-c', f'set -euo pipefail\n{writer}\nwrite_env "$1" "$2"', 'bash', kind, portal],
-                          cwd=folder, capture_output=True, text=True, timeout=60)
+                          cwd=folder, env={**os.environ, 'BACKEND_DIR': str(folder)}, capture_output=True, text=True, timeout=60)
 
 
 def _values(path):
@@ -56,7 +60,8 @@ def test_what_the_installer_writes_the_server_accepts(tmp_path, kind, portal, de
     assert started.returncode == 0, started.stderr[-500:]
 
 
-@pytest.mark.parametrize('kind,portal', [('live', 'http://localhost:5173'), ('live', ''), ('', ''), ('real', 'https://a.test')])
+@pytest.mark.parametrize('kind,portal', [('live', 'http://localhost:5173'), ('live', ''), ('', ''), ('real', 'https://a.test'),
+                                         ('live', 'https://*.example.test'), ('live', 'https://name.example.test/app/')])
 def test_an_answer_it_cannot_use_writes_nothing(tmp_path, kind, portal):
     run = _write_env(tmp_path, kind, portal)
     assert run.returncode != 0 and 'ERROR' in run.stderr
@@ -66,7 +71,12 @@ def test_an_answer_it_cannot_use_writes_nothing(tmp_path, kind, portal):
 def test_the_template_starts_too():
     values = {k: v for k, v in _values(BACKEND / '.env.template').items() if k in ('DEBUG', 'DATA_SET_KIND')}
     assert values == {'DEBUG': 'False', 'DATA_SET_KIND': 'live'}
-    assert _starts(values).returncode == 0
+    values['TRUSTED_PROXY_HOPS'] = '1'
+    assert _starts({**values, 'PORTAL_URL': 'https://name.example.test'}).returncode == 0
+    # The address is the company's own to write: the template names none, and the server says what is wanted.
+    assert _values(BACKEND / '.env.template')['PORTAL_URL'] == ''
+    refused = _starts({**values, 'PORTAL_URL': ''})
+    assert refused.returncode != 0 and 'PORTAL_URL=https://name.example.com' in refused.stderr
 
 
 @pytest.mark.parametrize('kind', ['live', 'demo'])

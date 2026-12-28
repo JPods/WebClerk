@@ -13,7 +13,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 def _start(debug, kind, **more):
     env = {**os.environ, 'DEBUG': debug, 'SECRET_KEY': new_key(), 'DJANGO_SETTINGS_MODULE': 'webclerk3_api.settings',
-           'TRUSTED_PROXY_HOPS': '0', **more}
+           'TRUSTED_PROXY_HOPS': '0', 'PORTAL_URL': 'https://name.example.test', **more}
     env.pop('DATA_SET_KIND', None)
     if kind is not None:
         env['DATA_SET_KIND'] = kind
