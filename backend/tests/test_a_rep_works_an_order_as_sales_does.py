@@ -258,7 +258,8 @@ RUNS = {('order', v) for v in ('clone', 'close', 'complete', 'hold', 'lock', 'pa
     | {(m, v) for m in KINDS for v in ('ask_set', 'sign_off')}                      # its checklists (Q744)
 #: What a rep is refused: it makes an invoice, packs and ships, or takes cash (Q742) ...
 NOT_A_REPS = {('order', 'to_invoice'), ('quote', 'to_invoice'), ('order', 'pack'), ('order', 'packing'), ('order', 'pick'),
-              ('order', 'add_cash')}
+              ('order', 'add_cash')} \
+    | {(m, v) for m in KINDS for v in ('acknowledge_credit', 'populate_commission')}      # an employee's: credit, and what reps are paid
 #: ... or it makes, changes or reads records of a kind a rep has no access to: purchases, hours.
 ANOTHER_KIND = {('order', 'to_purchase'), ('order', 'add_time'), ('order', 'time_waiting')}
 
