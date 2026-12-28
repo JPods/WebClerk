@@ -700,7 +700,7 @@ def bus_cash_saved(sender, instance, created, **kwargs):
 def release_billed_time_on_delete(sender, instance, **kwargs):
     """The hours a deleted invoice line billed are ready to bill again."""
     from apps.transactions.services.time_billing import release
-    release(instance.pk)
+    release(instance)
 
 
 @receiver(post_delete, sender=InvoiceLine, weak=False)
@@ -717,14 +717,13 @@ def release_billed_time_at_zero(sender, instance, **kwargs):
         return
     if getattr(instance.invoice, 'dt_journaled', 0):
         return
-    from apps.transactions.services.time_billing import note_released, release, undo_raise
-    note_released(instance)
-    release(instance.pk)
+    from apps.transactions.services.time_billing import release, undo_raise
+    release(instance)
     undo_raise(instance)
 
 
 @receiver(pre_save, sender=InvoiceLine, weak=False)
-def refuse_hours_let_go(sender, instance, **kwargs):
-    """A line whose hours were let go at 0 takes no quantity above the hours put back on it."""
-    from apps.transactions.services.time_billing import refuse_released_quantity
-    refuse_released_quantity(instance)
+def refuse_hours_billed_twice(sender, instance, **kwargs):
+    """An hour is billed once, whatever line or invoice asks for it."""
+    from apps.transactions.services.time_billing import refuse_hours_twice
+    refuse_hours_twice(instance)

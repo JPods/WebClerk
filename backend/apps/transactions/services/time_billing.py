@@ -28,13 +28,21 @@ Q506): the entry is marked billed by that line, approval is left as it was, and 
 is the person's to set. The week shows the difference.
 
 Release: when an invoice line is deleted, or its quantity set to 0 on an invoice not journalized,
-its entries are let go through the door (``release``) and are ready to bill again. A line set to 0
-keeps which hours it let go (``note_released``) and takes no typed quantity above the hours locked to
-it until all of them are back: typed back, the invoice would charge hours the next To Invoice bills
-again. Hours come back onto the line only by ``invoice~apply_time``, which locks them to it.
+its entries are let go through the door (``release``) and are ready to bill again. Each entry keeps
+which invoice let it go (``metadata.released``).
+
+An hour is billed once, whatever line or invoice asks for it. ``refuse_hours_twice`` is the one place
+that decides how many hours an invoice line may bill, and every save of an invoice line comes to it:
+typed on a new line or an old one, copied with its invoice, and the lines To Invoice and Add Time
+build. A line bills the hours locked to it, or being locked by the act that saves it (``locking``).
+Anything above that is hours with no entry behind them, and stands only while there are no recorded
+hours it could be (``recorded_elsewhere``). Recorded hours come onto a line only by To Invoice,
+Add Time or ``invoice~apply_time``, which lock them to it.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -199,6 +207,13 @@ def fill(lines: List[dict]) -> Tuple[List[dict], List[str], Dict[int, List[int]]
             said += f'; {float(unapplied):g} approved hours are not applied yet (Apply on My Week, or Add Time here)'
         notes.append(said + '.' + _both_said(entries))
     return lines, notes, chosen, raised
+
+
+def filled(chosen: Dict[int, List[int]]) -> Dict[tuple, Decimal]:
+    """The hours ``fill`` chose, as ``locking`` takes them."""
+    from apps.transactions.models import OrderLine, TimeEntry
+    items = dict(OrderLine.objects.filter(pk__in=list(chosen)).values_list('pk', 'item_fk_id'))
+    return {(items[pk], pk): _hours(TimeEntry.objects.filter(pk__in=ids)) for pk, ids in chosen.items()}
 
 
 def mark(invoice, chosen: Dict[int, List[int]]) -> int:
@@ -396,8 +411,9 @@ def add_time(ctx) -> Dict[str, Any]:
         lines.append(line)
     before = set(invoice.lines.values_list('pk', flat=True))
     # The lines are built here, cost included: nobody typed it, so nobody is told it was not saved.
-    result = save_record(ctx.actor, {'model_name': 'invoice', 'id': invoice.pk, 'lines': lines},
-                         lines_cost_is_servers=True)
+    with locking({key: _hours(group) for key, group in groups.items()}):
+        result = save_record(ctx.actor, {'model_name': 'invoice', 'id': invoice.pk, 'lines': lines},
+                             lines_cost_is_servers=True)
     made = list(result.obj.lines.exclude(pk__in=before).order_by('pk'))
     by_key = {}
     for line in made:
@@ -618,55 +634,164 @@ def register_time_billing() -> None:
                      writes=('time_entry',))
 
 
-def release(invoice_line_id: int) -> int:
+def release(invoice_line) -> int:
     """The invoice line is going, or bills nothing now: the hours it billed are ready to bill again.
-    Through the entry's door, as the server; approval stands."""
+    Through the entry's door, as the server; approval stands. Each entry keeps that this invoice billed
+    it once, so the hours are not typed back there while they are billed, or can be, elsewhere."""
     from apps.core.services.door import Actor
     from apps.core.services.save import save_record
-    from apps.transactions.models import TimeEntry
-    ids = list(TimeEntry.objects.filter(invoice_line_id=invoice_line_id).values_list('pk', flat=True))
-    for pk in ids:
-        save_record(Actor.system(source='command'), {'model_name': 'time_entry', 'id': pk},
+    entries = list(invoice_line.time_entries.all())
+    remember(entries, invoice_line)
+    for entry in entries:
+        save_record(Actor.system(source='command'), {'model_name': 'time_entry', 'id': entry.pk},
                     server_set={'invoice_line_id': CLEAR})
-    return len(ids)
+    return len(entries)
 
 
-def note_released(invoice_line) -> None:
-    """Before ``release`` at 0: which hours this line lets go, on the line (metadata.hours_released). It names
-    the line too, so a copy of the line on another invoice is not held by it. Hours it let go before and
-    did not get back stay in the list: a second 0 after a part came back does not forget the rest."""
-    from apps.transactions.models import InvoiceLine
-    ids = sorted({*_let_go(invoice_line), *invoice_line.time_entries.values_list('pk', flat=True)})
-    invoice_line.metadata = {**(invoice_line.metadata or {}), 'hours_released': {'line': invoice_line.pk, 'entries': ids}}
-    InvoiceLine.objects.filter(pk=invoice_line.pk).update(metadata=invoice_line.metadata)
-
-
-def _let_go(invoice_line) -> list:
-    """The hours this line let go at 0, by id (no payload writes a line's metadata)."""
-    noted = (invoice_line.metadata or {}).get('hours_released')
-    return list(noted.get('entries') or []) if isinstance(noted, dict) and noted.get('line') == invoice_line.pk else []
-
-
-def refuse_released_quantity(invoice_line) -> None:
-    """Refuse a quantity above the hours now on a line that let hours go, while any of those are not back on
-    it: they are billed elsewhere, or can be. Putting back a part allows that part. Whether the rest is
-    billable today is not asked: that can be changed after the quantity is typed."""
+def remember(entries, invoice_line) -> None:
+    """On each entry (metadata.released, which no payload writes): the line that let it go, or was copied
+    from one that bills it, with that line's invoice and item."""
     from apps.transactions.models import TimeEntry
-    if not invoice_line.pk:
+    from apps.transactions.models.base_line_model import line_item_id
+    let_go = {'invoice': invoice_line.invoice_id, 'line': invoice_line.pk, 'item': line_item_id(invoice_line)}
+    for entry in entries:
+        noted = list((entry.metadata or {}).get('released') or [])
+        if let_go not in noted:
+            entry.metadata = {**(entry.metadata or {}), 'released': [*noted, let_go]}
+            TimeEntry.objects.filter(pk=entry.pk).update(metadata=entry.metadata)
+
+
+#: The hours the running act is about to lock, {(item id, order line id or None): hours}. Its lines
+#: are saved first, because an entry is locked to a line that exists.
+_LOCKING: ContextVar[Dict[tuple, Decimal]] = ContextVar('hours_being_locked', default={})
+
+
+@contextmanager
+def locking(hours: Dict[tuple, Decimal]):
+    token = _LOCKING.set(hours)
+    try:
+        yield
+    finally:
+        _LOCKING.reset(token)
+
+
+def _source_id(line, key: str) -> Optional[int]:
+    source = ((line.refs or {}).get('source') or {}) if isinstance(line.refs, dict) else {}
+    try:
+        return int(source.get(key) or 0) or None
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _hours_item(line):
+    """The item of a line that sells hours, or None."""
+    from apps.products.models import Item
+    from apps.transactions.models.base_line_model import line_item_id
+    item_id = line_item_id(line)
+    item = Item.objects.filter(pk=item_id).first() if item_id else None
+    return item if sells_hours(item) else None
+
+
+def recorded_elsewhere(line, item, waiting: bool = True) -> list:
+    """The recorded hours a quantity on this invoice line could be, that are not locked to it:
+
+    - hours this invoice once billed as this item, or this line did, wherever they are now and whatever
+      they are marked: they are billed on another line, or can be;
+    - hours locked to another line of this invoice that charges fewer than it holds: that line can be
+      raised to them;
+    - unbilled billable hours of this item, approved or not: those on the order line this line came from,
+      or, for a line that came from none, any of this customer's. Not asked with ``waiting`` False.
+    """
+    from django.db.models import Q
+    from apps.transactions.models import TimeEntry
+    found = Q(metadata__released__contains=[{'invoice': line.invoice_id, 'item': item.pk}])
+    if line.pk:
+        found |= Q(metadata__released__contains=[{'line': line.pk}])
+    short = [other.pk for other in line.invoice.lines.filter(item_fk_id=item.pk, time_entries__isnull=False)
+             .exclude(pk=line.pk).distinct()
+             if Decimal(str((other.quantity or {}).get('active') or 0)) < _hours(other.time_entries.all())]
+    found |= Q(invoice_line_id__in=short)
+    if waiting:
+        found |= Q(pk__in=_unbilled_for(line, item).values('pk'))
+    entries = TimeEntry.objects.filter(found)
+    if line.pk:
+        entries = entries.exclude(invoice_line_id=line.pk)
+    return list(entries.select_related('invoice_line__invoice', 'order_line__order').order_by('dt_begin', 'id'))
+
+
+def _unbilled_for(line, item):
+    """Unbilled billable hours, approved or not, that this invoice line's quantity could be."""
+    from django.db.models import Q
+    from apps.transactions.models import Invoice, OrderLine, TimeEntry
+    from apps.transactions.services.time_entry import FLAGGED
+    customer = line.invoice.customer_id
+    order_line = OrderLine.objects.filter(pk=_source_id(line, 'order_line_id') or 0, item_fk_id=item.pk,
+                                          order__customer_id=customer).first()
+    if order_line is not None:
+        meant = Q(order_line_id=order_line.pk)
+    else:
+        meant = Q(item_id=item.pk, order_line__isnull=True, invoice_id=line.invoice_id)
+        if customer:
+            meant |= Q(order_line__item_fk_id=item.pk, order_line__order__customer_id=customer) | (
+                Q(item_id=item.pk, order_line__isnull=True) & (Q(customer_id=customer) | Q(
+                    invoice_id__in=Invoice.objects.filter(customer_id=customer).values('pk'))))
+    return TimeEntry.objects.filter(meant, is_billable=True, is_dismissed=False, invoice_line__isnull=True,
+                                    hours__gt=0).exclude(status=FLAGGED)
+
+
+def _quoted(line, item) -> Decimal:
+    """Hours agreed on the quote line this line was made from: an amount agreed, not hours recorded."""
+    from apps.transactions.models import QuoteLine
+    quote_line = QuoteLine.objects.filter(pk=_source_id(line, 'quote_line_id') or 0, item_fk_id=item.pk,
+                                          quote__customer_id=line.invoice.customer_id).first()
+    return Decimal(str((quote_line.quantity or {}).get('active') or 0)) if quote_line else Decimal('0')
+
+
+def refuse_hours_twice(line) -> None:
+    """Every save of an invoice line: refuse hours that are, or can be, billed by another line.
+
+    ``bare`` is what the line charges above the hours locked to it. It may stay as stored or fall (a
+    line is not made unsaveable by what is recorded later); it may rise only while no recorded hours are
+    left that it could be. A credit bills no hours."""
+    from apps.transactions.models import InvoiceLine
+    active = Decimal(str((line.quantity or {}).get('active') or 0))
+    if active <= 0:
         return
-    active, let_go = Decimal(str((invoice_line.quantity or {}).get('active') or 0)), _let_go(invoice_line)
-    if not active or not let_go:
+    item = _hours_item(line)
+    if item is None:
         return
-    away = TimeEntry.objects.filter(pk__in=let_go).exclude(invoice_line_id=invoice_line.pk)
-    here = _hours(invoice_line.time_entries.all())
-    if 0 < active <= here or not away.exists():
+    held = _hours(line.time_entries.all()) if line.pk else Decimal('0')
+    held += _LOCKING.get().get((item.pk, _source_id(line, 'order_line_id')), Decimal('0'))
+    bare = active - held
+    if bare <= 0:
+        return
+    stored = InvoiceLine.objects.filter(pk=line.pk, item_fk_id=item.pk).first() if line.pk else None
+    if stored is not None and bare <= Decimal(str((stored.quantity or {}).get('active') or 0)) - held:
+        return
+    recorded = recorded_elsewhere(line, item, waiting=bare > _quoted(line, item))
+    if not recorded:
         return
     from apps.core.services.door import Refused
-    leave = f'Type no more than the {float(here):g} hours now on the line' if here else 'Leave the line at 0 or delete it'
-    raise Refused(409, 'hours_let_go', f'Line {invoice_line.line_number or invoice_line.pk} was set to 0, which let its '
-                  f'hours go: they are ready to bill again, so a quantity typed here would bill them twice. {leave}, '
-                  'and bill the other hours by To Invoice on their order, or Add Time on the invoice for hours '
-                  'with no order.', {'line_id': invoice_line.pk})
+    billed = sorted({e.invoice_line.invoice.ida or str(e.invoice_line.invoice_id) for e in recorded if e.invoice_line_id})
+    unbilled = _hours([e for e in recorded if not e.invoice_line_id])
+    where = ' and '.join([*([f'{float(unbilled):g} are waiting to be billed'] if unbilled else []),
+                          *([f'{float(_hours(recorded) - unbilled):g} are on {", ".join(billed)}'] if billed else [])])
+    name = (line.item or {}).get('description') or item.name or item.ida
+    leave = f'Type no more than the {float(held):g} hours locked to this line' if held else \
+        'Leave this line at 0 or take it off'
+    raise Refused(409, 'hours_recorded', f'{name}: {float(_hours(recorded)):g} hours of this work are recorded, and {where}. '
+                  f'A quantity typed here would bill them twice. {leave}, and bill recorded hours by To Invoice on '
+                  'their order, or by Add Time on the invoice when they have no order. Work that is not recorded yet '
+                  'goes on My Week first.', {'line_id': line.pk})
+
+
+def copied_hours(line) -> list:
+    """The recorded hours behind an invoice line that is being copied: those it bills, and those it could be
+    billing. With any, the copy starts at 0 (record_clone): they are the source's to bill."""
+    item = _hours_item(line)
+    if item is None:
+        return []
+    return [*line.time_entries.all(), *recorded_elsewhere(line, item)]
 
 
 def labor_cost(lines) -> Dict[int, Decimal]:
