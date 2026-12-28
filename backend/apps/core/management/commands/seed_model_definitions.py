@@ -240,7 +240,9 @@ class Command(BaseCommand):
         skip_confirm = options.get('yes', False)
         created = updated = skipped = errors = 0
 
-        models = {target: MODEL_REGISTRY[target]} if target and target in MODEL_REGISTRY else MODEL_REGISTRY
+        if target and target not in MODEL_REGISTRY:
+            raise CommandError(f"No model is named '{target}'. Nothing was changed. The names: {', '.join(sorted(MODEL_REGISTRY))}.")
+        models = {target: MODEL_REGISTRY[target]} if target else MODEL_REGISTRY
 
         # --force on all models is destructive — require confirmation
         if force and not target and not dry_run and not skip_confirm:
