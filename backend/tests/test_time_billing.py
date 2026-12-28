@@ -491,6 +491,7 @@ def test_ready_hours_go_straight_on_an_invoice_once(steve, task, direct, chart_o
     save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk, 'lines': [{'id': line.pk, '_delete': True}]})
     assert set(TimeEntry.objects.filter(pk__in=ids[:2]).values_list('status', 'invoice_line_id')) == {('open', None)}
     _add(steve, invoice, ids[:2])
+    save_record(Actor(user=steve), {'model_name': 'invoice', 'id': invoice.pk, 'status': 'released'})
     run_command(Actor(user=steve), 'journalize', 'invoice', invoice.pk, {})
     posted = {(j.account, j.debit or 0, j.credit or 0)
               for j in GlJournal.objects.filter(source_model='invoice', source_id=invoice.pk)}

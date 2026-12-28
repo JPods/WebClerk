@@ -612,15 +612,14 @@ def cash_in_accounts(cash) -> tuple:
 
     It credits the account its customer's invoices debit: the customer is its invoice's, else the cash's
     own, so money taken before it is applied sits on the same account as what it will pay. An
-    adjustment settles receivables without money: it debits its own account, never cash (Bite 2 #2)."""
+    adjustment settles receivables without money: it debits its own account, never cash (Bite 2 #2), and
+    needs no cash account: None."""
     payer = (cash.invoice.customer_id if cash.invoice_id else None) or cash.customer_id
-    cash_account = (payer and _get_org_gl_override(payer, 'cash')) or _role('undeposited_funds')
     method = (cash.method or '').lower()
     if method in ADJUSTMENT_ROLES:
-        debit = _role(ADJUSTMENT_ROLES[method], f'cash {cash.ida} {method}'), method
-    else:
-        debit = cash_account, 'cash_receipt'
-    return (*debit, _receivable_account(payer), cash_account)
+        return _role(ADJUSTMENT_ROLES[method], f'cash {cash.ida} {method}'), method, _receivable_account(payer), None
+    cash_account = (payer and _get_org_gl_override(payer, 'cash')) or _role('undeposited_funds')
+    return cash_account, 'cash_receipt', _receivable_account(payer), cash_account
 
 
 def cash_out_accounts(cash) -> tuple:

@@ -481,7 +481,7 @@ OLD_CARD = {'pm_token': OLD_TOKEN, 'last4': '4242', 'brand': 'zz-visa', 'exp_mon
 
 
 def _cash_row(**fields):
-    cash = Cash.objects.create(amount=5, method='card')
+    cash = Cash.objects.create(amount=5, type='cash-in', method='card')
     Cash.objects.filter(pk=cash.pk).update(**fields)
     return cash.pk
 
@@ -622,12 +622,14 @@ def test_0018_makes_the_draft_where_there_is_no_spreedly_connection_and_a_seed_l
     Connection.objects.filter(config__provider='spreedly').delete()
     _gateway_setting(gateway=ACCOUNTS, currency='CAD')
     _migrate('sync', LIST)
+    _migrate('sync', '0019_card_events_are_off')          # the two together make what the seed makes
     [conn] = Connection.objects.filter(config__provider='spreedly')
     assert (conn.ida, conn.status, conn.owned_by) == ('conn-pay-spreedly', 'draft', '')
     assert conn.uuid and conn.dt_created > 1_700_000_000_000 and _gateway_settings() == 0
     [spec] = [s for s in CONNECTIONS if s['ida'] == conn.ida]
     assert conn.config == {**{k: v for k, v in spec['config'].items() if k != 'token_rule'}, 'gateway': ACCOUNTS, 'currency': 'CAD'}
-    assert (conn.name, conn.type, conn.purpose, conn.rules, conn.metadata['class'], conn.comments['public'][0]['text']) == (
+    assert (conn.name, conn.type, conn.purpose, conn.rules, conn.metadata['class'],
+            ' '.join(said['text'] for said in conn.comments['public'])) == (
         spec['name'], spec['type'], spec['purpose'], spec['rules'], 'cash', spec['comment'])
     call_command('seed_connections', only=conn.ida, verbosity=0)
     assert Connection.objects.get(ida=conn.ida).config['gateway'] == ACCOUNTS
