@@ -38,7 +38,7 @@ See: readmes/topics/architecture/pydantic-envelope-schemas.md
 ## UI rendering
 
 The backend does NOT control how models look in the UI. Layouts are Setting
-records (detail_layout, workbench_fields) read by the React frontend's
+records (config.layout of each wc:model definition) read by the React frontend's
 Data-Driven UI renderer.
 
 See: readmes/topics/architecture/data-driven-ui.md

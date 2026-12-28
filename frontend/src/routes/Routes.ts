@@ -43,7 +43,6 @@
   static readonly periodClose: string = "/period-close";
   static readonly flightSim: string = "/flight-sim";
   static readonly flightSimInventory: string = "/flight-sim/inventory";
-  static readonly modelWorkbench: string = "/model-workbench";
   static readonly whitelist: string = "/whitelist";
   static readonly paradePrint: string = "/parade-print";
   static readonly paradeList: string = "/parade-list";

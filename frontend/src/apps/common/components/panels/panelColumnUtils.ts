@@ -2,7 +2,7 @@
  * panelColumnUtils — builds PanelColumnDef[] for any model's embedded panel.
  *
  * Two sources, in priority order:
- *   1. db.panel from the model's workbench_fields Setting (explicit columns)
+ *   1. layout.panel of the model's definition (explicit columns)
  *   2. Auto-detection from the first record's keys (fallback)
  *
  * Cells format through cellFormat, as in every list.

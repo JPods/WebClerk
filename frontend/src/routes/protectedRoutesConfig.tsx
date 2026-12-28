@@ -56,7 +56,6 @@ import LayoutWorkbench from "../pages/tools/LayoutWorkbench";
 import SelectListBrowser from "../pages/tools/SelectListBrowser";
 import AgendaView from "../pages/admin/AgendaView";
 import ApplyCash from "../apps/transactions/pages/ApplyCash";
-import AllModelsWorkbench from "../apps/utils/scaffold/AllModelsWorkbench";
 import TestDashboard from "../pages/admin/TestDashboard";
 import ParadeOfReportsPage from "../pages/admin/ParadeOfReportsPage";
 import ActionDailyDashboard from "../apps/common/components/panels/ActionDailyDashboard";
@@ -176,7 +175,6 @@ export const protectedRoutesConfig = [
   { path: "/held-documents", element: <S><HeldDocuments /></S> },
   { path: PageRoutes.journalize, element: <S><JournalizeReport /></S> },
   { path: PageRoutes.periodClose, element: <S><PeriodClose /></S> },
-  { path: PageRoutes.modelWorkbench, element: <AllModelsWorkbench /> },
   { path: PageRoutes.whitelist, element: <WhitelistTester /> },
   { path: PageRoutes.paradePrint, element: <ParadePrint /> },
   { path: PageRoutes.paradeList, element: <ParadeList /> },

@@ -118,8 +118,8 @@ COMPONENTS = [
         'description': 'Universal data browser — lists and details for any model.',
         'body': (
             'DataBrowser is the single page that renders list and detail views for every '
-            'model in the system. Column configuration comes from the workbench_fields '
-            'Setting per model.\n\n'
+            'model in the system. Column configuration comes from config.layout of '
+            'the model\'s definition (its wc:model Setting).\n\n'
             'Features: column resize/reorder, saved layouts, font size, dark/light mode, '
             'search, pagination, right-click column management.\n\n'
             'To change columns: right-click column header or use List Order button.\n'
@@ -302,25 +302,6 @@ COMPONENTS = [
         ),
     },
     # ── Utilities ─────────────────────────────────────────────────────
-    {
-        'name': 'ModelScaffold',
-        'source': 'apps/utils/scaffold/ModelScaffold.tsx',
-        'description': 'Model scaffold — auto-generates list + detail for new models.',
-        'body': (
-            'Development tool. Auto-generates a working list and detail page for any '
-            'model registered in MODEL_REGISTRY. Used to quickly prototype new models '
-            'before building proper layouts.'
-        ),
-    },
-    {
-        'name': 'AllModelsWorkbench',
-        'source': 'apps/utils/scaffold/AllModelsWorkbench.tsx',
-        'description': 'All models workbench — overview of every registered model.',
-        'body': (
-            'Development tool. Shows every model in MODEL_REGISTRY with record counts, '
-            'field lists, and quick navigation. Useful for understanding the data model.'
-        ),
-    },
 ]
 
 

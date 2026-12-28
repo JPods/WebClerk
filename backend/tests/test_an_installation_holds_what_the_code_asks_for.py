@@ -24,7 +24,7 @@ MAY_BE_ABSENT = {
     'wc:db_defaults': 'the primary organization, once a person sets one',
     'wc:dual_pricing': 'off until the company turns it on',
     'wc:enrichment_panels': OLD_NAME, 'wc:detail_layout': OLD_NAME, 'wc:field_access': OLD_NAME,
-    'wc:list_column_config': OLD_NAME, 'wc:workbench_fields': OLD_NAME, 'wc:schema_map': OLD_NAME,
+    'wc:list_column_config': OLD_NAME, 'wc:schema_map': OLD_NAME,
     'wc:keywords': OLD_NAME,
     'wc:hook_points': 'no hook is allowed until the installation names its points',
     'wc:model_related': 'the dialog shows no related screens',

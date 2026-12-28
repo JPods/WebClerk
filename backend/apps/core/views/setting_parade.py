@@ -37,7 +37,7 @@ PURPOSE_GROUPS = [
     {
         'name': 'List Layouts',
         'description': 'Column order, widths, visibility in list views',
-        'filter': lambda s: s.purpose in ('wc:list_column_config', 'wc:workbench_fields'),
+        'filter': lambda s: s.purpose == 'wc:list_column_config',
     },
     {
         'name': 'Defaults',

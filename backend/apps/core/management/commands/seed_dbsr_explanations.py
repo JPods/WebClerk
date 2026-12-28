@@ -34,13 +34,6 @@ PURPOSE_EXPLANATIONS = {
         'list. Internal users see all fields unless explicitly restricted. '
         'This is the RBAC field filter — it runs on every API response.'
     ),
-    'wc:workbench_fields': (
-        'Defines the DataBrowser column layout for {model} records. '
-        'config.db.list controls which columns appear in the list view and their '
-        'widths. config.db.detail controls the detail panel fields. '
-        'config.db.panel controls embedded sub-panels (line items, related records). '
-        'Users can customize via Design Mode; this is the system default.'
-    ),
     'wc:schema_map': (
         'Documents the Pydantic schema for the {model} model — every JSON envelope '
         'field (metadata, refs, prefs, config, comments, actions) with its type, '
@@ -152,7 +145,7 @@ PURPOSE_EXPLANATIONS = {
     'wc:list_column_config': (
         'Column configuration for the {model} list view — which columns '
         'are visible, their order, and widths. This is the legacy format; '
-        'new installations use workbench_fields instead.'
+        'a model\'s columns are in config.layout.list of its wc:model definition.'
     ),
     'wc:serial_settings': (
         'Serial number tracking configuration for {model}. Controls how '

@@ -652,31 +652,6 @@ export function saveFieldSelections(next: FieldSelections) {
   localStorage.setItem(LS_KEY, JSON.stringify(next));
 }
 
-// Settings API for workbench fields
-export interface SettingRecord {
-  id?: number;
-  model_name: string;
-  purpose: string;
-  config: {
-    list: string[];
-    detail: string[];
-    views?: Array<{ name: string; list: string[]; detail: string[]; listWidths?: Record<string, number> }>;
-  };
-}
-
-export async function getWorkbenchFieldsSetting(
-  model_name: string,
-): Promise<SettingRecord | null> {
-  const data = await wcapiGet<GetListPayload>("setting/", {
-    params: {
-      parent_model: model_name,
-      purpose: "wc:workbench_fields",
-    },
-  });
-  const results = data.results || [];
-  return results.length > 0 ? results[0] : null;
-}
-
 export interface DetailFieldSettingRecord {
   id?: number;
   model_name: string;
@@ -927,21 +902,6 @@ export function clearDetailFieldSettingCache(model_name?: string): void {
   }
 }
 
-
-export async function getAllWorkbenchFieldsSettings(): Promise<
-  SettingRecord[]
-> {
-  const data = await wcapiGet<GetListPayload>("setting/", {
-    params: { purpose: "wc:workbench_fields" },
-  });
-  return data.results || [];
-}
-
-export async function saveWorkbenchFieldsSetting(setting: SettingRecord) {
-  // The path is the model (setting); the body never names one (the door refuses model_name).
-  const { id, model_name: _m, ...values } = setting as any;
-  return id ? saveRecord("setting", { ...values, id }) : createRecord("setting", values);
-}
 
 /**
  * Call the /wcapi/_manage/ endpoint to run an administrative action.

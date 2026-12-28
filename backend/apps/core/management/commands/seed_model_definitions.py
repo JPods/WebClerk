@@ -1,8 +1,7 @@
 """
 seed_model_definitions — One Setting record per model (purpose='wc:model').
 
-Consolidates field_access, enrichment_panels, detail_layout,
-workbench_fields and db_defaults into a single config per model.
+Field access, enrichment panels, layouts and defaults in a single config per model.
 
 Usage:
     python manage.py seed_model_definitions
@@ -206,7 +205,7 @@ def rebuilt(model_key: str, stored: dict, config: dict) -> dict:
     if (stored.get('access') or {}).get('roles'):       # a stub has none, and takes the default
         out['access'] = access.grown(model_key, stored['access'])[0]
     # config.layout is the company's: only the parts it lacks are added (apps/core/layouts);
-    # a superuser resets one part with POST /wcapi/setting/<id>/layout_reset/.
+    # an admin resets one part with POST /wcapi/setting/<id>/layout_reset/.
     out['layout'] = layouts.fill(model_key, stored.get('layout'))[0]
     # Select lists are an administrator's (purposes among them), and so is the order lists read in.
     if isinstance(stored.get('selectlists'), dict):
