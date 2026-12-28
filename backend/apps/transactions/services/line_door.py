@@ -75,9 +75,11 @@ def require_warehouse(line) -> None:
         raise Refused(400, 'line_warehouse_required', no_warehouse_message(line))
 
 
-def footprint(item_id: Optional[int], quantity: Dict[str, Any], header, line=None) -> Footprint:
+def footprint(item_id: Optional[int], quantity: Dict[str, Any], header, line=None,
+              tracked: Optional[bool] = None) -> Footprint:
     """What a line with these values holds of this item. Values, not the line object, so the
-    same function reads the loaded snapshot and the instance being saved."""
+    same function reads the loaded snapshot and the instance being saved. ``tracked``: whether the
+    item holds stock, from a caller that reads every line and has asked once; else it is read here."""
     from apps.transactions.models.base_line_model import forecast_probability
 
     empty: Dict[str, float] = {}
@@ -85,7 +87,7 @@ def footprint(item_id: Optional[int], quantity: Dict[str, Any], header, line=Non
         return item_id, empty
 
     bucket = PENDING_TYPE_BUCKET.get(_header_model_name(header))
-    if bucket is None or not _is_tracked(item_id):
+    if bucket is None or not (_is_tracked(item_id) if tracked is None else tracked):
         return item_id, empty
 
     if _header_model_name(header) == 'workorder' and getattr(header, 'kind', '') == 'count':

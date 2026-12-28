@@ -1,7 +1,8 @@
 """Rebuild item commitment buckets from the documents that commit them.
 
-The buckets on_qt / on_so / on_po / on_wo are echoes: each one is Σ remaining of the
-live lines on open documents of that type. When they disagree with the documents —
+The buckets on_qt / on_so / on_po / on_wo are echoes: each one is what the line door
+(line_door.footprint) commits for the live lines on open documents of that type: their
+remaining, and nothing for a part an open build will use (Bill, Q559). When they disagree with the documents —
 imported data that never went through the pending path, a movement written in a shape
 nothing dispatched, an edit that predates a fix — the documents are right and the bucket
 is wrong. Reconcile, never clamp (Axiom 6).
@@ -26,45 +27,39 @@ BUCKETS = tuple(bucket for _model, bucket in SPEC)
 
 
 def wanted_by_item(item_id=None):
-    """Σ remaining of live lines on open documents, per item per bucket.
+    """What the live lines on open documents commit, per item per bucket.
 
-    on_qt is a weighted forecast, not a raw sum: the increment path multiplies a quote
-    line by its header's close probability (base_line_model.forecast_probability), so a
-    rebuild that summed raw remaining would fight it. Same function, same weight.
-
-    A not-tracked item (labor, freight) commits nothing: its lines are cost, not stock.
+    Each line is read through the line door's own function, so what is expected and what was
+    posted are one rule: a quote's remaining is weighted by its close probability, a not-tracked
+    item (labor, freight) commits nothing, and of a work order only the build line commits. The
+    parts and scrap of an open build commit nothing until Complete (Bill, 2026-12-24, Q559), and
+    a count is a correction, not work.
     """
-    from apps.transactions.models.base_line_model import forecast_probability
+    from apps.transactions.models.base_line_model import line_item_id
+    from apps.transactions.services.line_door import footprint
 
     Item = dj_apps.get_model('products', 'Item')
-    not_tracked = set(Item.objects.filter(flags__not_tracked=True).values_list('pk', flat=True))
+    tracked = {item.pk: not item.is_not_tracked for item in Item.objects.only('id', 'flags')}
     want = defaultdict(lambda: dict.fromkeys(BUCKETS, 0.0))
     for model_name, bucket in SPEC:
         Model = dj_apps.get_model('transactions', model_name)
         headers = Model.objects.exclude(status__in=CLOSED)
-        if model_name == 'workorder':
-            # A count is an audit, not work: its lines commit nothing, so they must not
-            # appear in what on_wo is expected to hold (Bill, 2026-09-20).
-            headers = headers.exclude(kind='count')
         # Whole rows, never .only(): a line loaded with deferred fields reloads each one
         # with its own query (~130 per line), which made this take minutes on wc_demo.
         headers = headers.prefetch_related(Prefetch(
             'lines', queryset=Model.lines.rel.related_model.objects.all(),
             to_attr='live_lines'))
         for header in headers:
-            weight = forecast_probability(header) if model_name == 'quote' else 1.0
             for line in header.live_lines:
-                # The same resolver the line's own stock move uses (the FK, else the envelope), so
-                # what is expected and what was moved name the same item.
-                from apps.transactions.models.base_line_model import line_item_id
+                # The same resolver the line's own stock move uses (the FK, else the envelope).
                 raw = line_item_id(line)
-                if not raw:
+                pk = int(raw) if raw else None
+                if pk is None or (item_id and pk != int(item_id)):
                     continue
-                pk = int(raw)
-                if (item_id and pk != int(item_id)) or pk in not_tracked:
-                    continue
-                quantity = line.quantity if isinstance(line.quantity, dict) else {}
-                want[pk][bucket] += float(quantity.get('remaining') or 0) * weight
+                _pk, held = footprint(pk, line.quantity if isinstance(line.quantity, dict) else {},
+                                      header, line, tracked=tracked.get(pk, False))
+                if bucket in held:
+                    want[pk][bucket] += held[bucket]
     return want
 
 
