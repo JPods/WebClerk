@@ -101,8 +101,9 @@ export default function TransactionFlowIndicator({ modelName, record, onNavigate
       if (seen.has(k)) break;
       seen.add(k);
 
+      const model: string = walkModel, id: number = walkId;
       try {
-        const resp = await getRecord(walkModel, walkId);
+        const resp = await getRecord(model, id);
         const rec = resp?.record || resp;
         chain.push({
           model: walkModel,
@@ -125,7 +126,7 @@ export default function TransactionFlowIndicator({ modelName, record, onNavigate
           else break;
         } else break;
       } catch (err) {
-        chain.push({ model: walkModel, id: walkId, isCurrent: false, error: refusedFrom(err, 'not read').message });
+        chain.push({ model, id, isCurrent: false, error: refusedFrom(err, 'not read').message });
         break;
       }
     }
