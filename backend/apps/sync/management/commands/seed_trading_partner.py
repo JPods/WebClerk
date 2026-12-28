@@ -131,5 +131,5 @@ class Command(BaseCommand):
             f"\n  1. POST /wcapi/sync/po-to-so/<purchase_id>/  body: {{\"connection_id\": {buyer_conn.pk}}}"
             f"\n  2. Vendor reviews at /admin/ or databrowser"
             f"\n  3. POST /wcapi/sync/bundle/<uuid>/approve/"
-            f"\n  4. GET  /wcapi/sync/po-status/<purchase_id>/<uuid>/"
+            f"\n  4. POST /wcapi/sync/po-status/<purchase_id>/<uuid>/"
         ))

@@ -14,7 +14,6 @@ Three endpoints for the complete buyer↔vendor cycle:
 """
 from __future__ import annotations
 
-import copy
 import logging
 import time
 
@@ -30,7 +29,7 @@ from apps.sync.services.bundle_crypto import PayloadTooLarge, encrypt_payload
 from apps.sync.services.connections import ConnectionUnavailable, outbound_key
 from apps.sync.services.po_to_so_bundle import create_po_so_bundle
 from apps.sync.services.bundle_to_order import ORDER_ROLES, WhichBundle, approve_bundle_order, received_bundle
-from apps.transactions.models import Purchase, Order
+from apps.transactions.models import Order
 
 logger = logging.getLogger(__name__)
 
@@ -412,42 +411,35 @@ class BundleCallbackView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        # Update the Purchase's refs.links.bundle[] entry
-        config = bundle.config or {}
-        purchase_id = config.get("purchase_id")
+        purchase_id = (bundle.config or {}).get("purchase_id")
         if purchase_id:
+            from apps.core.services.door import Refused
+            from apps.sync.services import partner_status
             try:
-                purchase = Purchase.objects.get(pk=purchase_id)
-                refs = copy.deepcopy(purchase.refs) if isinstance(purchase.refs, dict) else {}
-                bundle_links = refs.get("links", {}).get("bundle", [])
-                for bl in bundle_links:
-                    if bl.get("bundle_uuid") == bundle_uuid:
-                        bl["remote_order_id"] = data.get("order_id")
-                        bl["remote_order_ida"] = data.get("order_ida", "")
-                        bl["status"] = data.get("status", "approved")
-                        bl["dt_approved"] = data.get("dt_approved")
-                refs.setdefault("links", {})["bundle"] = bundle_links
-                purchase.refs = refs
-                purchase.save(update_fields=["refs", "dt_modified", "version"])
-            except Purchase.DoesNotExist:
-                logger.warning("Callback: purchase %s not found", purchase_id)
+                partner_status.record(purchase_id, bundle_uuid, data)
+            except Refused as e:
+                if e.code not in ('not_found', 'bundle_not_on_purchase'):
+                    return Response({"detail": e.message, "code": e.code}, status=e.status)
+                # Their answer is good; the purchase or its entry is gone on our side.
+                logger.warning("Callback for bundle %s not kept: %s", bundle_uuid, e.message)
 
         return Response({"ack": True, "bundle_uuid": bundle_uuid})
 
 
+@allow_write
 class POStatusPollView(APIView):
-    """Buyer: poll vendor for SO status and update local PO.
+    """Buyer: poll vendor for SO status and update local PO. A POST: it changes the purchase (L7c-007).
 
-    GET /wcapi/sync/po-status/<purchase_id>/<bundle_uuid>/
+    POST /wcapi/sync/po-status/<purchase_id>/<bundle_uuid>/
 
     Calls the vendor's status endpoint, updates PO refs.links.bundle[].
     """
 
-    def get(self, request, pk=None, bundle_uuid=None):
+    def post(self, request, pk=None, bundle_uuid=None):
         # It calls the vendor over the Connection and writes the purchase: a sending act, so
         # admin only like sending (Bill, 2026-11-29). Shadowed until then, so never reached.
         from apps.core.services import access
-        from apps.core.services.door import Actor
+        from apps.core.services.door import Actor, Refused
         if not access.is_admin(Actor.from_request(request)):
             return _refuse('admin_required',
                            'An admin asks a vendor for a purchase\'s status. The Connection '
@@ -461,5 +453,7 @@ class POStatusPollView(APIView):
             )
         except ValueError as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Refused as e:
+            return Response({"detail": e.message, "code": e.code}, status=e.status)
 
         return Response(result, status=status.HTTP_200_OK)

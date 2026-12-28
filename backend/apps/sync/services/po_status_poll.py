@@ -7,7 +7,6 @@ Updates the local PO's refs.links.bundle[] entry with latest status.
 """
 from __future__ import annotations
 
-import copy
 import logging
 from typing import Any, Dict
 
@@ -41,11 +40,12 @@ def poll_bundle_status(
     # Find the outbound bundle
     bundle = Bundle.objects.filter(
         config__bundle_uuid=bundle_uuid,
+        config__purchase_id=purchase.pk,
         direction="push",
     ).first()
 
     if not bundle:
-        raise ValueError(f"Bundle {bundle_uuid} not found locally")
+        raise ValueError(f"Purchase #{purchase_id} sent no bundle {bundle_uuid}")
 
     connection = bundle.connection
     conn_config = connection.config if isinstance(connection.config, dict) else {}
@@ -81,19 +81,8 @@ def poll_bundle_status(
 
     status_data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
 
-    # Update local PO refs.links.bundle[] with latest status
-    refs = copy.deepcopy(purchase.refs) if isinstance(purchase.refs, dict) else {}
-    bundle_links = refs.get("links", {}).get("bundle", [])
-    for bl in bundle_links:
-        if bl.get("bundle_uuid") == bundle_uuid:
-            bl["remote_order_id"] = status_data.get("order_id")
-            bl["remote_order_ida"] = status_data.get("order_ida", "")
-            bl["status"] = status_data.get("status", bl.get("status"))
-            if status_data.get("dt_approved"):
-                bl["dt_approved"] = status_data["dt_approved"]
-    refs.setdefault("links", {})["bundle"] = bundle_links
-    purchase.refs = refs
-    purchase.save(update_fields=["refs", "dt_modified", "version"])
+    from apps.sync.services import partner_status
+    partner_status.record(purchase.pk, bundle_uuid, status_data)
 
     logger.info(
         "PO status poll: purchase=%s uuid=%s vendor_status=%s",
