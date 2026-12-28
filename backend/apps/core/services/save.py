@@ -144,7 +144,7 @@ def _authorize(actor: Actor, obj, model_cls, model_key: str, data: dict,
         from apps.core.services.role_filter import can_create
         if not can_create(actor, model_key):
             raise Refused(403, 'create_not_permitted',
-                          f'Your role may not create {model_key} records.',
+                          f'Your role may not create {model_key} records. Ask someone whose role does.',
                           {'model_name': model_key})
 
     # Row-level edit rights: wide visibility, narrow edit.

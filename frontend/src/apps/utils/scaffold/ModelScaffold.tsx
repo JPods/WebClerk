@@ -8,6 +8,7 @@ import Input from "../../../components/form/input/InputField";
 import Label from "../../../components/form/Label";
 import Checkbox from "../../../components/form/input/Checkbox";
 import { useDispatch } from "react-redux";
+import { usePermissions } from "@/context/PermissionsContext";
 import {
   getModelDetail,
   getRecords,
@@ -78,6 +79,7 @@ function ModelScaffold({
   hideBreadcrumb = false,
 }: ModelScaffoldProps) {
   const dispatch = useDispatch();
+  const { hasModelAccess } = usePermissions();
 
   const [records, setRecords] = useState<RecordLike[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
@@ -364,7 +366,7 @@ function ModelScaffold({
           <p className="text-xs text-gray-500">Model: {modelName}</p>
         </div>
         <div className="flex gap-2">
-          <button
+          {hasModelAccess(modelName, "create") && <button
             onClick={async () => {
               // new: the server makes the empty record (its defaults and hooks) and hands it back.
               try {
@@ -383,7 +385,7 @@ function ModelScaffold({
           >
             <FaPlus />
             Add
-          </button>
+          </button>}
           <button
             onClick={loadModel}
             className="flex items-center gap-2 px-3 py-2 text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200"

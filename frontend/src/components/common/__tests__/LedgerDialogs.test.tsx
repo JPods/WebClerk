@@ -127,6 +127,11 @@ describe('the ledger commands of the workflow list', () => {
     expect(post).toHaveBeenLastCalledWith('/wcapi/cash/7/refund/', { amount_cents: 5000, money_cents: 5000, surcharge_cents: 0 });
   });
 
+  it('journalizing a payment is offered to accounting and admin', () => {
+    for (const role of ['accounting', 'admin']) { expect(show('cash', card, role)).toContain('journalize'); cleanup(); }
+    for (const role of ['sales', 'support', 'production', 'warehouse']) { expect(show('cash', card, role)).toEqual([]); cleanup(); }
+  });
+
   it('a payment with no surcharge sends the amount alone', async () => {
     post.mockResolvedValueOnce(answers({ left: 100, refund: 100, money: 100, surcharge: 0, choose: false }));
     show('cash', card);

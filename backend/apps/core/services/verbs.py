@@ -486,7 +486,7 @@ def _command_record(actor: Actor, verb: str, model_key: str, record_id, admitted
             raise Refused(404, 'not_found', 'Record not found', 'Record not found')
         if not (get_user_filter_config(actor, model_key) or {}).get('edit'):
             raise Refused(403, 'edit_not_permitted',
-                          f'Your role may not change {model_key} records.', model_key)
+                          f'Your role may not change {model_key} records. Ask someone whose role does.', model_key)
         # The edit scope holds for a command as for a save: wide visibility, narrow edit.
         refusal = edit_refusal(actor, model_key, model_cls(pk=record_id), verb)
         if refusal:

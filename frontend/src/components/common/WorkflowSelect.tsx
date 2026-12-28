@@ -183,7 +183,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
   ],
   cash: [
     { key: 'journalize', label: 'Journalize', command: 'journalize',
-      confirm: 'Post this cash to the GL? This locks the cash.',
+      confirm: 'Post this cash to the GL? This locks the cash.', when: ofAccounting,
       params: () => ({}) },
     { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', saveFirst: true, reload: true, when: ofAccounting,
       done: () => 'Unapplied' },

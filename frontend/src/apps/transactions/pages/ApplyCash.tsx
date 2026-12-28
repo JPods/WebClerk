@@ -13,6 +13,8 @@
  */
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useDispatch } from 'react-redux';
+import { useAppSelector } from '@/store/hooks';
+import { isAccountingLogin } from '@/utils/adminLogin';
 import {
   FaSearch,
   FaCheck,
@@ -63,7 +65,18 @@ const agingColor = (days: number): string => {
 /*  Component                                                          */
 /* ------------------------------------------------------------------ */
 
+/** The page applies through apply_cash_to_invoice, which the server gives accounting and admin. */
 const ApplyCash: React.FC = () => {
+  const mayApply = useAppSelector((state) => isAccountingLogin(state.auth.user));
+  return mayApply ? <ApplyCashPanes /> : (
+    <div data-wc="apply-cash" className="p-4 space-y-4">
+      <PageBreadcrumb pageTitle="Apply Cash" />
+      <p>Cash is applied here by accounting and admin. Ask someone who has one of those roles.</p>
+    </div>
+  );
+};
+
+const ApplyCashPanes: React.FC = () => {
   const dispatch = useDispatch();
   const {
     getUnpaidInvoices,

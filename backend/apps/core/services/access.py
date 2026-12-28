@@ -497,6 +497,17 @@ PORTAL_OPEN_ACTIONS = 3
 PORTAL_CLOSED_ACTION_STATUSES = ('complete', 'canceled')
 
 
+def cash_blocks() -> dict:
+    """What each employee role does with payment records (Bill, 2026-12-28, Q822: "production and warehouse, read
+    only"; "accounting, sales and support read and write payment records"). Charging and refunding a card are the
+    commands' own roles (CARD_CHARGE_ROLES, ACCOUNTING_ROLES)."""
+    def block(writes: bool) -> dict:
+        return {'view': ['@all'], 'edit': ['@all'] if writes else [], 'scope': {}, 'create': writes, 'delete': False,
+                'edit_scope': {}}
+    return {**{role: block(True) for role in ('accounting', 'sales', 'support')},
+            **{role: block(False) for role in ('production', 'warehouse')}}
+
+
 def package_blocks() -> dict:
     """A package's record is its commands' to write (fulfillment/packages.py; save.SERVER_KEPT_LEAVES), so no
     role makes one by typing. Every employee and the agent may edit, which is what opens the commands to
@@ -538,6 +549,8 @@ def default_access(key: str) -> dict:
     roles = {'superuser': full, 'admin': dict(full), 'agent': agent}
     if key == 'package':
         roles = package_blocks()
+    if key == 'cash':
+        roles.update(cash_blocks())
     for own_rows, staff_roles, block in (('log', LOG_STAFF_ROLES, STAFF_LOG_ACCESS),
                                          ('ai_message', MESSAGE_STAFF_ROLES, STAFF_MESSAGE_ACCESS)):
         if key == own_rows:
