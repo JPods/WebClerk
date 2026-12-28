@@ -466,14 +466,20 @@ def test_a_gateway_answer_put_on_a_cash_keeps_nothing_of_the_card_but_its_last_f
 
 
 def test_the_shipped_token_rule_says_what_is_kept():
-    from apps.transactions.management.commands.seed_cash_gateway import CASH_GATEWAY_CONFIG
-    rule = CASH_GATEWAY_CONFIG['token_rule']
+    """In one place, the Spreedly Connection's stub; an upgrade's text is the same (transactions 0083). No package
+    file carries another, nor the Settings that held the gateway list."""
+    from apps.core.management.commands.seed_connections import CONNECTIONS
+    [stub] = [spec for spec in CONNECTIONS if spec['config'].get('provider') == 'spreedly']
+    rule = stub['config']['token_rule']
+    assert rule == importlib.import_module(
+        'apps.transactions.migrations.0083_the_token_rule_says_what_is_kept').NEW
     assert rule['store'] == ['last4', 'gateway_transaction_id', 'gateway_payment_intent_id', 'refunds.event_id',
                              'auth_code']
     backend = Path(__file__).resolve().parents[1]
     for path in (*(backend / name for name in BUNDLES), backend.parent / 'settings-bundle.json'):
-        found = [held for held in _dicts(json.loads(path.read_text())) if 'token_rule' in held]
-        assert found and all(held['token_rule'] == rule for held in found), path
+        package = json.loads(path.read_text())
+        assert not [held for held in _dicts(package) if {'token_rule', 'payment_gateway'} & set(held)], path
+        assert not re.search(r'wc:(cash|payment)_gateway', path.read_text()), path
 
 
 # ── Q771: the pay is by card, whatever anyone sends ───────────────────

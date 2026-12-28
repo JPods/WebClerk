@@ -19,39 +19,6 @@ from common.schemas.envelopes import (
 # Cash
 # ═══════════════════════════════════════════════════════════════════════
 
-# ── Cash gateway (Setting-level registry) ────────────────────────
-
-class GatewayEntry(BaseModel):
-    """One cash gateway in the config.gateway array.
-
-    A manual account (wire, check). Card payments are not listed here: they go through the
-    one Spreedly Connection in use (services/cash/spreedly_gateway.card_connection).
-    Cash.method and StatementLine.source both map to gateway.name.
-    """
-    name: str                                     # unique key — matches Cash.method
-    type: str = 'manual'
-    account: str = ''                             # display label: "Wells Fargo ****3425"
-    gl_account: str = ''                          # cash-side GL account
-    is_default: bool = False
-
-    class Config:
-        extra = "forbid"
-
-
-class CashGatewayConfig(BaseModel):
-    """Setting(purpose='wc:cash_gateway').config structure.
-
-    gateway[] is the scannable registry.
-    token_rule and currency are installation-level.
-    """
-    gateway: list[GatewayEntry] = Field(default_factory=list)
-    token_rule: dict = Field(default_factory=dict)
-    currency: str = 'USD'
-
-    class Config:
-        extra = "forbid"
-
-
 # ── Cash .config (record-level) ──────────────────────────────────
 
 class CashConfig(ConfigBase):

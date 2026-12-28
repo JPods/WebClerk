@@ -178,6 +178,32 @@ class ImportBundleHeader(BaseModel):
         extra = "forbid"
 
 
+class GatewayEntry(BaseModel):
+    """One account money is taken into (a bank account, a cash box), in the Spreedly Connection's config.gateway.
+
+    Cards are not one of them: they are charged through the Connection itself
+    (transactions/services/cash/spreedly_gateway.card_connection).
+    """
+    name: str                                     # unique key
+    type: str = 'manual'
+    account: str = ''                             # display label: "Checking ****3425"
+    gl_account: str = ''                          # cash-side GL account
+    is_default: bool = False
+
+    class Config:
+        extra = "forbid"
+
+
+class TokenRule(BaseModel):
+    """What a Cash keeps of a card payment and what it never keeps: a statement for people."""
+    store: list[str] = Field(default_factory=list)
+    never_store: list[str] = Field(default_factory=list)
+    note: str = ''
+
+    class Config:
+        extra = "forbid"
+
+
 class ShipFrom(BaseModel):
     """Carrier ship-from address (USPS label origin)."""
     company: str = ''
@@ -223,6 +249,10 @@ class ConnectionConfig(ConfigBase):
     settings: Optional[CarrierSettings] = None
     local_delivery: Optional[LocalDelivery] = None
     ship_from: Optional[ShipFrom] = None
+    # The payment service (provider 'spreedly')
+    gateway: list[GatewayEntry] = Field(default_factory=list)
+    currency: str = ''
+    token_rule: Optional[TokenRule] = None
     help_url: str = ''                       # WebClerk how-to-connect page
     developer_portal: str = ''               # carrier developer site for credentials
     # WC_HQ link (url and key: settings.WCHQ_URL / WCHQ_API_KEY from .env)

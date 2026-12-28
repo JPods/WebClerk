@@ -20,6 +20,16 @@ from django.core.management.base import BaseCommand
 from apps.sync.models.connection import Connection
 
 
+#: What a Cash keeps of a card payment (Bill, 2026-12-27, Q774 and Q778). A statement: no code reads it.
+TOKEN_RULE = {
+    'store': ['last4', 'gateway_transaction_id', 'gateway_payment_intent_id', 'refunds.event_id', 'auth_code'],
+    'never_store': ['card_number', 'cvv', 'full_token', 'pm_token', 'brand', 'exp_month', 'exp_year', 'fingerprint',
+                    'replayable_credentials'],
+    'note': "WC3 keeps a card payment's last four digits, the gateway's references to the transaction and its "
+            "authorization code. The card's own token, type, expiry and fingerprint stay with the gateway. Card data "
+            "never enters WC3.",
+}
+
 CONNECTIONS = [
     {
         'ida': 'conn-alice-claude',
@@ -565,6 +575,13 @@ CONNECTIONS = [
             'settings': {
                 'test_mode': True,
             },
+            # The accounts money is taken into by hand, for the company to name as its own.
+            'gateway': [
+                {'name': 'account_1', 'type': 'manual', 'account': 'Demo account 1', 'gl_account': '', 'is_default': True},
+                {'name': 'account_2', 'type': 'manual', 'account': 'Demo account 2', 'gl_account': '', 'is_default': False},
+            ],
+            'currency': 'USD',
+            'token_rule': TOKEN_RULE,
         },
         'rules': {
             'pci': {

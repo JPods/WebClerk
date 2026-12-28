@@ -52,9 +52,8 @@ def test_a_second_seed_leaves_the_owners_connection_as_it_is(stub):
     assert again.status == 'active' and credentials(again)['token'] == keys['token']
 
 
-def test_an_active_connection_with_its_keys_charges_and_no_setting_names_it(stub):
+def test_an_active_connection_with_its_keys_charges(stub):
     keys = _keys(stub)
-    Setting.objects.filter(purpose='wc:cash_gateway').delete()
     service = cash_commands._gateway()
     assert (service.env_key, service.access_secret, service.gateway_token) == tuple(keys.values())
     assert service.test_mode is True
@@ -97,16 +96,6 @@ def test_a_second_one_that_is_paused_does_not_stand_in_the_way(stub):
     assert cash_commands._gateway().gateway_token == keys['token']
 
 
-def test_a_setting_that_points_at_a_connection_is_not_followed(db):
-    """The old way: a gateway entry of type spreedly with a connection_id. It names nothing now."""
-    other = Connection(name='Partner', type='api', config={})
-    _keys(other)
-    Setting.objects.filter(purpose='wc:cash_gateway').delete()
-    Setting.authorized_create(purpose='wc:cash_gateway', name='Gateway', config={
-        'gateway': [{'name': 'zz', 'type': 'spreedly', 'connection_id': other.pk}]})
-    assert _refused() == cash_commands.NONE_IN_USE
-
-
 def test_no_refusal_and_no_log_line_holds_a_key(stub, caplog):
     keys = _keys(stub)
     set_credentials(stub, {'token': None})
@@ -115,11 +104,12 @@ def test_no_refusal_and_no_log_line_holds_a_key(stub, caplog):
     assert not any(k in said or k in caplog.text for k in keys.values())
 
 
-def test_the_seeded_setting_names_no_connection_and_no_test_mode():
-    from apps.transactions.management.commands.seed_cash_gateway import CASH_GATEWAY_CONFIG
-    assert 'test_mode' not in CASH_GATEWAY_CONFIG
-    assert all(set(g) == {'name', 'type', 'account', 'gl_account', 'is_default'} and g['type'] == 'manual'
-               for g in CASH_GATEWAY_CONFIG['gateway'])
+def test_the_stub_holds_the_accounts_the_currency_and_the_token_rule_and_no_setting_does(stub):
+    from apps.sync.models.connection_pydantic import ConnectionConfig
+    config = ConnectionConfig(**stub.config)                 # refuses a leaf it does not know
+    assert [(g.name, g.type) for g in config.gateway] == [('account_1', 'manual'), ('account_2', 'manual')]
+    assert config.currency == 'USD' and 'last4' in config.token_rule.store
+    assert not Setting.objects.filter(purpose='wc:cash_gateway').exists()
 
 
 def _told(client):
@@ -129,13 +119,11 @@ def _told(client):
 
 def test_the_card_form_is_told_the_connections_environment_key_and_test_mode(client, django_user_model, stub):
     sign_in(client, django_user_model.objects.create_user(email='zz@wc.test', password='x', username='', role='admin'))
-    Setting.objects.filter(purpose='wc:cash_gateway').delete()
-    Setting.authorized_create(purpose='wc:cash_gateway', name='Gateway', config={'currency': 'CAD', 'test_mode': True})
 
     def told():
         return {k: _told(client)[k] for k in ('environment_key', 'test_mode', 'currency')}
-    assert told() == {'environment_key': '', 'test_mode': True, 'currency': 'CAD'}       # a draft
-    keys = _keys(stub, config={'provider': 'spreedly', 'settings': {'test_mode': False}})
+    assert told() == {'environment_key': '', 'test_mode': True, 'currency': ''}       # a draft
+    keys = _keys(stub, config={'provider': 'spreedly', 'currency': 'CAD', 'settings': {'test_mode': False}})
     assert told() == {'environment_key': keys['client_id'], 'test_mode': False, 'currency': 'CAD'}
     assert keys['client_secret'] not in client.get('/wcapi/cash/gateway-config/').content.decode()
 

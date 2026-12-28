@@ -225,11 +225,6 @@ def sanitize_setting(setting: dict) -> dict:
     """Remove company-identifying and cash-account details from Settings in a public bundle."""
     purpose = setting.get("purpose")
     config = setting.get("config") or {}
-    if purpose == "wc:cash_gateway":
-        for i, gw in enumerate(config.get("gateway") or []):
-            if isinstance(gw, dict):
-                gw["name"] = f"account_{i + 1}"
-                gw["account"] = f"Demo account {i + 1}"
     if purpose == "wc:shipping_service":
         for service in config.get("service") or []:      # found again by connection_ida
             if isinstance(service, dict) and service.get("connection_id"):

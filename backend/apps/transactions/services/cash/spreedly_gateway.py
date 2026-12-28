@@ -2,7 +2,8 @@
 
 Spreedly is a universal payment aggregator. One integration, 100+ gateways.
 WC3 talks to Spreedly; Spreedly talks to the company's own gateway (Stripe, PayPal, Braintree, etc.).
-The Spreedly Connection is the one doorway: its keys, whether it is in use, and test mode are on it.
+The Spreedly Connection is the one doorway: its keys, whether it is in use, test mode, the currency and the
+accounts money is taken into by hand (config.gateway) are on it.
 
 TOKEN RULE (established 2026-08-05; Bill, 2026-12-27, Q768, Q774: "Last four + references", and Q778):
   WC3 stores ONLY: the card's last four digits, the gateway's references to the charge and its refunds, and the
@@ -30,11 +31,12 @@ class SpreedlyService:
     BASE = "https://core.spreedly.com/v1"
 
     def __init__(self, env_key: str, access_secret: str, gateway_token: str, test_mode: bool = True,
-                 signing_key: str = ''):
+                 signing_key: str = '', currency: str = ''):
         self.env_key = env_key
         self.access_secret = access_secret
         self.gateway_token = gateway_token
         self.test_mode = test_mode          # as the Connection says: real only when it says so
+        self.currency = currency            # the Connection's, for the card form
         self.signing_key = signing_key      # what Spreedly signs its webhook with; needed for nothing else
 
     @classmethod
@@ -50,9 +52,11 @@ class SpreedlyService:
         creds = credentials(conn)
         if not (creds.get('client_id') and creds.get('client_secret') and creds.get('token')):
             raise KeysMissing(f'Connection {conn.pk} ({conn.name}) does not hold all three keys')
-        settings = (conn.config or {}).get('settings') or {}
+        config = conn.config or {}
+        settings = config.get('settings') or {}
         return cls(creds['client_id'], creds['client_secret'], creds['token'],
-                   test_mode=bool(settings.get('test_mode', True)), signing_key=creds.get('signing_key') or '')
+                   test_mode=bool(settings.get('test_mode', True)), signing_key=creds.get('signing_key') or '',
+                   currency=config.get('currency') or '')
 
     def _request(self, method: str, path: str, body: dict | None = None) -> dict:
         """Make authenticated request to Spreedly API: the one way in and out. The path can hold the gateway's
