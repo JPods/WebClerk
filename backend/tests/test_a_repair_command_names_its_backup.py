@@ -40,6 +40,7 @@ def test_the_command_to_copy_dumps_this_database_and_shows_no_password(settings)
 RETIRED = (
     'fix_overpaid_invoices',        # L2b-002: put money on instead of taking it off
     'convert_price_tiers',          # L4a-052: every item's prices from its base price
+    'fill_dt_fields',               # L9c-047: 'not yet' became 'now' on every date
 )
 
 
