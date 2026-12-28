@@ -16,6 +16,7 @@ from apps.orgs.models import OrgBase
 from apps.products.models.serial import Serial
 from apps.transactions.models import Invoice, InvoiceLine, Order, OrderLine, Quote, QuoteLine
 from apps.transactions.services.convert.convert import convert_order_to_invoice, convert_quote_to_order
+from tests.command_roles import login, shipped_access  # noqa: F401
 
 pytestmark = pytest.mark.django_db
 
@@ -274,3 +275,25 @@ def test_the_switch_is_a_default_the_definition_checks(model_defaults):
         checked_defaults('purchase', {'features': {'line_contacts': True}})
     with pytest.raises(ValueError, match='true or false'):
         checked_defaults('invoice', {'features': {'line_contacts': 'yes'}})
+
+
+def test_a_contact_the_person_may_not_see_is_not_copied(shipped_access, roles, store, holder):  # noqa: F811
+    """L2a-025: any contact id gave back that person's name, email and phone on the line."""
+    seen = Contact.objects.create(email='seen@example.com', name_first='See', name_last='Me')
+    Contact.objects.filter(pk=holder.pk).update(security_level=9)
+    Contact.objects.filter(pk=seen.pk).update(security_level=1)
+    person, _client = login('sales')
+    from apps.core.services.record_serialize import visible_queryset
+    actor = Actor(user=person)
+    visible = set(visible_queryset('contact', actor=actor)[1].filter(pk__in=(holder.pk, seen.pk)).values_list('pk', flat=True))
+    assert visible == {seen.pk}, visible
+
+    def save(contact):
+        return save_record(actor, {'customer': store.pk, 'lines': [{
+            'quantity': {'active': 1}, 'price': {'unit': 1},
+            'refs': {'contacts': [{'role': 'warranty-holder', 'contact_id': contact.pk}]}}]}, model_key='order')
+    with pytest.raises(Refused) as refused:
+        save(holder)
+    assert refused.value.code == 'line_contact_not_found' and 'pat.holder' not in str(refused.value)
+    [entry] = save(seen).obj.lines.get().refs['contacts']
+    assert entry['contact_id'] == seen.pk

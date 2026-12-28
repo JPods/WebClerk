@@ -99,6 +99,16 @@ def _is_on(doc: str, line) -> None:
                       {'line_id': line.pk, 'model_name': doc, 'feature': FEATURE})
 
 
+def _named_contact(contact_id: int, actor):
+    """The contact, when the person saving may see it: what a line copies (name, company, email, phone)
+    comes back to them, so one they may not read is answered as one that is not there. Our own code,
+    and a line saved outside the door, reads any."""
+    from apps.core.models import Contact
+    from apps.core.services.record_serialize import visible_queryset
+    rows = Contact.objects.all() if actor is None else visible_queryset('contact', actor=actor)[1]
+    return rows.filter(pk=contact_id).first()
+
+
 def _text(value) -> str:
     return '' if value is None else str(value)
 
@@ -118,7 +128,6 @@ def settle(line, before_refs=None) -> None:
         raise Refused(400, 'line_contacts_not_a_list',
                       'refs.contacts is a list: [{"role": "warranty-holder", "contact_id": 12}].',
                       {'line_id': line.pk})
-    from apps.core.models import Contact
     stored = {(r.get('role'), r.get('contact_id')): r for r in entries(before_refs)}
     actor = getattr(line, '_actor', None)
     out: List[Dict[str, Any]] = []
@@ -143,7 +152,7 @@ def settle(line, before_refs=None) -> None:
             continue
         _is_on(doc, line)
         _role_is_listed(role, actor)
-        contact = Contact.objects.filter(pk=contact_id).first()
+        contact = _named_contact(contact_id, actor)
         if contact is None:
             raise Refused(400, 'line_contact_not_found',
                           f'There is no contact {contact_id} to be the {role} of this line.',
