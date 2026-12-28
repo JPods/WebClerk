@@ -4,40 +4,34 @@ A receipt is the vendor's bill. Its ledger rows carry a due date from the purcha
 terms and the balance still owed, so AP has the same water level AR has.
 
 Usage:
-    python manage.py rebuild_payable_ledgers --dry-run
-    python manage.py rebuild_payable_ledgers
+    python manage.py rebuild_payable_ledgers            # says what it would rebuild
+    python manage.py rebuild_payable_ledgers --apply    # rebuilds
 """
 from django.core.management.base import BaseCommand
 
-from apps.transactions.models import Purchase, Receipt
+from apps.transactions.models import Receipt
 
 
 class Command(BaseCommand):
-    help = "Rebuild AP ledgers from receipts and refresh vendor financials"
+    help = "Rebuild AP ledgers from receipts and refresh vendor financials (says what it would do unless --apply)"
 
     def add_arguments(self, parser):
-        parser.add_argument('--dry-run', action='store_true')
+        parser.add_argument('--apply', action='store_true', help='Rebuild; without it, nothing is changed')
 
     def handle(self, *args, **opts):
-        from apps.accounts.services.ledger_balance import on_receipt_save, update_org_balances
+        from apps.accounts.services.ledger_balance import on_receipt_save
         from apps.orgs.models import OrgBase
-        receipts = Receipt.objects.order_by('pk')
-        vendors = set()
-        n = 0
-        for rec in receipts:
-            n += 1
-            purchase = Purchase.objects.filter(pk=rec.purchase_id).only('vendor_id').first()
-            if purchase and purchase.vendor_id:
-                vendors.add(purchase.vendor_id)
-            if not opts['dry_run']:
-                on_receipt_save(rec)
+        vendors = set(Receipt.objects.filter(vendor_id__isnull=False).values_list('vendor_id', flat=True))
+        n = Receipt.objects.count()
+        if not opts['apply']:
+            self.stdout.write(f"Would rebuild {n} payable ledger(s) of {len(vendors)} vendor(s). Add --apply to rebuild.")
+            return
+        for receipt in Receipt.objects.order_by('pk'):
+            on_receipt_save(receipt)               # the vendor's stored balance follows it
         out_of_step = 0
-        if not opts['dry_run']:
-            for org in OrgBase.objects.filter(pk__in=vendors).only('financial'):
-                update_org_balances(org)
-                org.refresh_from_db()
-                if not ((org.financial or {}).get('summary') or {}).get('in_step', True):
-                    out_of_step += 1
-                    self.stdout.write(f"  vendor {org.pk}: {(org.financial['summary'] or {}).get('mismatches')}")
-        verb = 'Would rebuild' if opts['dry_run'] else 'Rebuilt'
-        self.stdout.write(f"{verb} {n} payable ledger(s); {len(vendors)} vendor(s) refreshed; {out_of_step} out of step")
+        for org in OrgBase.objects.filter(pk__in=vendors).only('financial').order_by('pk'):
+            summary = (org.financial or {}).get('summary') or {}
+            if not summary.get('in_step', True):
+                out_of_step += 1
+                self.stdout.write(f"  vendor {org.pk}: {summary.get('mismatches')}")
+        self.stdout.write(f"Rebuilt {n} payable ledger(s); {len(vendors)} vendor(s) refreshed; {out_of_step} out of step")
