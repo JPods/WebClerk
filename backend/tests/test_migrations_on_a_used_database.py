@@ -470,3 +470,78 @@ def test_0081_finds_nothing_where_nothing_holds_it(config):
     _migrate('transactions', '0081_a_card_payment_is_card')
     assert _config(board.pk) == config and Cash.objects.get(pk=cash.pk).method == 'check'
     assert Setting.objects.get(purpose='wc:model', parent_model='cash').config == config
+
+
+# ── transactions 0082 ────────────────────────────────────────────────────────
+
+NO_CARD = '0082_a_cash_keeps_no_card_details'
+OLD_TOKEN = secrets.token_hex(8)
+OLD_CARD = {'pm_token': OLD_TOKEN, 'last4': '4242', 'brand': 'zz-visa', 'exp_month': 12, 'exp_year': 2031,
+            'fingerprint': 'zz-print'}
+
+
+def _cash_row(**fields):
+    cash = Cash.objects.create(amount=5, method='card')
+    Cash.objects.filter(pk=cash.pk).update(**fields)
+    return cash.pk
+
+
+def _row(pk):
+    return Cash.objects.filter(pk=pk).values().get()
+
+
+def _entry(action, **details):
+    return {'timestamp': 'zz', 'action': action, 'details': details}
+
+
+def test_0082_leaves_the_last_four_the_references_and_the_code(capsys):
+    old = _cash_row(
+        gateway='spreedly', gateway_transaction_id='txn-1', gateway_payment_intent_id='gw-1',
+        refs={'card': {**OLD_CARD, 'auth_code': 'ZQ7K2X'}, 'invoice_ids': [7]}, config={'card': OLD_CARD, 'kept': 1},
+        gateway_response={'spreedly_token': 'txn-1', 'last4': '4242', 'brand': 'zz-visa', 'status': 'ok'},
+        comments={'process': [{'text': f'the card {OLD_TOKEN} was declined'}]},
+        metadata={'refunds': [{'event_id': 'ref-1', 'amount_cents': 100, 'reversed': True}],
+                  'gateway_metadata': {'fingerprint': 'zz-print', 'note': 'kept'},
+                  'userdefined': {'brand': 'our own word', 'pm_token': OLD_TOKEN},
+                  'audit_trail': [_entry('gateway_completed', token='txn-1', amount_cents=500),
+                                  _entry('gateway_cash_completed', transaction_token='txn-1', gateway='spreedly'),
+                                  _entry('gateway_refund', token='ref-1', amount_cents=100),
+                                  _entry('gateway_refund', refund_token='ref-0', amount_cents=50),
+                                  _entry('gateway_unanswered', message=f'The card {OLD_TOKEN} said so')]})
+    before = _row(old)
+    _migrate('transactions', NO_CARD)
+    said = capsys.readouterr().out
+    after = _row(old)
+    assert after['refs'] == {'card': {'last4': '4242', 'auth_code': 'ZQ7K2X'}, 'invoice_ids': [7]}
+    assert after['config'] == {'card': {'last4': '4242'}, 'kept': 1}
+    assert after['gateway_response'] == {'last4': '4242', 'status': 'ok'}
+    assert after['comments'] == {'process': [{'text': 'the card [key removed] was declined'}]}
+    assert after['metadata'] == {
+        'refunds': before['metadata']['refunds'], 'gateway_metadata': {'note': 'kept'},
+        'userdefined': {'brand': 'our own word'},
+        'audit_trail': [_entry('gateway_completed', amount_cents=500), _entry('gateway_cash_completed', gateway='spreedly'),
+                        _entry('gateway_refund', amount_cents=100),
+                        _entry('gateway_refund', amount_cents=50, event_id='ref-0'),      # the only place that names it
+                        _entry('gateway_unanswered', message='The card [key removed] said so')]}
+    changed = {'refs', 'config', 'gateway_response', 'comments', 'metadata'}
+    assert {k: v for k, v in after.items() if k not in changed} == {k: v for k, v in before.items() if k not in changed}
+    assert '1 of 1 cash rows' in said and 'pm_token 3' in said and OLD_TOKEN not in said
+
+    _migrate('transactions', NO_CARD)
+    assert _row(old) == after and '0 of 1 cash rows' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('held', [
+    {'refs': None, 'metadata': None}, {'refs': [], 'metadata': {'audit_trail': None, 'refunds': 'x'}},
+    {'refs': {'card': {'last4': '4242', 'auth_code': 'A1'}}, 'metadata': {'audit_trail': [None, {'details': 'x'}]}},
+    {'gateway_response': None, 'metadata': {'refunds': [None, {'event_id': 'r'}], 'type': 'credit-transfer'}}])
+def test_0082_finds_nothing_on_a_cash_that_keeps_no_more(held):
+    pk = _cash_row(**held)
+    before = _row(pk)
+    _migrate('transactions', NO_CARD)
+    assert _row(pk) == before
+
+
+def test_0082_says_nothing_where_there_is_no_cash(capsys):
+    _migrate('transactions', NO_CARD)
+    assert capsys.readouterr().out == ''
