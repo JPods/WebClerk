@@ -218,10 +218,11 @@ def test_a_new_company_charges_no_finance_charge_it_did_not_choose(bundle):
 
 def test_the_shipped_settings_assess_no_finance_charge():
     from apps.accounts.services.finance_charges import assess_finance_charges
+    from apps.core.services.door import Actor
     from apps.transactions.models import Invoice
     _late(_invoice(_customer('Long Overdue'), 5000.00), 400)
     before = Invoice.objects.count()
-    result = assess_finance_charges()
+    result = assess_finance_charges(Actor.system())
     assert (result['charged'], result['rate_pct'], Invoice.objects.count()) == ([], 0.0, before)
 
 
