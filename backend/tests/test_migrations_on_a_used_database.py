@@ -410,20 +410,30 @@ def test_0081_moves_every_place_that_holds_credit_card_to_card():
     Report.objects.filter(pk=report.pk).update(config={
         'fields': {'method': {'options': [old, 'check']}}, 'filter': {'method__in': f'check,{old}', 'reference_number': old},
         'request_filters': {'how': {'field': 'method', 'value': old}, 'category': {'value': old}}})
+    search = Report.objects.create(name='zz3', target_model='cash', purpose='search-stored')
+    Report.objects.filter(pk=search.pk).update(config={
+        'filters': {'method': old, 'method__in': [old, 'check'], 'exclude__method__icontains': old, 'reference_number': old},
+        'rules': [{'field': 'method', 'lookup': 'exact', 'value': old}, {'field': 'reference_number', 'value': old}, None, old]})
+    odd = Report.objects.create(name='zz4', target_model='cash', purpose='search-stored')
+    Report.objects.filter(pk=odd.pk).update(config={'filters': [old], 'rules': {'field': 'method', 'value': old}})
     other = Report.objects.create(name='zz2', target_model='invoice')
-    Report.objects.filter(pk=other.pk).update(config={'filter': {'method': old}})
+    Report.objects.filter(pk=other.pk).update(config={'filter': {'method': old}, 'filters': {'method': old},
+                                                      'rules': [{'field': 'method', 'value': old}]})
     definition_pk = _store('cash', defaults={'method': old, 'fields': {'method': old, 'status': 'new'}})
     board = Setting.authorized_create(purpose='wc:zz_board', name='zz board', config={})
-    Setting.objects.filter(pk=board.pk).update(config={'cards': {'cash': {'metrics': [
-        {'field': 'id'}, {'field': 'amount', 'exclude': {'method__in': ['write-off', old, 'card']}}]}}})
+    Setting.objects.filter(pk=board.pk).update(config={'cards': {
+        'cash': {'filters': {'method': old, 'reference_number': old}, 'exclude': {'method__exact': old}, 'metrics': [
+            {'field': 'id'}, {'field': 'amount', 'filters': {'method__in': [old, 'check']},
+                              'exclude': {'method__in': ['write-off', old, 'card']}}]},
+        'invoice': {'filters': {'method': old}}}})
 
     def held(row):
         return type(row).objects.filter(pk=row.pk).values().get()
-    untouched = held(plain), held(other)
+    untouched = held(plain), held(other), held(odd)
     after = None
     for _ in range(2):
         _migrate('transactions', name)
-        now = [held(r) for r in (cash, staged, invoice, pending, report)] + [_config(definition_pk), _config(board.pk)]
+        now = [held(r) for r in (cash, staged, invoice, pending, report, search)] + [_config(definition_pk), _config(board.pk)]
         assert after in (None, now), 'a second run changes nothing'
         after = now
     moved = {**stage, 'postings': [{**stage['postings'][0], 'purpose': 'card'}, stage['postings'][1]]}
@@ -436,9 +446,16 @@ def test_0081_moves_every_place_that_holds_credit_card_to_card():
     assert after[4]['config'] == {
         'fields': {'method': {'options': ['card', 'check']}}, 'filter': {'method__in': 'check,card', 'reference_number': old},
         'request_filters': {'how': {'field': 'method', 'value': 'card'}, 'category': {'value': old}}}
-    assert after[5]['defaults'] == {'method': 'card', 'fields': {'method': 'card', 'status': 'new'}}
-    assert after[6]['cards']['cash']['metrics'][1]['exclude'] == {'method__in': ['write-off', 'card']}
-    assert (held(plain), held(other)) == untouched
+    assert after[5]['config'] == {
+        'filters': {'method': 'card', 'method__in': ['card', 'check'], 'exclude__method__icontains': 'card', 'reference_number': old},
+        'rules': [{'field': 'method', 'lookup': 'exact', 'value': 'card'}, {'field': 'reference_number', 'value': old}, None, old]}
+    assert after[6]['defaults'] == {'method': 'card', 'fields': {'method': 'card', 'status': 'new'}}
+    assert after[7]['cards'] == {
+        'cash': {'filters': {'method': 'card', 'reference_number': old}, 'exclude': {'method__exact': 'card'}, 'metrics': [
+            {'field': 'id'}, {'field': 'amount', 'filters': {'method__in': ['card', 'check']},
+                              'exclude': {'method__in': ['write-off', 'card']}}]},
+        'invoice': {'filters': {'method': old}}}
+    assert (held(plain), held(other), held(odd)) == untouched
 
 
 @pytest.mark.parametrize('config', [[], {}, {'cards': None}, {'cards': {'cash': {'metrics': [None, {'exclude': None}]}}}])

@@ -6,11 +6,13 @@ only, now"). No column changes.
 
 As 0069 does for the category: every cash definition (Setting wc:model, parent_model cash) gets the values
 its list does not have, at the end. What the company has stays, in its order and with its labels, a value
-listed twice included. A list that is missing or empty is left, and a database with no cash definition gets
-none made: the init file brings them. A second run finds nothing to add.
+listed twice included, credit-card excepted (below). A list that is missing or empty is left, and a
+database with no cash definition gets none made: the init file brings them. A second run finds nothing to add.
 
-credit-card goes from every list the definition holds for the method. Where card is listed too, it is dropped;
-where it is not, its entry becomes card in its place. Its shipped label goes with it; the company's own words stay.
+credit-card goes from every list the definition holds for the method. Where card is listed too, the entry is dropped
+and its label with it, also a label the company wrote; card keeps the label it has. Where card is not listed, the first
+credit-card entry becomes card in its place, with the company's own label if it has one (a shipped label becomes
+card), and any further credit-card entry is dropped with its label.
 The records that hold credit-card are moved by 0081.
 
 Frozen: the values are literals here, as they were in init-bundle.json on this day. Backwards nothing goes:

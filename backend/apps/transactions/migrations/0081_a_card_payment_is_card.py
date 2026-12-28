@@ -4,8 +4,8 @@ now"). 0080 took credit-card off the cash lists; here go the records, in every p
 - a Cash: its method, metadata.type, the purpose of a posting staged in metadata.gl_accounts, and the search
   word its method gave (refs.keywords);
 - the events of a document, a line or a cash (kind, method), and a Pending's changes.kind;
-- the saved choices: the cash definition's default method, a dashboard card's method__in, and the fields and
-  filters of a Report on cash.
+- the saved choices: the cash definition's default method, what a dashboard card or its metric filters or
+  excludes by the method, and the fields and filters of a Report on cash, a saved search (filters, rules) included.
 
 No account, amount or date changes. Text that only mentions credit-card, and the payment term CreditCard, are not the
 method and stay. A second run finds nothing. Backwards nothing goes: a card row does not say which name it had.
@@ -86,13 +86,19 @@ def _dashboard(config):
     if not isinstance(cards, dict):
         return config
 
-    def metric(node):
-        return {**node, 'exclude': _named(node['exclude'], 'method__in')} if isinstance(node, dict) and 'exclude' in node else node
+    def chosen(node, name):
+        """A card or a metric: what it filters and excludes by. A card is named for its model."""
+        if not isinstance(node, dict):
+            return node
+        names = ('method', 'method__in', 'method__exact') if name == 'cash' else ()
+        moved = {'filters': names, 'exclude': names or ('method__in',)}
+        return {k: _named(v, *moved[k]) if k in moved else v for k, v in node.items()}
 
-    def card(node):
-        return ({**node, 'metrics': [metric(m) for m in node['metrics']]}
+    def card(name, node):
+        node = chosen(node, name)
+        return ({**node, 'metrics': [chosen(m, name) for m in node['metrics']]}
                 if isinstance(node, dict) and isinstance(node.get('metrics'), list) else node)
-    return {**config, 'cards': {name: card(node) for name, node in cards.items()}}
+    return {**config, 'cards': {name: card(name, node) for name, node in cards.items()}}
 
 
 def _settings(Setting):
@@ -107,9 +113,10 @@ def _settings(Setting):
 
 
 def _filter(field, spec):
-    """One saved filter: {field: value}, or {name: {field, value}}. Only a filter on the method moves."""
+    """One saved filter: {field: value}, or {name: {field, value}}. Only a filter on the method moves,
+    also one that leaves rows out (exclude__method__icontains, a saved search's "does not contain")."""
     held = isinstance(spec, dict)
-    if str((spec.get('field') if held else None) or field).split('__')[0] != 'method':
+    if str((spec.get('field') if held else None) or field).removeprefix('exclude__').split('__')[0] != 'method':
         return spec
     return _named(spec, 'value') if held else _word(spec)
 
@@ -120,9 +127,11 @@ def _reports(Report):
         method = config['fields'].get('method') if isinstance(config.get('fields'), dict) else None
         if isinstance(method, dict) and 'options' in method:
             config['fields'] = {**config['fields'], 'method': {**method, 'options': one_card(method['options'])}}
-        for part in ('filter', 'request_filters'):
+        for part in ('filter', 'filters', 'request_filters'):
             if isinstance(config.get(part), dict):
                 config[part] = {field: _filter(field, spec) for field, spec in config[part].items()}
+        if isinstance(config.get('rules'), list):
+            config['rules'] = [_filter('', rule) if isinstance(rule, dict) else rule for rule in config['rules']]
         if config:
             _save(Report.objects, row['pk'], row, {'config': config})
 
