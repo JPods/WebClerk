@@ -81,18 +81,18 @@ def test_the_lists_carry_nothing_stale():
 
 
 def test_a_route_a_package_opens_is_a_high_finding():
-    rows = [{'route': 'wcapi/x/', 'view': 'apps.core.views.x.X', 'module': 'apps.core.views.x', 'own': True, 'function': False},
+    rows = [{'route': 'wcapi/x/', 'view': 'apps.core.views.x.X', 'module': 'apps.core.views.x', 'own': True, 'function': False, 'limited': True},
             {'route': 'wcapi/schema/', 'view': 'drf_spectacular.views.SpectacularAPIView', 'module': 'drf_spectacular.views',
-             'own': False, 'function': False}]
+             'own': False, 'function': False, 'limited': True}]
     found = chk.check_door_list(rows=rows, door_list=('/wcapi/',))
     assert [f['code'] for f in found] == ['package_opened_door'] and found[0]['severity'] == 'high'
     assert 'drf_spectacular' in found[0]['message']
 
 
 def test_a_route_outside_the_doors_and_an_unseen_plain_view_are_high_findings():
-    rows = [{'route': 'debug/vars/', 'view': 'apps.core.views.d.dump', 'module': 'apps.core.views.d', 'own': True, 'function': True}]
+    rows = [{'route': 'debug/vars/', 'view': 'apps.core.views.d.dump', 'module': 'apps.core.views.d', 'own': True, 'function': True, 'limited': False}]
     found = chk.check_door_list(rows=rows, door_list=('/wcapi/',))
-    assert sorted(f['code'] for f in found) == ['route_outside_doors', 'unlisted_function_view']
+    assert sorted(f['code'] for f in found) == ['route_outside_doors', 'route_without_a_limit', 'unlisted_function_view']
     assert all(f['severity'] == 'high' for f in found)
 
 

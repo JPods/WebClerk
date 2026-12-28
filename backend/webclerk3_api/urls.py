@@ -7,6 +7,7 @@ import os
 from apps.core.views.channel_view import (CommandChannelView, ModelChannelView,
                                            ReceiveChannelView)
 from apps.docs.urls import upload_urlpatterns
+from common.rate_limit import rate_limited
 # SystemDispatchView registered in apps.core.urls (after specific _ routes)
 
 urlpatterns = [
@@ -14,7 +15,7 @@ urlpatterns = [
     path('wcapi/', include(upload_urlpatterns)),
 
     # Settings bootstrap — available before full auth (database may be empty)
-    path('wcapi/_settings_health/', __import__('apps.core.views.settings_bootstrap_view', fromlist=['SettingsHealthView']).SettingsHealthView.as_view(), name='settings-health'),
+    path('wcapi/_settings_health/', rate_limited('public_status')(__import__('apps.core.views.settings_bootstrap_view', fromlist=['SettingsHealthView']).SettingsHealthView.as_view()), name='settings-health'),
     path('wcapi/_settings_bootstrap/', __import__('apps.core.views.settings_bootstrap_view', fromlist=['SettingsBootstrapView']).SettingsBootstrapView.as_view(), name='settings-bootstrap'),
     path('wcapi/_settings_fetch_hq/', __import__('apps.core.views.settings_bootstrap_view', fromlist=['SettingsFetchHqView']).SettingsFetchHqView.as_view(), name='settings-fetch-hq'),
 
@@ -40,10 +41,10 @@ urlpatterns = [
          name='wcapi-record'),
 
     # Standalone tools (HTML+JS, no server — like Statement Sorter)
-    path('tools/journal_formatter.html', lambda r: FileResponse(
+    path('tools/journal_formatter.html', rate_limited('public_file')(lambda r: FileResponse(
         open(os.path.join(settings.BASE_DIR, 'tools', 'journal_formatter.html'), 'rb'),
         content_type='text/html',
-    ), name='journal-formatter'),
+    )), name='journal-formatter'),
 
     # Django admin: only when the owner has switched it on (settings.ADMIN_ENABLED).
     *([path('admin/', admin.site.urls)] if settings.ADMIN_ENABLED else []),
@@ -73,7 +74,7 @@ def company_logo(request, name):
     return response
 
 
-urlpatterns += [path('media/company/logos/<str:name>', company_logo, name='company-logo')]
+urlpatterns += [path('media/company/logos/<str:name>', rate_limited('public_file')(company_logo), name='company-logo')]
 
 # JSON-only error handlers
 handler400 = "django.views.defaults.bad_request"

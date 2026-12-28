@@ -278,8 +278,8 @@ def check_doors(routes: Optional[list] = None, known: tuple = KNOWN_PUBLIC) -> l
 
 
 def check_door_list(rows: Optional[list] = None, door_list: Optional[tuple] = None) -> list:
-    """No other doors (Bill, 2026-12-02). Three findings, each high:
-    a route outside the named doors; a route a package opened; a plain view nobody looked at."""
+    """No other doors (Bill, 2026-12-02). Four findings, each high: a route outside the named
+    doors; a route a package opened; a plain view nobody looked at; a route nothing limits."""
     from apps.core.services import doors
     rows = doors.census() if rows is None else rows
     door_list = doors.doors() if door_list is None else door_list
@@ -303,6 +303,11 @@ def check_door_list(rows: Optional[list] = None, door_list: Optional[tuple] = No
     if unseen:
         out.append(finding('unlisted_function_view', 'high',
                            f'{len(set(unseen))} plain view(s) are not on the looked-at list: {shown(unseen)}.',
+    unlimited = [r['route'] for r in rows if r['own'] and not r['limited']]
+    if unlimited:
+        out.append(finding('route_without_a_limit', 'high',
+                           f'{len(set(unlimited))} route(s) answer any number of requests: {shown(unlimited)}.',
+                           'Give the DRF view its throttle, or wrap the plain view in common.rate_limit.rate_limited.'))
                            'Read the view: who may call it and what it returns. Then name it in doors.FUNCTION_DOORS.'))
     return out
 

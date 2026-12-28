@@ -369,6 +369,11 @@ REST_FRAMEWORK = {
         "inquiry": "5/hour",         # public inquiry: emails sent, per IP
         "inquiry_form": "30/hour",   # public inquiry: link check + submit, per IP
         "registration": "10/hour",   # WCHQ: installation registration + subscribe, per IP
+        # Plain views (common/rate_limit.py), per IP: an office shares one address.
+        "public_file": "300/minute",   # a logo, a tool's page
+        "public_status": "60/minute",  # _settings_health
+        "public_bundle": "20/minute",  # init-bundle and the named ones: megabytes, packed at each request on WCHQ
+        "instance": "60/minute",       # another installation's submissions, before its credential is looked at
     },
 }
 # webClerk3/readmes/topics/architecture/django-improvements.md
@@ -650,13 +655,13 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
 SECURE_SSL_REDIRECT = not DEBUG
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+# Asked over plain HTTP by programs on this machine (Andi's readings, a health probe). From outside,
+# the shipped nginx file answers every plain request with a redirect before it reaches here.
 SECURE_REDIRECT_EXEMPT = [r'^wcapi/ai/device-status/$', r'^wcapi/health/$', r'^wcapi/_settings_health/$']
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 # SAMEORIGIN, not DENY (security audit M6, 2026-11-29): the app frames its own pages — the admin
 # dashboard frames admin changelists, the report parade frames a preview page it fetched itself, and the
-# Asked over plain HTTP by programs on this machine (Andi's readings, a health probe). From outside,
-# the shipped nginx file answers every plain request with a redirect before it reaches here.
 # parade form and list tools frame the app's routes. Other sites still may not frame it. The
 # setting sent nothing until XFrameOptionsMiddleware was added to MIDDLEWARE.
 X_FRAME_OPTIONS = 'SAMEORIGIN'
