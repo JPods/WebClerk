@@ -610,6 +610,20 @@ export async function saveTransactionWithLines(model_name: string, payload: any)
   }
 }
 
+/** POST /wcapi/<model>/<id>/<command>/ — a door command on one record (complete, expand, to_receipt).
+ *  Returns what the command answered. */
+export async function runCommand<T = any>(model_name: string, id: number, command: string,
+                                          body: Record<string, any> = {}): Promise<T> {
+  const res = await apiClient.post<ApiEnvelope<{ result: T }>>(`${recordPath(resolveModelName(model_name), id)}${command}/`, body);
+  return res.data.data.result;
+}
+
+/** GET /wcapi/<path>/ — a service's own read (an item's cost layers), not the model channel. Never cached. */
+export async function readService<T = any>(path: string, params: Record<string, any> = {}): Promise<T> {
+  const res = await apiClient.get<ApiEnvelope<T>>(`/wcapi/${path}/`, { params });
+  return res.data.data;
+}
+
 export async function deleteRecord(model_name: string, id: number) {
   const resolved = resolveModelName(model_name);
   const res = await apiClient.delete<ApiEnvelope<any>>(recordPath(resolved, id));

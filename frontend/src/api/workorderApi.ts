@@ -7,8 +7,7 @@
  * and completed all or nothing (Bill: one workorder per build). Every save goes through the door;
  * the server's line door and Pending applier move the stock.
  */
-import { getRecords, newRecord, wcapiSave } from './wcapi';
-import apiClient from './axios';
+import { getRecords, newRecord, readService, runCommand, wcapiSave } from './wcapi';
 
 export type CorrectionLine = {
   item_id: number;
@@ -90,14 +89,12 @@ export function savedNotes(saved: any): string {
 
 /** POST /wcapi/workorder/<id>/expand/ — a build line's BOM, one level (1) or all of it (0). */
 export async function expandWorkorder(workorderId: number, lineId: number, depth: 0 | 1) {
-  const res = await apiClient.post(`/wcapi/workorder/${workorderId}/expand/`, { line_id: lineId, depth });
-  return res.data?.data?.result ?? res.data?.data ?? res.data;   // a command answers {result}
+  return runCommand('workorder', workorderId, 'expand', { line_id: lineId, depth });
 }
 
 /** POST /wcapi/workorder/<id>/complete/ — the build moves its stock, all or nothing. */
 export async function completeWorkorder(workorderId: number) {
-  const res = await apiClient.post(`/wcapi/workorder/${workorderId}/complete/`, {});
-  return res.data?.data?.result ?? res.data?.data ?? res.data;
+  return runCommand('workorder', workorderId, 'complete');
 }
 
 /** Build qty of an item from its BOM on a new workorder: build line → expand → complete. */
@@ -118,12 +115,10 @@ export async function buildItem(itemId: number, qty: number, depth: 0 | 1 = 1) {
 /** An item's cost layers with what each still holds, oldest first per warehouse
  *  (GET products/inventory/layers — a service view, not the model channel). */
 export async function getInventoryLayers(params: Record<string, unknown>): Promise<any[]> {
-  const res = await apiClient.get('/wcapi/products/inventory/layers/', { params: { item_id: params.item_id } });
-  return res.data?.data || [];
+  return (await readService<any[]>('products/inventory/layers', { item_id: params.item_id })) || [];
 }
 
 /** Stock figures for several items at once (GET products/items/inventory — a service view). */
 export async function getItemsInventory(params: Record<string, unknown>): Promise<any[]> {
-  const res = await apiClient.get('/wcapi/products/items/inventory/', { params: { ids: params.ids } });
-  return res.data?.data || [];
+  return (await readService<any[]>('products/items/inventory', { ids: params.ids })) || [];
 }

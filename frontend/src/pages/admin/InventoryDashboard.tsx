@@ -22,8 +22,7 @@
  */
 import { useAuth } from "../../hooks/useAuth";
 import React, { useCallback, useEffect, useState } from "react";
-import apiClient from "../../api/axios";
-import { getRecord, getRecords, manageAction, refusedFrom } from "../../api/wcapi";
+import { getRecord, getRecords, manageAction, refusedFrom, runCommand } from "../../api/wcapi";
 import { saveCorrection, savedNotes } from "../../api/workorderApi";
 import AliceHintBar from "../../components/common/AliceHintBar";
 import { formatDt } from '@/utils/fieldFormatters';
@@ -257,8 +256,7 @@ function ReceiveTab() {
     setResult(null);
     setReceiveQtys({});
     try {
-      const res = await apiClient.get(`/wcapi/purchase/${poId}/`);
-      const record = res.data?.data?.record || res.data?.record;
+      const { record } = (await getRecord("purchase", poId)) as { record: any };
       const lines = record?.lines || [];
 
       const poLines: POLine[] = lines.map((line: any) => {
@@ -316,13 +314,12 @@ function ReceiveTab() {
     // The goods are here: purchase~to_receipt saves the receipt for the lines affected, and that save
     // moves on_po -> on_hand and on_rc and creates each layer at the receipt's cost.
     try {
-      const res = await apiClient.post(`/wcapi/purchase/${selectedPO.id}/to_receipt/`, {
+      const data = await runCommand("purchase", selectedPO.id, "to_receipt", {
         lines: linesToReceive.map((line) => ({
           line_id: line.id,
           qty: receiveQtys[line.id] || 0,
         })),
       });
-      const data = res.data?.data?.result || {};
       results.push(
         `Receipt ${data.receipt_ida || data.receipt_id}: ${linesToReceive.length} line(s) received`
       );
