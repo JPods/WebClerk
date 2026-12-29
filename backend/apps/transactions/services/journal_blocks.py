@@ -46,9 +46,7 @@ BLOCKS: Dict[str, Dict[str, Any]] = {
                       'to_post': 'when it is signed off, {release}'},
     LOCKED: {'kinds': ('invoice', 'receipt'), 'why': 'a person locked it by hand',
              'to_post': 'unlock it first (an admin or superuser can)'},
-    # A receipt is held by every status that negates it (_ENDED_RECEIPT), not by one that says it finished. Not a
-    # workorder: one whose goods moved can no longer be negated (reversal.py; Bill, Q834); one that was negated before
-    # that rule posts what moved, and the balance checker lists it.
+    # A document is held by every status that negates it (_ENDED), not by one that says it finished.
     'void': {'kinds': ('invoice', 'cash'), 'why': 'it no longer stands', 'to_post': 'if it does stand, {release}'},
     'delete': {'kinds': ('invoice', 'cash'), 'why': 'it is marked to be deleted',
                'to_post': 'if it is to be kept, {release}'},
@@ -63,23 +61,27 @@ BLOCKS: Dict[str, Dict[str, Any]] = {
     'failed': {'kinds': ('cash',), 'why': 'the payment failed, so no money came',
                'to_post': 'if the money did come, {release}'},
 }
-#: What a receipt that has ended says, at any word of validate_status.NEGATING: it takes no goods and no entry (Q834).
-_ENDED_RECEIPT = {'why': 'this receipt has ended',
-                  'to_post': 'make a new receipt; or, if its goods did come in on this one, {release}'}
+#: What one that has ended says, at any word of validate_status.NEGATING: it gave back what it did (ended.py), so there is nothing to
+#: post (Q834, Q849). 'void', 'delete' and 'canceled' of an invoice and a payment say why in BLOCKS.
+_ENDED = {'receipt': {'why': 'this receipt has ended',
+                      'to_post': 'make a new receipt; or, if its goods did come in on this one, {release}'},
+          'workorder': {'why': 'this workorder has ended', 'to_post': 'make a new workorder; or, if its work was never undone, {release}'},
+          'invoice': {'why': 'this invoice has ended', 'to_post': 'if it does stand, {release}'},
+          'cash': {'why': 'this payment has ended', 'to_post': 'if the money did come, {release}'}}
 _NAMES = {'cash': 'cash record'}
 
 
-def _ended_receipt(kind: str) -> frozenset:
+def _ended(kind: str) -> frozenset:
     from apps.transactions.services.validate_status import NEGATING      # it reads this module
-    return NEGATING if kind == 'receipt' else frozenset()
+    return NEGATING if kind in _ENDED else frozenset()
 
 
 def _block(kind: str, status: str) -> Dict[str, Any]:
     """The block this status is for this kind, or {}."""
-    if status in _ended_receipt(kind):
-        return _ENDED_RECEIPT
     block = BLOCKS.get(status, {})
-    return block if kind in block.get('kinds', ()) else {}
+    if kind in block.get('kinds', ()):
+        return block
+    return _ENDED[kind] if status in _ended(kind) else {}
 
 
 def to_post(kind: str, status: str) -> str:
@@ -90,7 +92,7 @@ def to_post(kind: str, status: str) -> str:
 def for_kind(kind: str) -> List[Dict[str, str]]:
     """The statuses that block this kind of document, each with why and what to do."""
     return [{'status': status, 'why': _block(kind, status)['why'], 'to_post': to_post(kind, status)}
-            for status in dict.fromkeys((*BLOCKS, *sorted(_ended_receipt(kind)))) if _block(kind, status)]
+            for status in dict.fromkeys((*BLOCKS, *sorted(_ended(kind)))) if _block(kind, status)]
 
 
 def blocked_by(document, kind: str) -> str:

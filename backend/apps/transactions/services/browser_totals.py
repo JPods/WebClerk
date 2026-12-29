@@ -37,10 +37,12 @@ _SERVICE_KEYS = ('name', 'carrier_code', 'account', 'aliases', 'rate_method', 'r
 def calc_context(obj) -> Dict[str, Any]:
     from apps.core.models import Setting
     from apps.transactions.services.pricing.totals_compute import _customer_is_exempt, _tax_policy
+    from apps.transactions.services.ended import is_worth_nothing
     setting = Setting.objects.filter(purpose='wc:shipping_service', is_active=True).only('config').first()
     services = ((setting.config or {}).get('service') or []) if setting else []
     return {
         'tax_policy': _tax_policy(),
+        'worth_nothing': is_worth_nothing(obj, obj._meta.model_name),
         'shipping_services': [{k: svc.get(k) for k in _SERVICE_KEYS if svc.get(k) is not None}
                               for svc in services if isinstance(svc, dict)],
         'customer_exempt': _customer_is_exempt(getattr(obj, 'customer_id', None)),

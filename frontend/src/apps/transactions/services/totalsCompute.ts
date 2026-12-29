@@ -34,6 +34,8 @@ export interface CalcContext {
   tax_policy?: { tax_on_shipping?: boolean; tax_on_costs?: boolean };
   shipping_services?: ShippingService[];
   customer_exempt?: boolean;
+  /** An invoice or a receipt that has ended (void, canceled): the server says so, and every figure of it is 0. */
+  worth_nothing?: boolean;
   settlement: { received: number | string; adjusted: number | string; settled: number | string };
 }
 
@@ -269,7 +271,9 @@ export function computeTotals(header: any, lines: any[], model: string, ctx: Cal
     }
     t.margin = isSell ? t.amount.sub(t.cost) : Dec.zero;
     t.total = t.amount.add(t.tax).add(t.shipping).add(t.other).add(t.finance_charge);
+    if (ctx.worth_nothing) for (const k of LINE_TOTAL_KEYS) t[k] = Dec.zero;
   }
+  if (ctx.worth_nothing) for (const k of LANDED_COMPONENTS) landed[k] = unallocated[k] = Dec.zero;
 
   // ── The document: Σ of its lines ──
   const doc: Record<string, Dec> = {};

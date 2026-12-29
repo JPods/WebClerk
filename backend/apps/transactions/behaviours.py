@@ -190,9 +190,10 @@ class OrderBehaviour(DocumentBehaviour):
 class InvoiceBehaviour(DocumentBehaviour):
     """An invoice records the margin it lost against its order and quote, and the
     discount it gave away. Both replace their earlier record, so a re-save is safe. It says
-    which items its lines take below zero stock."""
+    which items its lines take below zero stock. A journalized one is reversed and not ended (Q849)."""
 
     def before_save(self, ctx: HookContext) -> None:
+        reversal.before(ctx)
         super().before_save(ctx)
         ctx.messages.extend(stock_warnings(ctx.data.get('lines') or []))
 
@@ -206,22 +207,25 @@ class InvoiceBehaviour(DocumentBehaviour):
             from apps.transactions.services.fulfillment.packages import follow_invoice
             ctx.messages.extend(follow_invoice(ctx.obj))
 
-
-class PurchaseBehaviour(DocumentBehaviour):
-    """A purchase whose goods came in keeps its parent, and is reversed and not ended (Q834)."""
-
     def judge_stored(self, ctx: HookContext) -> None:
         reversal.refuse_moved(ctx)
         reversal.refuse_hidden(ctx)
         reversal.refuse_ended(ctx)
 
 
+class PurchaseBehaviour(DocumentBehaviour):
+    """A purchase whose goods came in keeps its parent, and its receipts end before it does (Q834)."""
+
+    def judge_stored(self, ctx: HookContext) -> None:
+        reversal.refuse_moved(ctx)
+        reversal.refuse_hidden(ctx)
+
+
 class WorkOrderBehaviour(DocumentBehaviour):
-    """A workorder whose work was done, or whose goods were received, is reversed and not ended (Q834)."""
+    """A workorder whose work was done is not hidden, and one that is journalized is not ended (Q834)."""
 
     def judge_stored(self, ctx: HookContext) -> None:
         reversal.refuse_hidden(ctx)
-        reversal.refuse_ended(ctx)
 
 
 class CashBehaviour(ModelBehaviour):
@@ -363,8 +367,8 @@ class ReceiptBehaviour(LockableBehaviour):
     accepted and Alice is told (Bill, 2026-09-27, "accept and flag"). So a receipt carries no
     transfer check; after the save, each purchase line received past its active is flagged.
     It takes its vendor's terms and bill-to like every document (party_fill), and one locked by
-    hand refuses what an invoice's lock stops (LockableBehaviour). One whose goods came in, or that is
-    posted, is reversed and not ended (Q834, services/reversal.py)."""
+    hand refuses what an invoice's lock stops (LockableBehaviour). One that is journalized is reversed and
+    not ended (Q834, services/reversal.py); one that is not gives its goods back (services/ended.py)."""
     MADE_IN_NEEDS = ('customer', 'vendor')
 
     SIGNALS = {'_totals_preview': dict, '_party_from': dict}

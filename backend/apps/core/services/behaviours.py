@@ -47,7 +47,7 @@ class HookContext:
     linked: bool = False                    # a communication record linked back to its contact
     costs_are_servers: bool = False         # this save's costs are the server's own copy (a clone)
     cost_watch: Any = None                  # cost_log.before's reading, for cost_log.after
-    received_before: Dict[int, float] = field(default_factory=dict)   # a receipt's lines before this save (reversal.before)
+    held_before: Dict[int, float] = field(default_factory=dict)   # a receipt's or an invoice's lines before this save (reversal.before)
     messages: List[str] = field(default_factory=list)
 
     @property

@@ -8,9 +8,9 @@ deleted, or have values edited within our scope of work."
 
 No model has a deleted flag any more (Bill, 2026-09-22: soft delete removed everywhere), so what is
 left to guard is the posted record. Every transaction header, every line and every Cash:
-  - refuses deletion once journalized (dt_journaled), reconciled (Cash) or received (a receipt
-    line with goods on the shelf, and its receipt: Bill, 2026-09-30); a receipt, purchase or workorder that stands
-    is told how it is reversed (services/reversal.py; Bill, Q834);
+  - refuses deletion once journalized (dt_journaled) or reconciled (Cash), and is told how it is reversed
+    (services/reversal.py; Bill, Q834, Q849). One that is not gives back what it did first, goods, quantities and money
+    (services/ended.py; Bill, 2026-12-29), so a receipt line with goods on the shelf is never what is deleted;
   - a line refuses to be added to, or deleted from, a journalized document.
 The delete guard is a pre_delete receiver, so it also stops queryset deletes and a header's
 CASCADE, which never call Model.delete().
@@ -18,6 +18,7 @@ CASCADE, which never call Model.delete().
 """
 from __future__ import annotations
 
+from django.db import transaction
 from django.db.models.signals import pre_delete
 
 
@@ -69,8 +70,11 @@ class HardDeleteOnly:
         return self.parent if hasattr(self, 'parent_line_id') else self
 
     def delete(self, *args, **kwargs):
-        refuse_posted_delete(type(self), self)    # before Django opens its delete transaction
-        return super().delete(*args, **kwargs)
+        from apps.transactions.services import ended
+        with transaction.atomic():
+            ended.delete_after_giving_back(self)
+            refuse_posted_delete(type(self), self)
+            return super().delete(*args, **kwargs)
 
     def save(self, *args, **kwargs):
         if self._state.adding and hasattr(self, 'parent_line_id'):
@@ -86,7 +90,7 @@ def refuse_posted_delete(sender, instance, **kwargs):
         return
     header = instance._header_for_guard()
     from apps.transactions.services import reversal
-    if instance._meta.model_name in reversal.KINDS:
+    if instance._meta.model_name in reversal.KINDS and instance._meta.model_name != 'order':     # packages.py has the order's
         reversal.refuse(instance, 'delete')
     if instance._meta.model_name == 'purchaseline':
         reversal.refuse_line(instance, instance._held_values(), None)

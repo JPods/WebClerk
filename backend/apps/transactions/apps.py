@@ -104,6 +104,10 @@ class TransactionsConfig(AppConfig):
         # An order with invoices refuses deletion, and an invoice's packages are void when it goes (Q735).
         packages.connect()
 
+        # A document that ends, by any door, gives back what it did (Bill, 2026-12-29).
+        from .services import ended
+        ended.connect()
+
         # The cash door: a delete reverses its applications, and a cash Pending is
         # permanent (services/cash/cash_door.py).
         from .services.cash import cash_door

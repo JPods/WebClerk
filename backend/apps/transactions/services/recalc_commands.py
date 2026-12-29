@@ -84,27 +84,16 @@ def close(ctx) -> Dict[str, Any]:
     if not reason:
         raise Refused(400, 'reason_required', f'Say why the {model_key} closes: "reason".')
     from apps.transactions.services import reversal
-    if model_key in reversal.KINDS and status in GONE:
+    if model_key in reversal.KINDS and model_key != 'order' and status in GONE:
         reversal.refuse(ctx.obj, status)
     if model_key == 'order':
         # Bill, 2026-11-30: canceling an order "can only be done if there are no journalized
         # invoices for that order. In which case the invoices would have to first be canceled,
         # then the order." So a live invoice refuses it, and the refusal says which and why.
-        from apps.transactions.models import Invoice
-        live = list(Invoice.objects.filter(parent_model='order', parent_id=ctx.obj.pk)
-                    .exclude(status__in=GONE).order_by('pk'))
+        # The rule is reversal's, as a save of the status asks it; the command also lists the invoices.
+        live = reversal.live_invoices(ctx.obj)
         if live:
-            posted = [i for i in live if i.dt_journaled]
-            # The sentence names only the invoices this caller could read; the count is the order's.
-            from apps.core.services.record_serialize import visible_queryset
-            readable = set(visible_queryset('invoice', actor=ctx.actor)[1].filter(pk__in=[i.pk for i in live])
-                           .values_list('pk', flat=True))
-            named = ', '.join(i.ida or f'#{i.pk}' for i in live[:8] if i.pk in readable)
-            how = (f' {len(posted)} of them are journalized: unjournalize each, then void it.' if posted
-                   else ' Void each invoice first.')
-            raise Refused(409, 'order_has_invoices',
-                          f'This order has {len(live)} invoice(s){f" ({named})" if named else ""}, so it cannot be canceled.{how} '
-                          'To end an order that was partly invoiced, use order~complete.',
+            raise Refused(409, 'order_has_invoices', reversal.standing(ctx.obj),
                           {'invoices': [{'id': i.pk, 'ida': i.ida, 'status': i.status,
                                          'journalized': bool(i.dt_journaled)} for i in live]})
     user = getattr(ctx.actor, 'user', None)

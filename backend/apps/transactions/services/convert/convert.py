@@ -439,6 +439,11 @@ def convert_record(actor, source_type: str, source_id: int, target_type: str, *,
     if getattr(source, "dt_journaled", 0):
         from apps.core.services.door import Refused
         raise Refused(409, "locked", f"{source_type} {source_id} is journalized; it cannot be converted.")
+    from apps.transactions.services.ended import is_ended
+    if is_ended(source):                # it let go of its lines (ended.py), so there would be nothing left of them to say why
+        from apps.core.services.door import Refused
+        raise Refused(409, "source_ended", f"Nothing was made: {source_type} {source.ida or source_id} is {source.status}. If it does stand, "
+                      f"set its status back to released first.", {"model": source_type, "id": source_id, "status": source.status})
     try:
         source_lines = _get_lines(source, source_type, line_ids)
     except ConversionError as e:

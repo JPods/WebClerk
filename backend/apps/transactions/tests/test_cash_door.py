@@ -144,18 +144,21 @@ def test_deleting_a_cash_reverses_every_application_it_made(buyer, seller):
     assert not Cash.objects.filter(pk=cash.pk).exists()
 
 
-def test_deleting_an_invoice_with_a_payment_is_refused(buyer, seller):
-    """Bill, 2026-09-22: the user deals with dependents on purpose. Unapply, then delete."""
+def test_deleting_an_invoice_gives_its_payment_back(buyer, seller):
+    """Bill, 2026-12-29: one not journalized is canceled or deleted, "returning acted on items back". 100 - 75 = 25, and 100 again. A
+    delete that goes round the model (a queryset) gives nothing back, so it refuses."""
     invoice, cash = _invoice(buyer.pk), _cash(customer_id=buyer.pk)
     apply_cash_to_invoice(cash.pk, invoice.pk, Decimal('75.00'))
 
     with pytest.raises(cash_door.CashDoorError, match='(?i)unapply the payment first'):
         with transaction.atomic():
-            invoice.delete()
-
-    assert Invoice.objects.filter(pk=invoice.pk).exists()
+            Invoice.objects.filter(pk=invoice.pk).delete()
     cash.refresh_from_db()
     assert cash.available == Decimal('25.00'), "nothing moved: the delete never happened"
+
+    invoice.delete()
+    cash.refresh_from_db()
+    assert cash.available == Decimal('100.00') and not Invoice.objects.filter(pk=invoice.pk).exists()
 
 
 def test_unapply_then_delete_the_invoice(buyer, seller):
@@ -171,17 +174,17 @@ def test_unapply_then_delete_the_invoice(buyer, seller):
     assert cash.available == Decimal('100.00')
 
 
-def test_deleting_a_receipt_with_a_payment_is_refused(buyer, seller):
+def test_deleting_a_receipt_gives_its_payment_back(buyer, seller):
     """AP is symmetric with AR (Bill: "same with purchases")."""
     receipt = _receipt(seller.pk)
     cash = _cash(amount='-80.00', vendor_id=seller.pk)
     apply_cash_to_receipt(cash.pk, receipt.pk, Decimal('80.00'))
 
-    with pytest.raises(cash_door.CashDoorError, match='(?i)unapply the payment first'):
-        with transaction.atomic():
-            receipt.delete()
+    receipt.delete()
 
-    assert Receipt.objects.filter(pk=receipt.pk).exists()
+    assert not Receipt.objects.filter(pk=receipt.pk).exists()
+    cash.refresh_from_db()
+    assert cash.available == Decimal('80.00') and cash.vendor_id == seller.pk
 
 
 def test_a_receipt_with_the_same_id_as_a_paid_invoice_is_deleted(buyer, seller):
@@ -221,20 +224,18 @@ def test_deleting_a_purchase_a_cash_points_at_is_refused(buyer, seller):
     assert cash.purchase_id == purchase.pk
 
 
-def test_deleting_an_invoice_a_cash_points_at_is_refused(buyer, seller):
+def test_a_cash_that_names_the_deleted_invoice_stays_the_customers(buyer, seller):
     """The FK was CASCADE: this delete used to take the customer's money with it (Fable).
-    Now it is refused, and the SET_NULL column is only the safety net behind that."""
+    The payment stays, on the account of the customer it came from, who it may not have named itself."""
     invoice = _invoice(buyer.pk)
-    cash = _cash(customer_id=buyer.pk)
+    cash = _cash()
     cash.invoice = invoice
     cash.save(update_fields=['invoice'])
 
-    with pytest.raises(cash_door.CashDoorError, match='(?i)deal with the cash first'):
-        with transaction.atomic():
-            invoice.delete()
+    invoice.delete()
 
     cash.refresh_from_db()
-    assert cash.pk and cash.invoice_id == invoice.pk
+    assert cash.pk and cash.invoice_id is None and cash.customer_id == buyer.pk and cash.available == Decimal('100.00')
 
 
 def test_queued_application_is_closed_not_reversed_when_its_invoice_goes(buyer, seller):
