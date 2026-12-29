@@ -1,18 +1,18 @@
 {
  "package": "new",
  "what": "What every new installation starts from. No company, person or transaction is in it.",
- "version": 35,
- "commit": "2e681bd8360c195df2852c76e5fd5e2611e6b722",
- "dt_packed": "2026-12-29T14:51:12Z",
+ "version": 36,
+ "commit": "4199e98a1514e11d793fbf76d301f5fab526d61a",
+ "dt_packed": "2026-12-29T15:09:31Z",
  "files": {
   "init-bundle.json": {
-   "sha256": "d49cc6e705862e5c57a10ab074330301a42f935ada9c89e4761b1610d6666814",
-   "bytes": 3724349
+   "sha256": "3b4af96cd28b2c0798dcfd5ea77e1172331ecf5b2be07000d7aaf86bc1aa0738",
+   "bytes": 3713448
   }
  },
  "counts": {
   "accounts.Currency": 10,
-  "core.Report": 123,
+  "core.Report": 119,
   "core.Setting": 99
  },
  "settings": {
@@ -154,17 +154,13 @@
    "481",
    "482",
    "483",
-   "484",
    "485",
    "486",
    "487",
-   "488",
    "489",
    "490",
    "491",
    "492",
-   "493",
-   "494",
    "495",
    "496",
    "497",

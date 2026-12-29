@@ -51,7 +51,6 @@ KNOWN_TEMPLATE_DESCRIPTIONS = {
     'customer_quote': 'Customer-facing quote without internal pricing columns',
     'bid_document': 'Formal bid response — specifications, pricing, terms, acceptance block',
     'estimate': 'Estimate — budgetary only, not binding, no acceptance signature',
-    'quote_email': 'Email-formatted quote — HTML body for sending to customer',
     # Orders
     'order': 'Standard order confirmation — Bill To, Ship To, line items, totals',
     'pick_list': 'Warehouse pick list — Bin location, Qty, Picked checkbox',

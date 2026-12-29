@@ -1,13 +1,13 @@
 {
  "package": "demo-baseline",
  "what": "SAMPLE DATA: an invented company, its people, items and transactions, for training. Not real.",
- "version": 31,
- "commit": "2e681bd8360c195df2852c76e5fd5e2611e6b722",
- "dt_packed": "2026-12-29T14:51:12Z",
+ "version": 32,
+ "commit": "4199e98a1514e11d793fbf76d301f5fab526d61a",
+ "dt_packed": "2026-12-29T15:09:31Z",
  "files": {
   "demo-bundle.json": {
-   "sha256": "c4b1ce0b6675d3151ec29f12dd614efac290e86b21f8ee35e845ed56fc87b4bf",
-   "bytes": 11654831
+   "sha256": "c7dc58fbe6a9ec5f9a004394d118650e17d27152348f95719b2317b9b955c336",
+   "bytes": 11640772
   }
  },
  "counts": {
@@ -21,7 +21,7 @@
   "communications.Touch": 47,
   "core.Contact": 62,
   "core.Pending": 263,
-  "core.Report": 140,
+  "core.Report": 136,
   "core.Setting": 84,
   "docs.Tag": 10,
   "orgs.OrgBase": 24,
@@ -166,17 +166,13 @@
    "481",
    "482",
    "483",
-   "484",
    "485",
    "486",
    "487",
-   "488",
    "489",
    "490",
    "491",
    "492",
-   "493",
-   "494",
    "495",
    "496",
    "497",

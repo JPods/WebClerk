@@ -1,5 +1,6 @@
 """The Email reports (Bill, Q835: "Add a report to send emails from transaction models as a manual event"): each
 selected document through its own command, whatever the company chose for automatic email."""
+import importlib
 import json
 import logging
 
@@ -12,7 +13,7 @@ from apps.orgs.models import Customer
 from apps.transactions import models
 from apps.transactions.models import Invoice
 from apps.transactions.services.email_documents import MODELS, MOST
-from tests.shipped_reports import report
+from tests.shipped_reports import report, shipped
 
 pytestmark = pytest.mark.django_db
 
@@ -196,3 +197,27 @@ def test_the_shipped_report_runs_the_action_on_its_model(bundle, model, ann):
     # as a document's own Reports menu sends it: the one id, not a list
     response = client.post('/wcapi/_manage/', {'action': config.action, 'params': {**config.params, 'ids': document.pk}}, format='json')
     assert _answer(response)['message'] == f'{model.title()} {document.ida} emailed'
+
+
+# ── the four older letter reports are retired (Q837) ─────────────────
+
+@pytest.mark.parametrize('bundle', ['init-bundle.json', 'demo-bundle.json'])
+def test_no_shipped_report_names_an_email_template_that_does_not_exist(bundle):
+    letters = [r for r in shipped(bundle) if r['output_type'] == 'email']
+    assert {f'RPT-{m.upper()}-EMAIL' for m in MODELS} <= {r['ida'] for r in letters}
+    assert [r['ida'] for r in letters if 'template' in r['config']] == []
+
+
+def test_the_migration_removes_them_as_shipped_and_leaves_a_companys_own():
+    from django.apps import apps
+    from apps.core.models import Report
+    retired = importlib.import_module('apps.core.migrations.0127_letter_reports_that_sent_nothing_go')
+    make = lambda model, name, template, **kw: Report.objects.create(  # noqa: E731
+        name=name, target_model=model, output_type='email', category='letter', config={'template': template, **kw})
+    for template, (model, name) in retired.SHIPPED.items():
+        make(model, name, template)
+    named = make('invoice', 'Our invoice letter', 'invoice_email')
+    changed = make('quote', 'Quote Email', 'quote_email', confirm='Send?')
+    before = set(Report.objects.exclude(config__template__in=retired.SHIPPED).values_list('pk', flat=True))
+    retired.forward(apps, None)
+    assert set(Report.objects.values_list('pk', flat=True)) == before | {named.pk, changed.pk}
