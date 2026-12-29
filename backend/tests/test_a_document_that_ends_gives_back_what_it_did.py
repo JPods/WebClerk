@@ -136,6 +136,91 @@ def test_the_purchase_ends_after_its_receipt(admin):  # noqa: F811
     assert _stock(item) == (0, 0, 5)
 
 
+# ── a workorder ──
+
+@pytest.mark.parametrize('depth', [1, 0])
+@pytest.mark.parametrize('how', ['canceled', 'delete_record', 'close'])
+def test_a_build_is_undone(admin, cart, how, depth):  # noqa: F811
+    """10 carts used 40 wheels at 8 and 10 frames at 5 (one level), or their tires and rims (the full BOM). Ended: every shelf as it was."""
+    parts = [cart[name] for name in ('cart', 'wheel', 'frame', 'tire', 'rim')]
+    before = [_shelf(item) for item in parts]
+    assert before == [(0, 0, 0), (40, 40, 320), (20, 20, 100), (60, 60, 120), (60, 60, 180)]
+    wo, line = _wo(cart['cart'], 10)
+    _run('expand', wo, line_id=line.pk, depth=depth)
+    _run('complete', wo)
+    wo.refresh_from_db()
+    assert _shelf(cart['cart'])[0] == 10 and _shelf(cart['frame']) == (10, 10, 50) and _q(cart['wheel']) == (0 if depth else 40)
+    if how == 'close':
+        run_command(admin, 'close', 'workorder', wo.pk, {'status': 'canceled', 'reason': 'not made'})
+    else:
+        _end(admin, wo, how)
+    assert [_shelf(item) for item in parts] == before and _q(cart['cart'], 'on_wo') == 0
+    assert not Pending.objects.filter(purpose=DEFICIT_PURPOSE, dt_processed=0).exists()
+    _balanced()
+    if how != 'delete_record':
+        _refuse(lambda: _status(admin, wo, 'released'), 'workorder_undone')
+        _refuse(lambda: run_command(admin, 'journalize', 'workorder', wo.pk, {}), 'journal_held')
+        delete_record(admin, 'workorder', wo.pk)
+        assert [_shelf(item) for item in parts] == before and not WorkOrder.objects.exists()
+
+
+def test_carts_that_were_sold_keep_the_build(admin, buyer, cart):  # noqa: F811
+    wo, line = _wo(cart['cart'], 10)
+    _run('expand', wo, line_id=line.pk, depth=1)
+    _run('complete', wo)
+    wo.refresh_from_db()
+    order, sold = _order(admin, buyer, quantity=3, item=cart['cart'])
+    invoice = _invoice(admin, order, sold, 3)
+    said = _refuse(lambda: _status(admin, wo, 'canceled'), 'cannot_go_back')
+    assert '10 made, 3 of them have since left' in said and 'only 7 can go back' in said and _q(cart['cart']) == 7 and _q(cart['wheel']) == 0
+    _status(admin, invoice, 'void')
+    _status(admin, wo, 'canceled')
+    assert _q(cart['cart']) == 0 and _q(cart['wheel']) == 40
+    _balanced()
+
+
+@pytest.mark.parametrize('how', ['canceled', 'delete_record'])
+@pytest.mark.parametrize('change', [-2, 3])
+def test_a_count_is_undone(admin, how, change):  # noqa: F811
+    """What the book held, counted 2 short or 3 over. Ended: the book as it was, on the shelf and in the layers."""
+    item, _ = _stocked()
+    before = _shelf(item)
+    wo = _count_wo()
+    _count(wo, item, before[0] + change)
+    assert _q(item) == before[0] + change
+    wo.refresh_from_db()
+    _end(admin, wo, how)
+    assert _shelf(item) == before
+    _balanced()
+
+
+def test_no_work_is_done_on_a_workorder_that_ended(admin, cart):  # noqa: F811
+    """A canceled build could be completed, and a canceled count could count: both moved stock."""
+    wo, line = _wo(cart['cart'], 10)
+    _run('expand', wo, line_id=line.pk, depth=1)
+    wo.refresh_from_db()
+    _status(admin, wo, 'canceled')
+    _refuse(lambda: _run('complete', wo), 'workorder_ended')
+    count = _count_wo()
+    _status(admin, count, 'canceled')
+    _refuse(lambda: _count(count, cart['wheel'], 38), 'workorder_ended')
+    assert _q(cart['cart']) == 0 and _q(cart['wheel']) == 40
+    _balanced()
+
+
+def test_what_each_commits_is_let_go(admin, buyer, cart):  # noqa: F811
+    """An order canceled by a plain save kept its 10 on on_so, and a workorder its 10 on on_wo. Set back, they are committed again."""
+    order, line = _order(admin, buyer, item=cart['cart'])
+    wo, _ = _wo(cart['cart'], 10)
+    for document, bucket in ((order, 'on_so'), (wo, 'on_wo')):
+        assert _q(cart['cart'], bucket) == 10
+        _status(admin, document, 'canceled')
+        assert _q(cart['cart'], bucket) == 0
+        _status(admin, document, 'released')
+        assert _q(cart['cart'], bucket) == 10
+    _balanced()
+
+
 def test_no_receipt_left_behind(admin):  # noqa: F811
     """A receipt line deleted with its receipt leaves no layer holding goods, and no ledger row."""
     item, line, receipt = _receipt(admin)

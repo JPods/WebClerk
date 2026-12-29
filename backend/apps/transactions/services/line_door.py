@@ -96,6 +96,8 @@ def footprint(item_id: Optional[int], quantity: Dict[str, Any], header, line=Non
         # the line, never the caller); an adjust line holds its change. Each save's Pending is
         # the difference, so a re-count posts only what moved.
         line_type = getattr(line, 'line_type', None) if line is not None else None
+        if was_undone(line):
+            return item_id, empty
         active = float(quantity.get('active') or 0)
         if line_type == 'count':
             held = round(active - float(quantity.get('staged') or 0), 6)
@@ -158,6 +160,12 @@ def _difference(before: Dict[str, float], after: Dict[str, float]) -> Dict[str, 
 EVENT_LINES = ('invoiceline', 'receiptline')
 CORRECTION_TYPES = ('count', 'adjust')
 PRODUCTION_TYPES = ('build', 'consume', 'scrap')
+
+
+def was_undone(line) -> bool:
+    """Its workorder ended and what this line moved went back (services/ended.py): it holds nothing, and may be deleted."""
+    from apps.transactions.services.ended import UNDONE
+    return any(isinstance(e, dict) and e.get('kind') == UNDONE for e in (getattr(line, 'events', None) or []))
 
 
 def is_correction(line) -> bool:
@@ -337,7 +345,7 @@ def _refuse_correction(line, *, deleted: bool) -> None:
     if header is None or _header_model_name(header) != 'workorder' or getattr(header, 'kind', '') != 'count':
         return
     if deleted:
-        if is_correction(line) and any(isinstance(e, dict) for e in (line.events or [])):
+        if is_correction(line) and any(isinstance(e, dict) for e in (line.events or [])) and not was_undone(line):
             raise Refused(409, 'count_recorded',
                           f"Line {line.pk} has moved stock and is the record of it; it cannot be deleted. "
                           "Count again, or add an adjust line with its reason.", {'line_id': line.pk})
@@ -371,7 +379,7 @@ def _refuse_production(line, *, deleted: bool) -> None:
         return
     done = (getattr(header, 'status', '') == 'complete'
             or any(isinstance(e, dict) for e in (getattr(line, 'events', None) or [])))
-    if not done:
+    if not done or (deleted and was_undone(line)):
         return
     loaded = getattr(line, '_loaded', None) or {}
     quantity = line.quantity if isinstance(line.quantity, dict) else {}
@@ -445,6 +453,12 @@ def post_line_change(line, *, deleted: bool = False) -> None:
     item_id = after_item or before_item
     deltas = _difference(before, after)
     correction = is_correction(line)
+    if correction and deltas and not deleted:
+        from apps.core.services.door import Refused
+        from apps.transactions.services.ended import is_ended
+        if is_ended(header):
+            raise Refused(409, 'workorder_ended', f'No stock was changed: this workorder is {header.status}. Make a new count workorder.',
+                          {'line_id': line.pk})
     if correction and item_id and not deltas and not deleted and getattr(line, '_loaded', None) is None:
         # A first count that matches the book still leaves its record: the count happened.
         # Only a line never saved before (no loaded snapshot) — the applier's own event save

@@ -50,6 +50,9 @@ def is_full_bom_locked(workorder_id) -> bool:
 def _refuse_production_state(wo, lines) -> None:
     if getattr(wo, 'kind', '') == 'count':
         raise Refused(400, 'count_workorder', 'A count workorder has no BOM to expand or build to complete.', wo.pk)
+    from apps.transactions.services.ended import is_ended
+    if is_ended(wo):
+        raise Refused(409, 'workorder_ended', f'Nothing was made: this workorder is {wo.status}. Make a new workorder for this work.', wo.pk)
     if getattr(wo, 'status', '') == 'complete' or any(l.events for l in lines):
         raise Refused(409, 'workorder_complete',
                       'This workorder is complete; make a new workorder for another build.', wo.pk)
