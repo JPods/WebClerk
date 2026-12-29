@@ -34,11 +34,12 @@ BLOCKS: Dict[str, Dict[str, Any]] = {
     NO_JOURNAL: {'kinds': KINDS, 'why': 'a person holds it out of the GL', 'to_post': 'set its status to released'},
     SIGNOFF_REQUEST: {'kinds': KINDS, 'why': 'it awaits sign-off',
                       'to_post': 'when it is signed off, set its status to released'},
-    'void': {'kinds': KINDS, 'why': 'it no longer stands', 'to_post': 'if it does stand, set its status to released'},
-    'delete': {'kinds': KINDS, 'why': 'it is marked to be deleted',
+    # Not a receipt or a workorder, for these three: goods that came in or were used have moved, and it posts them
+    # as it did before Q823. Whether it should is asked of Bill (Q834).
+    'void': {'kinds': ('invoice', 'cash'), 'why': 'it no longer stands', 'to_post': 'if it does stand, set its status to released'},
+    'delete': {'kinds': ('invoice', 'cash'), 'why': 'it is marked to be deleted',
                'to_post': 'if it is to be kept, set its status to released'},
-    # Not a workorder: canceling stops what is left, and what was built or used before it still posts.
-    'canceled': {'kinds': ('invoice', 'cash', 'receipt'), 'why': 'it was canceled',
+    'canceled': {'kinds': ('invoice', 'cash'), 'why': 'it was canceled',
                  'to_post': 'if it does stand, set its status to released'},
     'on-hold': {'kinds': ('invoice', 'cash'), 'why': 'a person put it on hold',
                 'to_post': 'take it off hold: set its status to released'},

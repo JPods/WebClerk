@@ -127,8 +127,8 @@ def test_the_planned_count_is_information_beside_the_refusals(admin):
 
 # ── what does block, and only this ──
 
-EXPECTED = {'no-journal': journal_blocks.KINDS, 'signoff-request': journal_blocks.KINDS, 'void': journal_blocks.KINDS, 'delete': journal_blocks.KINDS,
-            'canceled': ('invoice', 'cash', 'receipt'), 'on-hold': ('invoice', 'cash'),
+EXPECTED = {'no-journal': journal_blocks.KINDS, 'signoff-request': journal_blocks.KINDS,
+            'void': ('invoice', 'cash'), 'delete': ('invoice', 'cash'), 'canceled': ('invoice', 'cash'), 'on-hold': ('invoice', 'cash'),
             'consigned': ('invoice',), 'deferred': ('invoice',), 'failed': ('cash',)}
 
 
@@ -161,9 +161,12 @@ def test_a_deferred_invoice_posts_from_its_needed_date(admin):
     assert doc.dt_journaled
 
 
-def test_a_canceled_workorder_still_posts_the_work_done(admin):
-    doc = _document('workorder', 'canceled')
-    assert _post(admin, 'workorder', doc)['created'] == 2
+@pytest.mark.parametrize('status', ['void', 'canceled', 'delete'])
+@pytest.mark.parametrize('kind', ['receipt', 'workorder'])
+def test_goods_that_moved_post_though_the_document_ended(admin, kind, status):
+    """As before Q823, and its status stays. Whether they should is asked of Bill (Q834)."""
+    doc = _document(kind, status)
+    assert _post(admin, kind, doc)['created'] == 2 and doc.dt_journaled and doc.status == status
 
 
 # ── a sign-off is waited for, and let go by a person (Bill, Q827) ──
