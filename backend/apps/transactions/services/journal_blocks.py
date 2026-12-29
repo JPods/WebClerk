@@ -29,33 +29,41 @@ PLANNED = 'planned'
 #: Every kind of document that is journalized.
 KINDS = ('invoice', 'cash', 'receipt', 'workorder')
 
-#: status -> the kinds it blocks, why, and what to do to post the document.
+#: What lets a document go: the shipped list of every kind but a workorder has 'released'. Which status a held
+#: workorder goes to is asked of Bill (Q832); until then none is named.
+_RELEASE = {'workorder': 'change its status'}
+#: status -> the kinds it blocks, why, and what to do to post the document ({release}: _RELEASE).
 BLOCKS: Dict[str, Dict[str, Any]] = {
-    NO_JOURNAL: {'kinds': KINDS, 'why': 'a person holds it out of the GL', 'to_post': 'set its status to released'},
+    NO_JOURNAL: {'kinds': KINDS, 'why': 'a person holds it out of the GL', 'to_post': '{release}'},
     SIGNOFF_REQUEST: {'kinds': KINDS, 'why': 'it awaits sign-off',
-                      'to_post': 'when it is signed off, set its status to released'},
+                      'to_post': 'when it is signed off, {release}'},
     # Not a receipt or a workorder, for these three: goods that came in or were used have moved, and it posts them
     # as it did before Q823. Whether it should is asked of Bill (Q834).
-    'void': {'kinds': ('invoice', 'cash'), 'why': 'it no longer stands', 'to_post': 'if it does stand, set its status to released'},
+    'void': {'kinds': ('invoice', 'cash'), 'why': 'it no longer stands', 'to_post': 'if it does stand, {release}'},
     'delete': {'kinds': ('invoice', 'cash'), 'why': 'it is marked to be deleted',
-               'to_post': 'if it is to be kept, set its status to released'},
+               'to_post': 'if it is to be kept, {release}'},
     'canceled': {'kinds': ('invoice', 'cash'), 'why': 'it was canceled',
-                 'to_post': 'if it does stand, set its status to released'},
+                 'to_post': 'if it does stand, {release}'},
     'on-hold': {'kinds': ('invoice', 'cash'), 'why': 'a person put it on hold',
-                'to_post': 'take it off hold: set its status to released'},
+                'to_post': 'take it off hold: {release}'},
     'consigned': {'kinds': ('invoice',), 'why': 'the goods are consigned, not sold',
-                  'to_post': 'when they are sold, set its status to released'},
+                  'to_post': 'when they are sold, {release}'},
     'deferred': {'kinds': ('invoice',), 'why': 'its revenue is not earned before its needed date',
-                 'to_post': 'wait for that date, or set its status to released'},
+                 'to_post': 'wait for that date, or {release}'},
     'failed': {'kinds': ('cash',), 'why': 'the payment failed, so no money came',
-               'to_post': 'if the money did come, set its status to released'},
+               'to_post': 'if the money did come, {release}'},
 }
 _NAMES = {'cash': 'cash record'}
 
 
+def to_post(kind: str, status: str) -> str:
+    """What a person does to post a document of this kind that this status holds."""
+    return BLOCKS[status]['to_post'].format(release=_RELEASE.get(kind, 'set its status to released'))
+
+
 def for_kind(kind: str) -> List[Dict[str, str]]:
     """The statuses that block this kind of document, each with why and what to do."""
-    return [{'status': status, 'why': block['why'], 'to_post': block['to_post']}
+    return [{'status': status, 'why': block['why'], 'to_post': to_post(kind, status)}
             for status, block in BLOCKS.items() if kind in block['kinds']]
 
 
@@ -121,7 +129,7 @@ def said(kind: str, status: str, count: int) -> str:
         return f"No {name} has status '{status}' ({BLOCKS[status]['why']})."
     who = f'1 {name} is' if count == 1 else f'{count} {name}s are'
     return (f"{who} not posted, status '{status}': {BLOCKS[status]['why']}. "
-            f"To post {'it' if count == 1 else 'one'}, {BLOCKS[status]['to_post']}, then journalize.")
+            f"To post {'it' if count == 1 else 'one'}, {to_post(kind, status)}, then journalize.")
 
 
 def coaching(document, kind: str) -> str:
@@ -131,4 +139,4 @@ def coaching(document, kind: str) -> str:
         return ''
     name = f'{_NAMES.get(kind, kind).capitalize()} {document.ida or document.pk}'
     return (f"{name} was not posted. Its status is '{status}': {BLOCKS[status]['why']}. "
-            f"To post it, {BLOCKS[status]['to_post']}, then journalize.")
+            f"To post it, {to_post(kind, status)}, then journalize.")

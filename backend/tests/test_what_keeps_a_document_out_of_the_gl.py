@@ -144,13 +144,24 @@ def test_each_blocks_at_every_door_with_what_to_do(admin, kind, status):
         Invoice.objects.filter(pk=doc.pk).update(dt_needed=int(time.time() * 1000) + DAY)
     refused = _refused(admin, kind, doc)
     assert (refused.status, refused.code, refused.details['status']) == (409, 'journal_held', status)
-    assert status in refused.message and journal_blocks.BLOCKS[status]['to_post'] in refused.message
+    assert status in refused.message and journal_blocks.to_post(kind, status) in refused.message
     assert poster(kind)(doc.pk)['held'] == status                         # the service itself, whoever calls it
     preview = preview_for(kind, doc.pk)
     assert preview['held'] == status and not preview['entries'] and status in preview['note']
     assert doc.pk not in {r['id'] for r in unposted(kind)['rows']}
     [row] = unposted(kind, held=status)['rows']
     assert row['id'] == doc.pk and row['waiting'] == refused.message
+
+
+@pytest.mark.parametrize('kind', journal_blocks.KINDS)
+def test_the_way_out_names_no_status_its_list_does_not_have(kind):
+    """A workorder's shipped list has no 'released' (which status it goes to is asked of Bill, Q832)."""
+    [config] = [s['config'] for s in json.loads((BACKEND / 'init-bundle.json').read_text())['settings']
+                if s.get('purpose') == 'wc:model' and s.get('parent_model') == kind]
+    has = '"released"' in json.dumps(config['selectlists']['status'])
+    for block in journal_blocks.for_kind(kind):
+        assert '{' not in block['to_post'] and ('released' in block['to_post']) <= has, block
+    assert has == (kind != 'workorder')
 
 
 def test_a_deferred_invoice_posts_from_its_needed_date(admin):
