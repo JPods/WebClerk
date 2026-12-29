@@ -53,6 +53,34 @@ def display_time(now=None) -> str:
     return local.strftime('%b %-d, %Y, %I:%M %p %Z')
 
 
+#: The ``source`` of the line that says a document was emailed (transactions/services/notify_email.py).
+EMAIL = 'email'
+
+
+def hold_emailed(obj, stored) -> int:
+    """The lines that say an email was sent stay in ``obj.comments`` as they are stored, whatever a save sent; how many it
+    lacked. Such a line is written without moving the version, so a form opened before it sends a list without it. A line
+    the save did send, changed or not, is the stored one, in its place; one it lacks goes last."""
+    lacked = 0
+    for channel, entries in (stored if isinstance(stored, dict) else {}).items():
+        kept = [e for e in entries if isinstance(e, dict) and e.get('source') == EMAIL] if isinstance(entries, list) else []
+        if not kept:
+            continue
+        said = {(e.get('mgs'), e.get('time')) for e in kept}           # a role not shown the source sends it without
+        comments = obj.comments if isinstance(obj.comments, dict) else {}
+        sent = comments.get(channel) if isinstance(comments.get(channel), list) else []
+        left, merged = list(kept), []
+        for entry in sent:
+            is_one = isinstance(entry, dict) and (entry.get('source') == EMAIL or (entry.get('mgs'), entry.get('time')) in said)
+            if not is_one:
+                merged.append(entry)
+            elif left:
+                merged.append(left.pop(0))
+        lacked += len(left)
+        obj.comments = {**comments, channel: merged + left}
+    return lacked
+
+
 def append_comment(record, channel: str, text: str, *, user=None, source: str | None = None,
                    key: str | None = None, data: dict | None = None) -> bool:
     """Append one stamped entry to ``record.comments[channel]`` — the one writer.

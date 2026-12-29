@@ -1073,6 +1073,10 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
         from apps.core.services.field_projection import SHARED_COMMISSION, with_hidden_commission
         obj.commission, commission_whole = with_hidden_commission(actor, snapshot.get('commission'), obj.commission)
     cost_log.hold(actor, model_key, obj, snapshot)     # the log only loses entries, and only to a person
+    if is_update and 'comments' in snapshot:
+        from apps.core.services.comment_stamp import hold_emailed
+        if hold_emailed(obj, snapshot['comments']):
+            notes.append('Kept with your comments: the line that says this was emailed.')
     fill_defaults(obj, model_key, data, named=bool(snapshot.get('ida')))   # the save that first names a record fills its blanks (106)
     _terms_are_named(obj, snapshot)
     _price_level_is_named(obj, snapshot)

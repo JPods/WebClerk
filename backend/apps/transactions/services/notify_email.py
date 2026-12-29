@@ -278,9 +278,9 @@ class TransactionEmailService:
     @staticmethod
     def _say_sent(letter: Letter) -> None:
         """One line in the document's comments.public, stamped with who and when. Written without a save, as a
-        command's note is: a posted document takes it, and an open form stays current. The email has gone, so
+        command's note is: a posted document takes it, and an open form stays current; the save door keeps the line when such a form saves its comments (hold_emailed). The email has gone, so
         a line that cannot be written is logged and never reported as an email that failed."""
-        from apps.core.services.comment_stamp import append_comment, without_addresses
+        from apps.core.services.comment_stamp import EMAIL, append_comment, without_addresses
         Model, pk = type(letter.record), letter.record.pk
         whom = (to_whom(letter.context['contact']) if outbound_mail.mode() == outbound_mail.REAL
                 else "the sender's own demo address, not the customer")
@@ -290,7 +290,7 @@ class TransactionEmailService:
                 if document is None:            # deleted since: nothing is left to write on
                     return
                 append_comment(document, 'public', f'Emailed: {without_addresses(letter.subject)}, to {whom}', user=caused_by.person_id(),
-                               source='email', data={'dt': int(time.time() * 1000)})
+                               source=EMAIL, data={'dt': int(time.time() * 1000)})
                 Model.objects.filter(pk=pk).update(comments=document.comments)
         except Exception as e:  # noqa: BLE001 — see above
             logger.error('%s %s was emailed, and its comments.public does not say so: %s', Model._meta.model_name, pk,

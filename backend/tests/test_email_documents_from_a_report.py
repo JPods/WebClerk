@@ -264,3 +264,34 @@ def test_an_actions_public_comment_names_no_address(ann):
     run_command(Actor(user=nameless, kind='user', source='wcapi'), 'comment', 'action', action.pk, {'text': 'done'})
     action.refresh_from_db()
     assert action.comments['public'][0]['user'] == 'admin'
+
+
+# ── the line stays ──
+
+def test_the_line_survives_a_form_that_was_open(ann):
+    """The form's comments replaced the stored ones: the line was gone, and nothing said so."""
+    from apps.core.services.door import Actor
+    from apps.core.services.save import save_record
+    actor = Actor(user=ann, kind='user', source='wcapi')
+    first = {'user': 'Ann', 'mgs': 'before', 'time': 't0', 'user_id': ann.pk}
+    invoice = _document(comments={'public': [first]})
+    opened = invoice.version
+    _answer(_send(ann, invoice))
+    emailed, = _notes(invoice)
+    mine = {'user': 'Ann', 'mgs': 'typed while open', 'time': 't1', 'user_id': ann.pk}
+    out = save_record(actor, {'id': invoice.pk, 'version': opened, 'comments': {'public': [first, mine]}}, model_key='invoice')
+    invoice.refresh_from_db()
+    assert invoice.comments['public'] == [first, mine, emailed] and any('was emailed' in m for m in out.messages)
+    # Read again and saved again, it keeps its place and is there once; nobody changes it or takes it out.
+    bare = {k: emailed[k] for k in ('user', 'mgs', 'time', 'user_id')}
+    for sent in ([first, emailed, mine], [first, bare, mine], [first, {**emailed, 'mgs': 'Emailed: something else'}, mine]):
+        out = save_record(actor, {'id': invoice.pk, 'comments': {'public': sent}}, model_key='invoice')
+        assert not any('was emailed' in m for m in out.messages)
+        invoice.refresh_from_db()
+        assert invoice.comments['public'] == [first, emailed, mine]
+    save_record(actor, {'id': invoice.pk, 'comments': {'public': []}}, model_key='invoice')
+    invoice.refresh_from_db()
+    assert invoice.comments['public'] == [emailed]                  # a person's own comments are theirs to remove
+    _answer(_send(ann, invoice))
+    save_record(actor, {'id': invoice.pk, 'comments': {'public': [mine, emailed]}}, model_key='invoice')
+    assert len(_notes(invoice)) == 2 and invoice.comments['public'][0]['mgs'] == 'typed while open'
