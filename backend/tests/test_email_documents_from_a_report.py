@@ -1,0 +1,189 @@
+"""The Email reports (Bill, Q835: "Add a report to send emails from transaction models as a manual event"): each
+selected document through its own command, whatever the company chose for automatic email."""
+import json
+import logging
+
+import pytest
+from django.core import mail
+from rest_framework.test import APIClient
+
+from apps.core.models import Contact
+from apps.orgs.models import Customer
+from apps.transactions import models
+from apps.transactions.models import Invoice
+from apps.transactions.services.email_documents import MODELS, MOST
+from tests.shipped_reports import report
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def runs_after_commit(django_capture_on_commit_callbacks, monkeypatch):
+    """A test holds one transaction, so what waits for the commit is run as each command ends."""
+    from apps.core.services import verbs
+    real = verbs.run_command
+
+    def run(*args):
+        with django_capture_on_commit_callbacks(execute=True):
+            return real(*args)
+    monkeypatch.setattr(verbs, 'run_command', run)
+
+
+@pytest.fixture
+def ann(chart_of_accounts):
+    return Contact.objects.create(email='ann@staff.test', role='admin', is_staff=True, name_first='Ann')
+
+
+def _buyer(email='buyer'):
+    return Contact.objects.create(email=f'{email}{Contact.objects.count()}@customer.test', name_first='Real', name_last='Buyer')
+
+
+def _document(model='invoice', status='released', buyer=None, **kw):
+    made = getattr(models, model.title()).objects.create(
+        customer=Customer.objects.create(company='A Buyer'), contact_id=(buyer or _buyer()).pk, **kw)
+    type(made).objects.filter(pk=made.pk).update(status=status)
+    mail.outbox.clear()
+    made.refresh_from_db()
+    return made
+
+
+def _send(person, *documents, model='invoice', ids=None):
+    client = APIClient()
+    client.force_authenticate(user=person)
+    return client.post('/wcapi/_manage/', {'action': 'email_documents', 'params': {
+        'model': model, 'ids': ids if ids is not None else [d.pk for d in documents]}}, format='json')
+
+
+def _answer(response):
+    assert response.status_code == 200, response.content
+    return response.json()['data']
+
+
+def _notes(document):
+    document.refresh_from_db()
+    return [c for c in (document.comments or {}).get('process', []) if c.get('source', '').endswith('~email_document')]
+
+
+@pytest.mark.parametrize('model', MODELS)
+def test_a_selection_is_sent_and_noted_on_each(model, ann):
+    documents = [_document(model) for _ in range(2)]
+    answer = _answer(_send(ann, *documents, model=model))
+    assert [r['id'] for r in answer['sent']] == [d.pk for d in documents] and answer['refused'] == []
+    assert sorted(m.to[0] for m in mail.outbox) == sorted(Contact.objects.get(pk=d.contact_id).email for d in documents)
+    for document in documents:
+        note, = _notes(document)
+        assert note['user_id'] == ann.pk and document.ida in note['mgs'] and note['data']['dt'] > 0
+        assert '@' not in note['mgs']
+    assert '@' not in json.dumps(answer)
+
+
+def test_a_posted_invoice_can_be_emailed(ann):
+    invoice = _document()
+    Invoice.objects.filter(pk=invoice.pk).update(dt_journaled=1)
+    assert len(_answer(_send(ann, invoice))['sent']) == 1 and len(mail.outbox) == 1
+
+
+def test_each_that_does_not_go_says_why_and_stops_no_other(ann):
+    held = _document(status='on-hold')
+    canceled = _document(status='canceled')
+    planned = _document(status='planned')
+    nobody = _document()
+    Invoice.objects.filter(pk=nobody.pk).update(contact_id=None)
+    silent = _document()
+    Contact.objects.filter(pk=silent.contact_id).update(email='')
+    good, blank = _document(), _document(status='')
+    answer = _answer(_send(ann, held, canceled, planned, nobody, silent, good, blank))
+    assert [r['id'] for r in answer['sent']] == [good.pk, blank.pk] and len(mail.outbox) == 2
+    assert {r['id']: r['code'] for r in answer['refused']} == {
+        held.pk: 'email_held_status', canceled.pk: 'email_held_status', planned.pk: 'email_held_status',
+        nobody.pk: 'email_no_contact', silent.pk: 'email_no_address'}
+    for row in answer['refused']:
+        assert row['ida'] in row['message']
+    assert _notes(silent) == [] and answer['message'] == '2 emailed, 5 not'
+
+
+def test_a_planned_order_goes_as_it_does_when_it_is_made(ann):
+    assert len(_answer(_send(ann, _document('order', 'planned'), model='order'))['sent']) == 1
+
+
+def test_additional_recipients_do_not_stand_in_for_the_customer(ann, settings):
+    settings.EMAIL_ADDITIONAL_RECIPIENTS = 'office@company.test'
+    silent = _document()
+    Contact.objects.filter(pk=silent.contact_id).update(email='')
+    assert _answer(_send(ann, silent))['refused'][0]['code'] == 'email_no_address' and mail.outbox == []
+
+
+@pytest.mark.parametrize('role', ['rep', 'customer', 'agent'])
+def test_a_role_without_access_is_refused(role, ann):
+    invoice = _document()
+    person = Contact.objects.create(email=f'{role}@person.test', role=role, is_staff=True)
+    assert _send(person, invoice).status_code == 403
+    client = APIClient()
+    client.force_authenticate(user=person)
+    assert client.post(f'/wcapi/invoice/{invoice.pk}/email_document/', {}, format='json').status_code in (403, 404)
+    assert mail.outbox == [] and _notes(invoice) == []
+
+
+def test_an_employee_who_may_not_edit_invoices_is_refused_for_each(ann):
+    from tests.test_manage_writes_through_the_door import _grant
+    _grant('invoice', 'warehouse', {'view': ['id', 'ida', 'status'], 'edit': [], 'scope': {}})
+    invoice = _document(security_level=1)
+    person = Contact.objects.create(email='wh@staff.test', role='warehouse', is_staff=True)
+    assert _answer(_send(person, invoice))['refused'][0]['code'] == 'edit_not_permitted' and mail.outbox == []
+
+
+def test_no_mail_connection_is_said(ann, settings):
+    settings.EMAIL_BACKEND = 'common.mail_backend.ConnectionEmailBackend'
+    invoice = _document()
+    row, = _answer(_send(ann, invoice))['refused']
+    assert row['code'] == 'not_sent' and 'Connection' in row['message'] and _notes(invoice) == []
+
+
+def test_a_mail_servers_refusal_shows_no_address(ann, monkeypatch, caplog):
+    from common import outbound_mail
+
+    def refuse(**kw):
+        raise ConnectionRefusedError(f'no such person {kw["to"][0]}')
+    monkeypatch.setattr(outbound_mail, 'send', refuse)
+    invoice = _document()
+    with caplog.at_level(logging.INFO):
+        row, = _answer(_send(ann, invoice))['refused']
+    assert 'ConnectionRefusedError' in row['message'] and '@' not in row['message']
+    assert '@customer.test' not in caplog.text and _notes(invoice) == []
+
+
+def test_on_demo_data_it_goes_to_the_sender_and_the_note_says_so(demo_data, ann):
+    invoice = _document()
+    assert 'demo' in _answer(_send(ann, invoice))['refused'][0]['message'].lower() and _notes(invoice) == []
+    Contact.objects.filter(pk=ann.pk).update(prefs={'demo_email': 'ann@mine.test'})
+    assert len(_answer(_send(ann, invoice))['sent']) == 1
+    assert mail.outbox[0].recipients() == ['ann@mine.test'] and 'not the customer' in _notes(invoice)[0]['mgs']
+
+
+def test_it_leaves_the_unsent_list(ann):
+    invoice = _document()
+    waiting = {'model': 'invoice', 'id': invoice.pk, 'ida': invoice.ida, 'why': 'company_off', 'detail': '', 'dt': 1}
+    Contact.objects.filter(pk=ann.pk).update(metadata={'unsent_emails': [waiting, {**waiting, 'model': 'quote'}]})
+    _send(ann, invoice)
+    assert [e['model'] for e in Contact.objects.get(pk=ann.pk).metadata['unsent_emails']] == ['quote']
+
+
+@pytest.mark.parametrize('model, ids', [('purchase', [1]), ('cash', [1]), ('invoice', []), ('invoice', list(range(1, MOST + 2)))])
+def test_a_wrong_request_is_refused_whole(model, ids, ann):
+    assert _send(ann, model=model, ids=ids).status_code == 400
+
+
+@pytest.mark.parametrize('bundle', ['init-bundle.json', 'demo-bundle.json'])
+@pytest.mark.parametrize('model', MODELS)
+def test_the_shipped_report_runs_the_action_on_its_model(bundle, model, ann):
+    from apps.core.models.report_pydantic import ReportConfig
+    row = report(f'RPT-{model.upper()}-EMAIL', bundle)
+    config = ReportConfig(**row['config'])
+    assert (row['target_model'], row['output_type'], row['category']) == (model, 'email', 'letter')
+    assert config.confirm and config.params_from_record == {'ids': 'id'}
+    document = _document(model)
+    client = APIClient()
+    client.force_authenticate(user=ann)
+    # as a document's own Reports menu sends it: the one id, not a list
+    response = client.post('/wcapi/_manage/', {'action': config.action, 'params': {**config.params, 'ids': document.pk}}, format='json')
+    assert _answer(response)['message'] == f'{model.title()} {document.ida} emailed'

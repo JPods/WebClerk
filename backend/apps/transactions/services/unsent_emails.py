@@ -73,6 +73,11 @@ def _put(person_id: int, entry: dict) -> None:
     _change(person_id, work)
 
 
+def no_longer_waiting(person_id: int, model: str, record_id) -> None:
+    """This document was emailed another way (email_documents.py), so it is not offered to be sent again."""
+    _change(person_id, lambda entries, _metadata: _take(entries, model, record_id))
+
+
 def keep(record, why: str, detail: str) -> None:
     from apps.core.services import caused_by
     person = caused_by.person_id()

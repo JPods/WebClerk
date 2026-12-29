@@ -91,18 +91,13 @@ class TransactionEmailService:
     """Service for sending email notifications for transaction events."""
 
     @staticmethod
-    def get_recipient_emails(contact_id: int) -> list[str]:
-        """Get all valid email addresses for a contact (primary + additional verified emails).
-
-        The person is the document's contact (contact_id). It was read from customer_id, the
-        customer organization's id, so the mail went to whichever person happened to carry
-        that number. A document with no contact mails no one."""
+    def contact_addresses(contact_id: int) -> list[str]:
+        """The contact's own addresses: their email, and those of their emails that are verified and
+        not opted out. Every person who gets a document's email gets it through these."""
         contact = Contact.objects.filter(id=contact_id).first() if contact_id else None
         if contact is None:
             return []
         emails = [contact.email] if contact.email else []
-
-        # Additional emails that are verified and not opted out
         # refs.links.email entries may be plain IDs or dicts with an 'id' key
         email_ids = [
             (e['id'] if isinstance(e, dict) else e)
@@ -111,6 +106,18 @@ class TransactionEmailService:
         ]
         for email_obj in Email.objects.filter(id__in=email_ids).filter(is_verified=True, opt_out=''):
             emails.append(email_obj.email)
+        return emails
+
+    @staticmethod
+    def get_recipient_emails(contact_id: int) -> list[str]:
+        """Everyone a document's email goes to: the contact's addresses, and the installation's additional recipients.
+
+        The person is the document's contact (contact_id). It was read from customer_id, the
+        customer organization's id, so the mail went to whichever person happened to carry
+        that number. A document with no contact mails no one."""
+        if not Contact.objects.filter(id=contact_id or 0).exists():
+            return []
+        emails = TransactionEmailService.contact_addresses(contact_id)
 
         # Add additional recipients from settings
         for email in settings.EMAIL_ADDITIONAL_RECIPIENTS.split(','):

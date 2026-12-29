@@ -151,7 +151,7 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
           const msg = resData?.error
             ? `Error: ${resData.error}`
             : resData?.message || `${report.name}: done`;
-          dispatch(showToast({ message: msg, type: resData?.error ? 'error' : 'success' }));
+          dispatch(showToast({ message: msg, type: resData?.error || resData?.refused?.length ? 'error' : 'success' }));
         }
         onWorkflowComplete?.(resData);
       } catch (e: any) {

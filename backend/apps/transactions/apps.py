@@ -42,6 +42,9 @@ class TransactionsConfig(AppConfig):
         # Document emails that did not go, for the person who caused them (services/unsent_emails.py).
         from .services import unsent_emails
         unsent_emails.register()
+        # A document's email sent because a person asked, from a report (services/email_documents.py).
+        from .services import email_documents
+        email_documents.register()
 
         # Production workorders: expand and complete (services/workorder_bom.py).
         from .services import workorder_bom
