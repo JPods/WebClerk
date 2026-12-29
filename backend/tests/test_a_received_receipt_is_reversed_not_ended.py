@@ -4,6 +4,7 @@ owed and the GL at nothing."""
 from collections import defaultdict
 
 import pytest
+from django.db import transaction
 
 from apps.accounts.models import GlJournal, Ledger
 from apps.core.models import Log
@@ -372,9 +373,13 @@ def test_the_balance_check_lists_a_canceled_purchase_with_its_goods_in(admin):  
 def test_a_received_purchase_line_is_not_deleted_cut_or_changed(admin):  # noqa: F811
     item, line, receipt = _receipt(admin)
     from apps.products.models import Item
+    from apps.transactions.models.base_line_model import line_item_id
     other = Item.objects.create(sku='OTHER', name='Other')
     bought = PurchaseLine.objects.get(purchase_id=receipt.parent_id)
-    def save(**change):  # noqa: E306
+    names = (bought.item_fk_id, bought.item)
+    assert line_item_id(bought) == item.pk
+
+    def save(**change):
         save_record(admin, {'id': receipt.parent_id, 'lines': [{'id': bought.pk, '_dirty': True, **change}]}, model_key='purchase')
     with pytest.raises(Refused) as refused:                                     # not as a record of its own at all
         delete_record(admin, 'purchase_line', bought.pk)
@@ -385,12 +390,12 @@ def test_a_received_purchase_line_is_not_deleted_cut_or_changed(admin):  # noqa:
             'changed to another item': [lambda: save(item={'item_id': other.pk}), lambda: save(item_fk_id=other.pk)]}
     for act, tries in ways.items():
         for way in tries:
-            with pytest.raises(Refused) as refused:
+            with pytest.raises(Refused) as refused, transaction.atomic():
                 way()
             assert (refused.value.status, refused.value.code) == (409, 'must_be_reversed'), refused.value.message
             assert f'Not {act}: 5 of' in refused.value.message and f'on receipt {receipt.ida}' in refused.value.message
     bought.refresh_from_db()
-    assert bought.quantity['active'] == 5 and bought.item_fk_id == item.pk and _stock(item) == (5, 5, 0)
+    assert bought.quantity['active'] == 5 and (bought.item_fk_id, bought.item) == names and _stock(item) == (5, 5, 0)
     save(quantity={'active': 7})                                                # more may be ordered, and that taken back
     save(quantity={'active': 5})
     _receive(admin, line, 0)                                                    # the way it names
