@@ -66,11 +66,18 @@ def test_a_summary_and_the_journalize_report_count_the_same(admin, login, kind):
         assert len(body.get('results') if 'results' in body else body['data']['results']) == 1, count
 
 
-def test_a_link_asks_nothing_the_list_would_refuse(django_user_model):
-    """The shipped cash roles do not view dt_journaled: the count still leaves posted cash out, and the link opens."""
+def _listed(api, link):
+    r = api.get(f"/wcapi{link.replace('?', '/?')}", HTTP_HOST='localhost')
+    assert r.status_code == 200, r.content
+    body = r.json()
+    return {row['id'] for row in (body.get('results') if 'results' in body else body['data']['results'])}
+
+
+@pytest.fixture
+def shipped_cash(django_user_model):
+    """A login of a role, and the api it signs in to, under the Cash definition as it ships."""
     from rest_framework.test import APIClient
     from apps.core.services import definition
-    from apps.core.services.dashboard.held_counts import held_counts
     [shipped] = [s for s in json.loads((BACKEND / 'init-bundle.json').read_text())['settings']
                  if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'cash']
     Setting.objects.filter(purpose='wc:model', parent_model='cash').delete()
@@ -78,20 +85,45 @@ def test_a_link_asks_nothing_the_list_would_refuse(django_user_model):
     row._setting_create_authorized = True
     row.save()
     definition.clear()
-    user = django_user_model.objects.create_user(email='books@example.com', password=None, name_first='Bo', name_last='Oks', username='')
-    type(user).objects.filter(pk=user.pk).update(role='accounting', security_level=9)
-    user.refresh_from_db()
-    _document('cash', 'planned')
-    Cash.objects.filter(pk=_document('cash', 'planned').pk).update(dt_journaled=1_790_000_000_000)
-    Cash.objects.update(security_level=1)
-    try:
-        planned, _ = held_counts(Actor(user=user, kind='user', source='command'), ['cash'])
+
+    def login(role):
+        user = django_user_model.objects.create_user(email=f'{role}@example.com', password=None, name_first='Bo', name_last='Oks', username='')
+        type(user).objects.filter(pk=user.pk).update(role=role, security_level=9)
+        user.refresh_from_db()
         api = APIClient()
         api.force_authenticate(user)
-        opened = api.get(f"/wcapi{planned['link'].replace('?', '/?')}", HTTP_HOST='localhost')
-    finally:
-        definition.clear()
-    assert planned['count'] == 1 and opened.status_code == 200, opened.content
+        return Actor(user=user, kind='user', source='command'), api
+    yield login
+    definition.clear()
+
+
+@pytest.mark.parametrize('role', ['admin', 'accounting', 'sales', 'support', 'warehouse', 'production', 'agent'])
+def test_the_link_lists_exactly_what_was_counted_for_every_role(shipped_cash, role):
+    """The shipped cash roles do not view dt_journaled, so the list refuses a filter on it: a posted cash was in the
+    list and not in the count."""
+    from apps.core.services.dashboard.held_counts import held_counts
+    kept = {status: {_document('cash', status).pk, _document('cash', f' {status.title()} ').pk} for status in ('planned', 'no-journal')}
+    for status in kept:
+        for gone in ({'dt_journaled': 1_790_000_000_000}, {'is_active': False}):
+            Cash.objects.filter(pk=_document('cash', status).pk).update(**gone)
+    Cash.objects.update(security_level=1)
+    actor, api = shipped_cash(role)
+    counts = held_counts(actor, ['cash'])
+    assert _said(counts) == {('cash', 'planned'): 2, ('cash', 'no-journal'): 2}
+    for count in counts:
+        assert _listed(api, count['link']) == kept[count['status']]
+    if role != 'admin':       # and no role may now filter on, or is sent, what it does not view
+        refused = api.get('/wcapi/cash/?dt_journaled__exact=0', HTTP_HOST='localhost')
+        assert refused.status_code == 400 and refused.json()['error']['code'] == 'field_not_viewable'
+        body = api.get(f"/wcapi{counts[0]['link'].replace('?', '/?')}", HTTP_HOST='localhost').json()
+        assert 'dt_journaled' not in json.dumps(body)
+
+
+@pytest.mark.parametrize('asked,code', [('cash/?held_count=released', 'refused_filter'), ('cash/?held_count=', 'refused_filter'),
+                                        ('cash/?exclude__held_count=planned', 'unknown_filter'), ('customer/?held_count=planned', 'unknown_filter')])
+def test_a_count_there_is_not_is_refused(login, asked, code):
+    refused = login.get(f'/wcapi/{asked}', HTTP_HOST='localhost')
+    assert refused.status_code == 400 and refused.json()['error']['code'] == code, refused.content
 
 
 def test_it_counts_only_what_the_role_sees(admin, django_user_model):

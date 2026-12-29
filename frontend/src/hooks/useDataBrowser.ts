@@ -377,6 +377,12 @@ export function columnFilterParams(
   return out;
 }
 
+/** The filters a link puts in the list's address: a field with a lookup (dt_created__gte), and held_count, the
+ *  server's own word for the rows a planned or no-journal count counted (held_counts.py). */
+export function addressFilters(search: string): Record<string, string> {
+  return Object.fromEntries([...new URLSearchParams(search)].filter(([k]) => k.includes('__') || k === 'held_count'));
+}
+
 /** What a person is told when a save is asked for while the list shows the layout its link named. */
 export function urlLayoutSaveRefusal(name: string): string {
   return `Not saved: this list shows the layout "${name}" its link named, and a change made here would `
@@ -410,12 +416,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   // Capture URL filter params on mount (e.g. dt_created__gte from dashboard links)
   const urlFiltersRef = useRef<Record<string, string> | null>(null);
   if (urlFiltersRef.current === null) {
-    const filters: Record<string, string> = {};
-    const sp = new URLSearchParams(window.location.search);
-    sp.forEach((v, k) => {
-      if (k !== 'model' && k.includes('__')) filters[k] = v;
-    });
-    urlFiltersRef.current = filters;
+    urlFiltersRef.current = addressFilters(window.location.search);
   }
 
   // A list layout named in the URL (?layout=cleanup), read at mount for the model the URL names. It is

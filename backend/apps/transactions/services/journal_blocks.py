@@ -91,10 +91,16 @@ def blocked_by(document, kind: str) -> str:
     return status
 
 
+def _worded(rows):
+    """The rows, each with its status as the lists spell it, as ``_word``."""
+    from django.db.models import Value
+    from django.db.models.functions import Coalesce, Lower, Trim
+    return rows.annotate(_word=Lower(Trim(Coalesce('status', Value('')))))
+
+
 def _split(rows, kind: str):
     """The rows, each with what blocks it as ``_held``, or '': blocked_by, asked of the database."""
     from django.db.models import Case, CharField, F, Q, Value, When
-    from django.db.models.functions import Coalesce, Lower, Trim
     from apps.transactions.services.document_lock import locked_rows
     statuses = [b['status'] for b in for_kind(kind) if b['status'] not in (LOCKED, 'deferred')]
     cases = [When(_word__in=statuses, then=F('_word'))]
@@ -102,8 +108,7 @@ def _split(rows, kind: str):
         cases.insert(0, When(locked_rows(), then=Value(LOCKED)))
     if kind in BLOCKS['deferred']['kinds']:
         cases.append(When(Q(_word='deferred', dt_needed__gt=int(time.time() * 1000)), then=Value('deferred')))
-    return (rows.annotate(_word=Lower(Trim(Coalesce('status', Value('')))))
-            .annotate(_held=Case(*cases, default=Value(''), output_field=CharField())))
+    return _worded(rows).annotate(_held=Case(*cases, default=Value(''), output_field=CharField()))
 
 
 def held(rows, kind: str, block: str = ''):
@@ -119,11 +124,15 @@ def postable(rows, kind: str):
 
 def tally(rows, statuses) -> Dict[str, int]:
     """{status: how many of a queryset have it}, zero included, however the record spells it."""
-    from django.db.models import Count, Value
-    from django.db.models.functions import Coalesce, Lower, Trim
-    found = dict(rows.order_by().annotate(_word=Lower(Trim(Coalesce('status', Value(''))))).filter(_word__in=statuses)
+    from django.db.models import Count
+    found = dict(_worded(rows.order_by()).filter(_word__in=statuses)
                  .values('_word').annotate(n=Count('pk')).values_list('_word', 'n'))
     return {status: found.get(status, 0) for status in statuses}
+
+
+def at(rows, status: str):
+    """Those of a queryset that tally counts at this status."""
+    return _worded(rows).filter(_word=status)
 
 
 def counts(rows, kind: str) -> List[Dict[str, Any]]:

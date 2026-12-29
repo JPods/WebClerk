@@ -673,6 +673,7 @@ class WCAPIGetView(APIView):
         - Field equality: ?status=active&priority=high
         - Field comparisons: ?created_after=2025-01-01&amount__gte=100
         - Negation: ?status__ne=canceled
+        - What a dashboard's planned or no-journal count counted: ?held_count=planned (held_counts.LIST_WORD)
         
         ``criteria`` is what the caller may choose rows by (field_projection.criteria_paths):
         a filter on anything else is refused by name (NotViewableError).
@@ -697,6 +698,7 @@ class WCAPIGetView(APIView):
             return None
         
         logger.info(f"[_parse_filters] model_key={model_key}, params={dict(params)}")
+        from apps.core.services.dashboard.held_counts import DOCUMENTS, LIST_WORD
         
         def add(filter_key: str, filter_value: Any) -> None:
             filters[EXCLUDE + filter_key if negated else filter_key] = filter_value
@@ -711,6 +713,12 @@ class WCAPIGetView(APIView):
             if key in QUERY_WORDS and not negated:
                 continue
             if key in reserved_keys:
+                continue
+            if key == LIST_WORD and not negated and ModelCls._meta.model_name in DOCUMENTS:
+                if self._may_choose_by(model_key, ModelCls, 'status', criteria):     # as the count itself asks
+                    add(key, value)
+                else:
+                    hidden.append(asked)
                 continue
 
             # model_name_filter → filter by the model_name column
@@ -1007,7 +1015,13 @@ class WCAPIGetView(APIView):
 
         One the database cannot apply is refused by name (RefusedFilterError), never skipped.
         """
+        from apps.core.services.dashboard.held_counts import COUNTED, LIST_WORD, counted
         for key, value in filters.items():
+            if key == LIST_WORD:
+                if value not in COUNTED:
+                    raise RefusedFilterError(model_key, key, value, ValueError(f'one of: {", ".join(COUNTED)}'))
+                qs = counted(qs, qs.model._meta.model_name, value)
+                continue
             path, leave_out = key, key.startswith(EXCLUDE)
             if leave_out:
                 path = path[len(EXCLUDE):]
