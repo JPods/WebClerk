@@ -221,8 +221,6 @@ class TestSequence002(TestCase):
 
         self.test_04_convert_order_to_invoice()
 
-        # The invoice is born planned; a person releases it, then it posts.
-        apps.get_model('transactions', 'Invoice').objects.filter(pk=self.invoice_id).update(status='released')
         result = journalize_invoice(self.invoice_id)
         self.assertGreater(result.get('created', 0), 0, 'Should create GL entries')
         self.assertNotIn('error', result)
@@ -375,7 +373,6 @@ class TestSequence002(TestCase):
         print(f'  ✓ Order → Invoice: {inv_result["lines_saved"]} lines')
 
         # Journalize
-        apps.get_model('transactions', 'Invoice').objects.filter(pk=self.invoice_id).update(status='released')
         gl_result = journalize_invoice(self.invoice_id)
         assert gl_result.get('created', 0) > 0, 'No GL entries created'
         print(f'  ✓ Journalized: {gl_result["created"]} GL entries')

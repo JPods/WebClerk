@@ -154,9 +154,9 @@ def test_journalize_refuses_an_incomplete_document(admin, terms, chart_of_accoun
     assert not doc.dt_journaled
 
 
-# ── journalize: an invoice posts released; one nothing calls a plan is released by the post (RELEASES_ON_POST) ──
+# ── journalize: an invoice posts released; one not released yet is released by the post (RELEASES_ON_POST) ──
 
-@pytest.mark.parametrize('status', ['new', 'signoff-request'])
+@pytest.mark.parametrize('status', ['planned', 'new', 'signoff-request'])
 def test_journalize_releases_an_unreleased_invoice_in_the_same_act(admin, terms, chart_of_accounts, status):
     """Bill, 2026-11-08: a coached post, not a barrier. Once posted no status moves, so the post
     releases first; the GL never holds an entry for a document frozen short of release, and the
@@ -168,9 +168,9 @@ def test_journalize_releases_an_unreleased_invoice_in_the_same_act(admin, terms,
     assert any(status in m and 'released and posted' in m for m in result['messages']), result['messages']
 
 
-@pytest.mark.parametrize('status', ['on-hold', 'planned'])
-def test_journalize_refuses_an_invoice_on_hold_or_planned(admin, terms, chart_of_accounts, status):
-    """Each is the person's own word; posting does not lift it for them (planned: Bill, Q823)."""
+@pytest.mark.parametrize('status', ['on-hold'])
+def test_journalize_refuses_a_held_invoice(admin, terms, chart_of_accounts, status):
+    """A hold is the person's own stop; posting does not lift it for them."""
     doc = _document('invoice', status=status)
     refused = _refused(lambda: run_command(admin, 'journalize', 'invoice', doc.pk, {}))
     assert refused.status == 409 and refused.code == 'journal_held'
@@ -179,13 +179,14 @@ def test_journalize_refuses_an_invoice_on_hold_or_planned(admin, terms, chart_of
     assert not doc.dt_journaled and doc.status == status
 
 
-def test_an_incomplete_new_invoice_is_still_refused_not_released(admin, terms, chart_of_accounts):
+@pytest.mark.parametrize('status', ['new', 'planned'])
+def test_an_incomplete_invoice_is_still_refused_not_released(admin, terms, chart_of_accounts, status):
     """REQUIRES stands in front of the release-and-post: no customer, no post, no status change."""
-    doc = _document('invoice', status='new', party=False)
+    doc = _document('invoice', status=status, party=False)
     refused = _refused(lambda: run_command(admin, 'journalize', 'invoice', doc.pk, {}))
     assert refused.code == 'incomplete_document'
     doc.refresh_from_db()
-    assert not doc.dt_journaled and doc.status == 'new'
+    assert not doc.dt_journaled and doc.status == status
 
 
 def test_a_released_invoice_posts(admin, terms, chart_of_accounts):

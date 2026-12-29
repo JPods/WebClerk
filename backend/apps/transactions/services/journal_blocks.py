@@ -12,9 +12,8 @@ answer and have no list of their own.
 ``no-journal`` holds the document out of the GL and changes nothing else: the customer still owes, the stock
 still moved, the balance and the aging still count it.
 
-A planned document is here: it is in the system rather than on a note, and is not real until a person
-releases it (Bill, Q823). That replaces the release by the post of 2026-11-08 for planned; the statuses the post
-still releases are validate_status.RELEASES_ON_POST.
+``planned`` is not here: posting a planned document releases it in the same act (Bill, Q826, as on 2026-11-08;
+validate_status.RELEASES_ON_POST). How many are planned is told beside these counts (validate_status.planned_in).
 """
 from __future__ import annotations
 
@@ -23,7 +22,7 @@ from typing import Any, Dict, List
 
 #: A person holds this document out of the GL (goods consigned, not sold, was WebClerk2's case).
 NO_JOURNAL = 'no-journal'
-#: Written down, not yet done.
+#: Written down, not yet done. It is counted, and it blocks nothing.
 PLANNED = 'planned'
 #: Every kind of document that is journalized.
 KINDS = ('invoice', 'cash', 'receipt', 'workorder')
@@ -31,7 +30,6 @@ KINDS = ('invoice', 'cash', 'receipt', 'workorder')
 #: status -> the kinds it blocks, why, and what to do to post the document.
 BLOCKS: Dict[str, Dict[str, Any]] = {
     NO_JOURNAL: {'kinds': KINDS, 'why': 'a person holds it out of the GL', 'to_post': 'set its status to released'},
-    PLANNED: {'kinds': KINDS, 'why': 'it is a plan, not done yet', 'to_post': 'when it is done, set its status to released'},
     'void': {'kinds': KINDS, 'why': 'it no longer stands', 'to_post': 'if it does stand, set its status to released'},
     'delete': {'kinds': KINDS, 'why': 'it is marked to be deleted',
                'to_post': 'if it is to be kept, set its status to released'},
@@ -103,12 +101,12 @@ def tally(rows, statuses) -> Dict[str, int]:
 
 def counts(rows, kind: str) -> List[Dict[str, Any]]:
     """How many of a queryset each blocking status keeps out of the GL, no-journal first:
-    [{status, count, why, to_post, message}]. A status that holds none is left out, except no-journal and
-    planned: those say zero, so a person learns the two words."""
+    [{status, count, why, to_post, message}]. A status that holds none is left out, except no-journal,
+    which says zero, so a person learns the word."""
     blocks = for_kind(kind)
     found = tally(held(rows, kind), [block['status'] for block in blocks])
     return [{**block, 'count': found[block['status']], 'message': said(kind, block['status'], found[block['status']])}
-            for block in blocks if found[block['status']] or block['status'] in (NO_JOURNAL, PLANNED)]
+            for block in blocks if found[block['status']] or block['status'] == NO_JOURNAL]
 
 
 def said(kind: str, status: str, count: int) -> str:

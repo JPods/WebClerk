@@ -21,10 +21,9 @@ FAULT = 'FAULT 20261107T195226'
 
 def frozen_invoices():
     from apps.transactions.models import Invoice
-    from apps.transactions.services.journal_blocks import PLANNED
     from apps.transactions.services.validate_status import RELEASES_ON_POST
     return (Invoice.objects.filter(dt_journaled__gt=0, is_active=True)
-            .filter(Q(status__isnull=True) | Q(status__in=(PLANNED, *RELEASES_ON_POST['invoice']))).order_by('pk'))
+            .filter(Q(status__isnull=True) | Q(status__in=RELEASES_ON_POST['invoice'])).order_by('pk'))
 
 
 def release(invoice) -> str:

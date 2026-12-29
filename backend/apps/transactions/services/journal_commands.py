@@ -92,8 +92,8 @@ def journalize(ctx) -> Dict[str, Any]:
                       validate_status.incomplete_coaching(ctx.model_key, 'journalize', missing),
                       {'missing': missing})
     released_here = ''
-    # A coached post, not a barrier (Bill, 2026-11-08): a document that is not released yet, and that no
-    # status calls a plan, releases in the same act as its post, through the save door as the person (its
+    # A coached post, not a barrier (Bill, 2026-11-08): a document that is not released yet, a planned
+    # one among them (Q826), releases in the same act as its post, through the save door as the person (its
     # release gate and hooks run), and the answer names both acts.
     if validate_status.releases_on_post(ctx.obj, ctx.model_key):
         from apps.core.services.save import save_record

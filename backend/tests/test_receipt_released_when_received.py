@@ -112,26 +112,14 @@ def test_paid_in_full_sets_paid_and_a_reversal_returns_it_to_released():
     assert (receipt.status, receipt.totals['cash_state']) == ('released', 'open')
 
 
-# ── journalize releases a new receipt in the same act, and leaves a planned one ────────────────
+# ── journalize releases a planned or new receipt in the same act ────────────────
 
+@pytest.mark.parametrize('status', ['planned', 'new'])
 @pytest.mark.usefixtures('chart_of_accounts')
-def test_a_planned_receipt_does_not_post():
-    """A planned document waits for a person to release it (Bill, Q823)."""
-    from apps.core.services.door import Refused
+def test_journalizing_an_unreleased_receipt_releases_it_in_the_same_act(status):
     from apps.transactions.models import Receipt
     receipt, _ = _received()
-    Receipt.objects.filter(pk=receipt.pk).update(status='planned', terms='N30')
-    with pytest.raises(Refused) as refused:
-        run_command(Actor.system(), 'journalize', 'receipt', receipt.pk, {})
-    receipt.refresh_from_db()
-    assert refused.value.code == 'journal_held' and receipt.status == 'planned' and not receipt.dt_journaled
-
-
-@pytest.mark.usefixtures('chart_of_accounts')
-def test_journalizing_a_new_receipt_releases_it_in_the_same_act():
-    from apps.transactions.models import Receipt
-    receipt, _ = _received()
-    Receipt.objects.filter(pk=receipt.pk).update(status='new', terms='N30')
+    Receipt.objects.filter(pk=receipt.pk).update(status=status, terms='N30')
     result = run_command(Actor.system(), 'journalize', 'receipt', receipt.pk, {})
     receipt.refresh_from_db()
     assert receipt.status == 'released' and receipt.dt_journaled

@@ -18,6 +18,7 @@
  * 2026-12-28 (Bill, Q823): a document whose status keeps it out of the GL (no-journal, void, ...) is not a
  * row. The page says how many each such status holds and what to change to post them, and lists them on
  * request. Which statuses those are is the server's to say (journal_blocks); this page has no list.
+ * A planned document is a row: posting releases it (Q826). How many there are is said for information.
  */
 import ValueLabel from '@/components/common/ValueLabel';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -47,6 +48,8 @@ interface Report {
   model: string; rows: ReportRow[]; ready: number; waiting: number; total: number; limit: number;
   begin?: number | null; end?: number | null;
   held?: Held[]; showing_held?: string;
+  /** The planned ones, which posting releases: the server's sentence. */
+  planned?: { count: number; message: string };
 }
 interface RowAnswer { id: number; ida: string; created?: number; code?: string; message?: string; messages?: string[] }
 interface RunAnswer { model: string; posted: RowAnswer[]; refused: RowAnswer[]; batch: string; held?: Held[] }
@@ -195,6 +198,7 @@ const JournalizeReport: React.FC = () => {
           {answer.refused.map((r) => <div key={r.id} style={{ color: 'var(--db-accent-red, #c92a2a)' }}>{r.ida || r.id}: {r.message}</div>)}
         </div>
       )}
+      {report?.planned && <div style={{ fontSize: 12, marginBottom: 4 }} data-wc="journalize-planned">{report.planned.message}</div>}
       {report?.held?.map((h) => (
         <div key={h.status} style={{ fontSize: 12, marginBottom: 4 }} data-wc={`journalize-held-${h.status}`}>
           {h.message}{' '}

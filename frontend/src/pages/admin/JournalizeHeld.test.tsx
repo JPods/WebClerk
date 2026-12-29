@@ -16,7 +16,7 @@ const row = (id: number, ida: string, status: string, waiting: string) => ({
   id, ida, status, waiting, party: '', total: 10, dt_created: 0,
   preview: waiting ? null : { posted: false, entries: [], debits: 0, credits: 0, balanced: true, note: '' } });
 const report = (over = {}) => ({ result: { model: 'invoice', rows: [row(1, '1-inv', '', '')], ready: 1, waiting: 0, total: 1,
-  limit: 200, may_post: true, held: HELD, ...over } });
+  limit: 200, may_post: true, held: HELD, planned: { count: 3, message: '3 planned invoices will be released by posting.' }, ...over } });
 
 beforeEach(() => {
   manageAction.mockReset();
@@ -40,6 +40,12 @@ describe('documents a status keeps out of the GL', () => {
     open();
     expect(await screen.findByText(/2 invoices are not posted, status 'no-journal'/)).toBeTruthy();
     expect(screen.getByText(/1 invoice is not posted, status 'void'/)).toBeTruthy();
+  });
+
+  it('are not the planned ones: those are said for information, with nothing to list apart', async () => {
+    open();
+    const said = await screen.findByText('3 planned invoices will be released by posting.');
+    expect(said.querySelector('button')).toBeNull();
   });
 
   it('are listed when asked, with no tick box, and the way back is there', async () => {

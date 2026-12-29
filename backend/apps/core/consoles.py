@@ -1606,7 +1606,8 @@ def get_week_to_accounting_scenario() -> Dict[str, Any]:
                 'The period chooses rows by the day each record was created. It does not change the date '
                 'anything posts with.\n\n'
                 'A record you want kept out of the GL (goods consigned, not sold) takes the status no-journal. '
-                'It is then no row here: the page says how many there are and lists them when you ask.\n\n'
+                'It is then no row here: the page says how many there are and lists them when you ask. '
+                'A planned invoice is a row: posting releases it and posts it in one step.\n\n'
                 'Why weekly: a week is small enough to read every row before you post it. A month is too '
                 'much to audit well (Bill, 2026-11-27).'
             ),

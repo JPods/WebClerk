@@ -39,7 +39,7 @@ def _model(model_key: str):
 def waiting(obj, model_key: str) -> str:
     """Why the door would refuse to post ``obj`` — its status, or what it lacks — in the
     command's own words (journal_commands.journalize uses the same two checks); '' otherwise. A
-    blank invoice is postable: the post releases it (note()). What the poster itself would
+    planned or blank invoice is postable: the post releases it (note()). What the poster itself would
     refuse (nothing received) comes from the preview."""
     from apps.transactions.services import journal_blocks, validate_status
     held = journal_blocks.coaching(obj, model_key)
@@ -97,15 +97,16 @@ def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
     time (Bill, 2026-11-27: journalize at least weekly). They choose rows; they do not date the GL.
 
     A document its status keeps out of the GL is not among the rows: ``held`` in the answer counts them,
-    one entry per status with what to do (Q823). Asked with ``held`` = one of those statuses, the rows are
+    one entry per status with what to do (Q823). ``planned`` counts the planned ones, which are rows and which
+    posting releases ({count, message}, Q826). Asked with ``held`` = one of those statuses, the rows are
     those documents."""
-    from apps.transactions.services import journal_blocks
+    from apps.transactions.services import journal_blocks, validate_status
     from apps.accounts.services.journalize import COMPLETES_STATUSES
     from apps.transactions.services.journal_preview import preview_for
     qs = unposted_query(model_key, begin, end)
     if among is not None:                 # the rows the report's caller sees (executor below)
         qs = qs.filter(pk__in=among.values('pk'))
-    kept_out = journal_blocks.counts(qs, model_key)
+    kept_out, planned = journal_blocks.counts(qs, model_key), validate_status.planned_in(qs, model_key)
     qs = journal_blocks.held(qs, model_key, held) if held else journal_blocks.postable(qs, model_key)
     rows: List[Dict[str, Any]] = []
     for obj in qs[:limit]:
@@ -126,7 +127,8 @@ def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
         rows.append(row)
     ready = sum(1 for r in rows if not r['waiting'])
     return {'model': model_key, 'rows': rows, 'ready': ready, 'waiting': len(rows) - ready,
-            'total': qs.count(), 'limit': limit, 'begin': begin, 'end': end, 'held': kept_out, 'showing_held': held}
+            'total': qs.count(), 'limit': limit, 'begin': begin, 'end': end, 'held': kept_out, 'planned': planned,
+            'showing_held': held}
 
 
 #: What a row shows of its record (a path the model lacks is not asked of it: cash has an

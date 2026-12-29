@@ -98,9 +98,36 @@ def test_a_status_that_prohibits_nothing_posts(admin, status):
     assert _post(admin, 'invoice', doc)['created'] and doc.dt_journaled
 
 
+# ── planned is no block: posting releases it (Bill, Q826) ──
+
+@pytest.mark.parametrize('kind,after', [('invoice', 'released'), ('receipt', 'released'), ('cash', 'released'), ('workorder', 'planned')])
+def test_a_planned_document_posts_and_the_page_says_what_becomes_of_it(admin, kind, after):
+    """A workorder posts and keeps its status, as before Q823: its shipped list has no 'released'."""
+    doc = _document(kind, 'planned')
+    report = unposted(kind)
+    [row] = [r for r in report['rows'] if r['id'] == doc.pk]
+    assert row['waiting'] == '' and not any(h['count'] for h in report['held'])
+    assert report['planned']['count'] == 1
+    assert ('released by posting' in report['planned']['message']) == ('releases this planned' in row['note']) == (after == 'released')
+    out = _post(admin, kind, doc)
+    assert out['created'] and doc.dt_journaled and doc.status == after
+    assert any('was planned: released and posted' in m for m in out['messages']) == (after == 'released')
+    assert unposted(kind)['planned']['count'] == 0
+
+
+def test_the_planned_count_is_information_beside_the_refusals(admin):
+    for status in ('planned', 'Planned', 'no-journal', 'released'):
+        _document('invoice', status)
+    report = unposted('invoice')
+    assert report['planned'] == {'count': 2, 'message': '2 planned invoices will be released by posting.'}
+    assert [(h['status'], h['count']) for h in report['held']] == [('no-journal', 1)] and report['total'] == 3
+    with pytest.raises(Refused):
+        executor('invoice')({'held': 'planned'}, admin)
+
+
 # ── what does block, and only this ──
 
-EXPECTED = {'no-journal': journal_blocks.KINDS, 'planned': journal_blocks.KINDS, 'void': journal_blocks.KINDS, 'delete': journal_blocks.KINDS,
+EXPECTED = {'no-journal': journal_blocks.KINDS, 'void': journal_blocks.KINDS, 'delete': journal_blocks.KINDS,
             'canceled': ('invoice', 'cash', 'receipt'), 'on-hold': ('invoice', 'cash'),
             'consigned': ('invoice',), 'deferred': ('invoice',), 'failed': ('cash',)}
 
@@ -151,7 +178,7 @@ def test_a_run_posts_the_rest_and_counts_what_a_status_held(admin):
     out = post_selected(admin, 'invoice', [d.pk for d in docs.values()])
     assert {p['id'] for p in out['posted']} == {docs['blank'].pk, docs['released'].pk}
     assert {r['code'] for r in out['refused']} == {'journal_held'} and len(out['refused']) == 3
-    assert [(h['status'], h['count']) for h in out['held']] == [('no-journal', 2), ('planned', 0), ('void', 1)]
+    assert [(h['status'], h['count']) for h in out['held']] == [('no-journal', 2), ('void', 1)]
     assert out['held'][0]['message'].startswith("2 invoices are not posted, status 'no-journal'")
     assert 'set its status to released' in out['held'][0]['message']
 
@@ -161,16 +188,16 @@ def test_a_run_counts_the_period_it_worked_in_not_only_what_was_ticked(admin):
     Invoice.objects.filter(pk=docs['held_too'].pk).update(dt_created=1_790_000_000_000)
     ticked = [docs['released'].pk]
     held = lambda **kw: [(h['status'], h['count']) for h in post_selected(admin, 'invoice', ticked, **kw)['held']]  # noqa: E731
-    assert held() == [('no-journal', 0), ('planned', 0)]                   # the ids alone: none of them is held
-    assert held(period={}) == [('no-journal', 2), ('planned', 0), ('void', 1)]
-    assert held(period={'begin': 1_791_000_000_000}) == [('no-journal', 1), ('planned', 0), ('void', 1)]
+    assert held() == [('no-journal', 0)]                   # the ids alone: none of them is held
+    assert held(period={}) == [('no-journal', 2), ('void', 1)]
+    assert held(period={'begin': 1_791_000_000_000}) == [('no-journal', 1), ('void', 1)]
 
 
 def test_the_report_counts_them_apart_and_lists_them_when_asked(admin):
     docs = _mixed()
     report = executor('invoice')({}, admin)
     assert {r['id'] for r in report['rows']} == {docs['blank'].pk, docs['released'].pk} and report['total'] == 2
-    assert {h['status']: h['count'] for h in report['held']} == {'no-journal': 2, 'planned': 0, 'void': 1}
+    assert {h['status']: h['count'] for h in report['held']} == {'no-journal': 2, 'void': 1}
     listed = executor('invoice')({'held': 'no-journal'}, admin)
     assert {r['id'] for r in listed['rows']} == {docs['held'].pk, docs['held_too'].pk} and listed['showing_held'] == 'no-journal'
     with pytest.raises(Refused) as refused:

@@ -439,7 +439,6 @@ def test_an_invoice_of_hours_posts_its_revenue_and_its_labor_cost(steve, hours_o
     from apps.accounts.models import GlJournal
     _approve(steve, _week_on(steve, hours_order.lines.get(), [6, 1.5]))
     invoice, _messages = _invoice(steve, hours_order)
-    save_record(Actor(user=steve), {'id': invoice.pk, 'status': 'released'}, model_key='invoice')     # it is born planned
     run_command(Actor(user=steve), 'journalize', 'invoice', invoice.pk, {})
     posted = {(j.account, j.debit or 0, j.credit or 0)
               for j in GlJournal.objects.filter(source_model='invoice', source_id=invoice.pk)}

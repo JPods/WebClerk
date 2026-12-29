@@ -20,7 +20,7 @@ from typing import Optional
 from django.apps import apps as dj_apps
 from django.db.models import Q
 
-from apps.transactions.services.journal_blocks import NO_JOURNAL
+from apps.transactions.services.journal_blocks import NO_JOURNAL, PLANNED, tally
 from apps.transactions.services.validate_transaction import ValidationResult
 from apps.core.services.door import Actor
 from apps.core.services.save import save_record
@@ -240,14 +240,15 @@ REQUIRES = {
 #: customer and terms the invoice bills on. Receiving is goods arriving: a vendor and lines; the terms
 #: bind at the bill, not at the dock (the lead, 2026-11-06). Other converts are planning steps and free.
 CONVERT_REQUIRES = {'invoice': ('customer', 'terms', 'lines'), 'receipt': ('vendor', 'lines')}
-#: Posting releases a document that nothing says is a plan, in the same act, and says so (Bill, 2026-11-08: "we
-#: can guide but not create barriers"): once posted no status moves (validate_transition), so one posted as it
+#: Posting releases a document that is not released yet, a planned one among them, in the same act, and says so
+#: (Bill, 2026-11-08: "we can guide but not create barriers"; Q826): once posted no status moves (validate_transition), so one posted as it
 #: is would freeze there; wc_demo held eleven such invoices on 2026-11-07, at planned, open, active and pending.
-#: A blank status is one of these: it never blocks (Bill, Q823). What does block, planned among them, is journal_blocks.BLOCKS.
+#: A blank status is one of these: it never blocks (Bill, Q823). What does block is journal_blocks.BLOCKS.
 #: A receipt releases when it receives (behaviours.release_when_received); one posted before any line received
-#: releases here (Bill, 2026-11-26). Cash completes itself when it posts, and a workorder posts events.
-_NOT_YET = ('', 'new', 'draft', 'signoff-request')
-RELEASES_ON_POST = {'invoice': (*_NOT_YET, 'open', 'active', 'pending'), 'receipt': _NOT_YET}
+#: releases here (Bill, 2026-11-26). A workorder posts events and keeps its status: its shipped list has no 'released'.
+_NOT_YET = ('', 'new', PLANNED, 'draft', 'signoff-request')
+RELEASES_ON_POST = {'invoice': (*_NOT_YET, 'open', 'active', 'pending'), 'receipt': _NOT_YET,
+                    'cash': (PLANNED,)}
 _LINE_MODELS = {'quote': 'QuoteLine', 'order': 'OrderLine', 'invoice': 'InvoiceLine', 'purchase': 'PurchaseLine',
                 'receipt': 'ReceiptLine', 'workorder': 'WorkOrderLine', 'requisition': 'RequisitionLine'}
 
@@ -292,11 +293,23 @@ def _holds_its_own_stock(instance, model_type: str) -> bool:
 
 def releases_on_post(instance, model_type: str) -> bool:
     """Whether posting ``instance`` releases it in the same act (RELEASES_ON_POST)."""
-    return (getattr(instance, 'status', '') or '') in RELEASES_ON_POST.get(model_type, ())
+    return (getattr(instance, 'status', '') or '').strip().lower() in RELEASES_ON_POST.get(model_type, ())
 
 
 def release_on_post_note(model_type: str, status: str) -> str:
     return f"Posting releases this {status or 'blank'} {model_type} in the same act."
+
+
+def planned_in(rows, model_type: str) -> dict:
+    """How many of a queryset are planned, and what posting does to them: {count, message}. For information; a
+    planned document is not held (Q826)."""
+    count = tally(rows, (PLANNED,))[PLANNED]
+    name = 'cash record' if model_type == 'cash' else model_type
+    if not count:
+        return {'count': 0, 'message': f'No {name} is planned.'}
+    who = f"{count} planned {name}{'' if count == 1 else 's'}"
+    does = 'will be released by posting' if PLANNED in RELEASES_ON_POST.get(model_type, ()) else 'can post, status unchanged'
+    return {'count': count, 'message': f'{who} {does}.'}
 
 
 def _article(word: str) -> str:
