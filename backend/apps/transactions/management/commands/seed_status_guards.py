@@ -15,7 +15,7 @@ Usage:
 """
 from django.core.management.base import BaseCommand
 from apps.core.models import Setting
-from apps.transactions.services.journal_blocks import KINDS, NO_JOURNAL
+from apps.transactions.services.journal_blocks import KINDS, NO_JOURNAL, SIGNOFF_REQUEST
 from apps.transactions.services.validate_status import TRANSITIONS, TERMINAL, JOURNALIZABLE_MODELS
 
 
@@ -97,7 +97,8 @@ class Command(BaseCommand):
             transitions = TRANSITIONS.get(model_key, {})
             statuses = list(TX_STATUSES.get(model_key, TX_STATUSES['_default']))
             if model_key in KINDS:
-                statuses.append({'value': NO_JOURNAL, 'label': 'No journal'})
+                statuses += [{'value': NO_JOURNAL, 'label': 'No journal'},
+                             {'value': SIGNOFF_REQUEST, 'label': 'Sign-off request'}]
 
             # Merge preconditions: global + model-specific
             preconditions = {}

@@ -75,3 +75,12 @@ def test_an_installed_list_gains_them_once_and_keeps_its_own():
         assert work.config['behaviors']['status']['options'] == ['ours', 'released', 'signoff-request']
         assert bill.config['selectlists']['status'] == [*ours, signoff]
         assert order.config['selectlists']['status'] == ours and cash.config['selectlists']['status'] == []
+
+
+def test_the_setup_command_lists_them_too():
+    from django.core.management import call_command
+    call_command('seed_status_guards', '--force')
+    for kind in ('invoice', 'cash', 'workorder'):          # the command writes no receipt list
+        guards = Setting.objects.get(parent_model=kind, purpose='wc:schema_map', is_active=True).config
+        listed = [o['value'] for o in guards['statuses']]
+        assert (listed.count('released'), listed.count('signoff-request')) == (1, 1), kind
