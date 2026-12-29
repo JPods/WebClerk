@@ -25,7 +25,7 @@ interface PortalCard {
 interface PortalRecord {
   id: number;
   ida?: string;
-  status?: string;
+  status?: string | null;
   totals?: { total?: number; balance?: number; cash_state?: string };
   dt_created?: string;
   company?: string;
@@ -44,7 +44,11 @@ interface PortalRecord {
 /* ── helpers ── */
 const fmt = (n?: number) => formatCurrency(given(n));
 
-const statusColor = (s?: string) => {
+/** Counted as open: status 'open', or blank, which is an ordinary open document (Q828). A status the server
+ *  did not send (undefined) is not known to be blank. */
+const isOpen = (r: PortalRecord) => r.status !== undefined && ['', 'open'].includes((r.status ?? '').trim());
+
+const statusColor = (s?: string | null) => {
   if (!s) return 'var(--color-gray-400)';
   const lc = s.toLowerCase();
   if (lc === 'open' || lc === 'active') return 'var(--color-brand-500)';
@@ -151,7 +155,7 @@ const VendorDashboard: React.FC = () => {
         levelsKnown
           ? { title: 'Below Min', value: belowMin.length, subtitle: belowMin.length > 0 ? 'Needs replenishment' : 'All stocked' }
           : { title: 'Below Min', value: NOT_AVAILABLE },
-        { title: 'Open POs', value: purchases.filter(p => p.status === 'open').length },
+        { title: 'Open POs', value: purchases.filter(isOpen).length },
         { title: 'Total POs', value: purchases.length },
       ]} />
       {belowMin.length > 0 && (
@@ -207,7 +211,7 @@ const RepDashboard: React.FC = () => {
 
   if (loading) return <div className="wc-portal-loading">Loading...</div>;
 
-  const openOrders = orders.filter(o => o.status === 'open');
+  const openOrders = orders.filter(isOpen);
   // Aggregate of server-provided envelope values — no server-side aggregate available
   const totalSales = sumGiven(orders.map(o => o.totals?.total));
 

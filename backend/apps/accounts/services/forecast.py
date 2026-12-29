@@ -30,6 +30,8 @@ from typing import Optional
 from django.apps import apps as dj_apps
 from django.db.models import Sum
 
+from apps.transactions.services.validate_status import open_documents
+
 
 def _get_term_days(transaction) -> int:
     """Cash delay in days from the transaction's terms (a Term ida, else the company
@@ -180,7 +182,7 @@ def cash_flow_forecast(
 
     # ── Pipeline inflow: quotes × probability ──
     pipeline_quotes = Quote.objects.filter(
-        status__in=['planned', 'signoff-request', 'released', 'in-progress'],
+        open_documents('signoff-request'),
         probability__gt=0,
     ).values('id', 'probability', 'totals')
 
@@ -196,7 +198,7 @@ def cash_flow_forecast(
 
     # ── Committed inflow: orders expected to collect ──
     open_orders = Order.objects.filter(
-        status__in=['planned', 'released', 'in-progress'],
+        open_documents(),
     )
 
     committed_by_month: dict[str, Decimal] = {}
@@ -211,7 +213,7 @@ def cash_flow_forecast(
 
     # ── Purchase outflow: POs expected to pay ──
     open_purchases = Purchase.objects.filter(
-        status__in=['planned', 'released', 'in-progress'],
+        open_documents(),
     )
 
     purchases_by_month: dict[str, Decimal] = {}

@@ -25,6 +25,7 @@ from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast
 
 from apps.accounts.services.aging import age_group, days_late, company_today
+from apps.transactions.services.validate_status import open_documents
 
 
 #: The line for payables that name no payee, or a payee whose record is gone.
@@ -112,8 +113,8 @@ def aged_payables_report(
 
     # Open purchase totals per vendor
     open_po_qs = Purchase.objects.filter(
+        open_documents(),
         vendor_id__in=org_ids,
-        status__in=['planned', 'released', 'in-progress'],
     ).values('vendor_id').annotate(
         _total=Cast(KeyTextTransform('total', 'totals'), output_field=models.DecimalField(max_digits=18, decimal_places=6)),
     ).annotate(total=models.Sum('_total'))

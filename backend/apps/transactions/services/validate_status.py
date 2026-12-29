@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Optional
 
 from django.apps import apps as dj_apps
+from django.db.models import Q
 
 from apps.transactions.services.journal_blocks import NO_JOURNAL
 from apps.transactions.services.validate_transaction import ValidationResult
@@ -35,6 +36,21 @@ TERMINAL = {'complete', 'canceled', 'paid', 'void'}
 #: A document in one of these no longer stands: it is not counted, and it holds up nothing. The one list,
 #: spelled as the shipped status lists spell it (L2a-002: "void" here was "voided" there).
 GONE = ('void', 'delete', 'canceled')
+
+#: What the figures of open documents count (open orders, open purchases, the cash forecast): these, and a
+#: blank status, which is an ordinary open document (Bill, Q828). The one list; ask it through open_documents().
+OPEN = ('planned', 'released', 'in-progress')
+
+
+def status_or_blank(*statuses: str) -> Q:
+    """The documents with one of these statuses, or with none: null, empty or only spaces."""
+    return Q(status__in=statuses) | Q(status__isnull=True) | Q(status__regex=r'^\s*$')
+
+
+def open_documents(*also: str) -> Q:
+    """The open documents, for a figure that adds them up; ``also`` names any further status that figure counts."""
+    return status_or_blank(*OPEN, *also)
+
 
 #: 'new' is what a document is born with (core/services/defaults.SHIPPED_STATUS; Bill,
 #: 2026-12-10): it leaves for 'planned' or for anything 'planned' may.

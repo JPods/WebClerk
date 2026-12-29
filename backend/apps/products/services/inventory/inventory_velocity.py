@@ -18,6 +18,8 @@ from typing import Any, Dict, List, Optional
 from django.apps import apps as dj_apps
 from django.db.models import Sum, Count, Avg, Q
 
+from apps.transactions.services.validate_status import open_documents
+
 # ---------------------------------------------------------------------------
 # Optional import of existing inventory helpers — graceful fallback if absent
 # ---------------------------------------------------------------------------
@@ -89,14 +91,7 @@ def _po_exposure(
     Purchase = dj_apps.get_model("transactions", "Purchase")
     PurchaseLine = dj_apps.get_model("transactions", "PurchaseLine")
 
-    open_statuses = [
-        Purchase.STATUS_PLANNED,
-        Purchase.STATUS_RELEASED,
-        Purchase.STATUS_IN_PROGRESS,
-        Purchase.STATUS_HOLD,
-    ]
-
-    po_qs = Purchase.objects.filter(status__in=open_statuses)
+    po_qs = Purchase.objects.filter(open_documents(Purchase.STATUS_HOLD))
     if start_ms:
         po_qs = po_qs.filter(dt_created__gte=start_ms)
     if end_ms:

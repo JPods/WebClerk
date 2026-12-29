@@ -25,6 +25,7 @@ from django.db.models.functions import Cast
 
 from apps.accounts.services.aging import GROUPS, age_group, days_late, company_today
 from apps.accounts.services.finance_charges import charged_for, charges_by_row, receivables_config
+from apps.transactions.services.validate_status import open_documents
 
 
 def _to_date(dt) -> Optional[date]:
@@ -259,8 +260,8 @@ def aged_receivables_report(
 
     # Get open order totals per customer
     open_orders_qs = Order.objects.filter(
+        open_documents(),
         customer_id__in=org_ids,
-        status__in=['planned', 'released', 'in-progress'],
     ).values('customer_id').annotate(
         _total=Cast(KeyTextTransform('total', 'totals'), output_field=models.DecimalField(max_digits=18, decimal_places=6)),
     ).annotate(total=models.Sum('_total'))

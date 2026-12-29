@@ -23,6 +23,8 @@ from django.db.models import Sum, Count, Q, F, Avg
 from datetime import timezone as dt_timezone   # django.utils.timezone.utc was removed in Django 5
 from django.utils import timezone
 
+from apps.transactions.services.validate_status import status_or_blank
+
 logger = logging.getLogger(__name__)
 
 
@@ -138,15 +140,15 @@ def _get_dso_current() -> Dict[str, Any]:
         org_type='customer', is_active=True, )
     total_ar = sum((_figure(cust, 'balances', 'due') for cust in customers), Decimal('0'))
 
-    # Credit sales last 90 days — invoices with status released or complete
+    # Credit sales last 90 days — invoices released, complete, or with no status (Bill, Q828)
     ninety_days_ago = timezone.now() - timedelta(days=90)
     ninety_days_ago_ms = int(ninety_days_ago.timestamp() * 1000)
 
     from common.json_lookups import totals_total
     credit_sales = Invoice.objects.filter(
+        status_or_blank('released', 'complete'),
         invoice_type='invoice',
         is_active=True,
-        status__in=['released', 'complete'],
         dt_created__gte=ninety_days_ago_ms,
     ).annotate(_total=totals_total()).aggregate(total=Sum('_total'))
 

@@ -54,4 +54,19 @@ describe('PortalDashboard', () => {
     expect(row('1002-so')).toBe('1002-soopen');
     expect(row('1001-so')).toContain('$10.00');
   });
+
+  it('a blank status counts as open; a status that did not come, or a closed one, does not (Q828)', async () => {
+    const rows = [{ id: 1, status: 'open' }, { id: 2, status: '' }, { id: 3, status: null }, { id: 4 }, { id: 5, status: 'complete' }];
+    role = 'rep';
+    data.order = rows;
+    const { unmount } = render(<PortalDashboard />);
+    expect(await screen.findByText('Open Orders')).toBeTruthy();
+    expect(card('Open Orders')).toBe('Open Orders3');
+    unmount();
+    role = 'vendor';
+    data.purchase = rows;
+    render(<PortalDashboard />);
+    expect(await screen.findByText('Open POs')).toBeTruthy();
+    expect(card('Open POs')).toBe('Open POs3');
+  });
 });
