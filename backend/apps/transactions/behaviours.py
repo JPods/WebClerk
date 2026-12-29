@@ -22,6 +22,7 @@ from apps.core.services.door import Refused
 from apps.transactions.services.party_fill import take_company_blocks, take_party, take_party_from, take_exchange_rate
 from apps.transactions.services.reprice import reprice_lines
 from apps.transactions.services.browser_totals import check_preview
+from apps.transactions.services.journal_blocks import NO_JOURNAL, PLANNED, SIGNOFF_REQUEST
 
 logger = logging.getLogger(__name__)
 
@@ -214,6 +215,9 @@ class CashBehaviour(ModelBehaviour):
     SETTLED_FIELDS = frozenset({'purpose', 'status', 'type', 'gateway_transaction_id',
                                 'gateway_payment_intent_id', 'amount', 'fee_amount',
                                 'invoice', 'receipt', 'purchase'})
+    #: What a person wrote to say wait. Leaving one for released moves no money, so it is let through on a
+    #: settled Cash too: posting a planned one releases it, and a hold has its way out (Bill, Q826, Q827).
+    WAITING = frozenset({PLANNED, NO_JOURNAL, SIGNOFF_REQUEST})
     #: Whose money it is and what kind, which the application copied when it was made: moved while one
     #: stands, one customer's invoice is paid by another's cash, or a write-off reads as money.
     APPLIED_AS = frozenset({'customer', 'vendor', 'method'})
@@ -246,6 +250,11 @@ class CashBehaviour(ModelBehaviour):
     def _is_adjustment(cash) -> bool:
         from apps.transactions.services.cash.cash_pending import ADJUSTMENT_METHODS
         return (cash.method or '') in ADJUSTMENT_METHODS
+
+    def _let_go(self, ctx: HookContext) -> frozenset:
+        """{'status'} when this save only takes the Cash from waiting to released (WAITING)."""
+        was = str(ctx.was.get('status') or '').strip().lower()
+        return frozenset({'status'}) if was in self.WAITING and ctx.obj.status == 'released' else frozenset()
 
     def before_save(self, ctx: HookContext) -> None:
         # The party comes from the document when the save names only the document, so a Cash is
@@ -285,12 +294,13 @@ class CashBehaviour(ModelBehaviour):
                           f'Cash {ctx.obj.pk} is applied to {on}: its {", ".join(moved)} cannot change while it is. '
                           f'Unapply it first, change it, and apply it again.',
                           {'fields': moved, 'applications': [p.pk for p in standing]})
-        if ctx.is_update and ctx.changed & self.SETTLED_FIELDS and self._settled(ctx.obj):
+        settled = ctx.changed & self.SETTLED_FIELDS - self._let_go(ctx)
+        if ctx.is_update and settled and self._settled(ctx.obj):
             raise Refused(409, 'cash_settled',
                           f'Cash {ctx.obj.pk} has been charged or applied; '
-                          f'{", ".join(sorted(ctx.changed & self.SETTLED_FIELDS))} move only '
+                          f'{", ".join(sorted(settled))} move only '
                           f'through its commands (pay, refund) and the cash door.',
-                          {'fields': sorted(ctx.changed & self.SETTLED_FIELDS)})
+                          {'fields': sorted(settled)})
         if getattr(ctx.obj, 'purpose', None) == 'connection-payservice':
             # A fully populated record except the money: amount and fee arrive only through pay,
             # held in metadata.payservice until the gateway succeeds (Bill, 2026-09-26).
