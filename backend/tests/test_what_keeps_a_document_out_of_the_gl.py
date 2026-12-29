@@ -190,14 +190,19 @@ def test_a_refund_with_no_answer_leaves_its_payment_postable(admin):
     assert _post(admin, 'cash', cash)['created'] == 2 and cash.dt_journaled and cash.status == 'refund-unknown'
 
 
-def test_a_charge_with_no_answer_posts_nothing_for_it_holds_no_money(admin):
-    """No block by its status, as refund-unknown: a payment in flight has no amount to post, and is not stamped."""
+@pytest.mark.parametrize('status,says', [('charge-unknown', 'Settle charge'), ('processing', 'Settle charge'),
+                                         ('new', 'has not been charged')])
+def test_a_card_payment_with_no_money_yet_is_refused_in_words(admin, status, says):
+    """No block by its status, as refund-unknown: it has no amount to post, and is not stamped. The Journalize page
+    showed the word skipped_payservice, and the command answered that it had posted 0 rows."""
     cash = Cash.objects.create(type='cash-in', amount=0, method='card', gateway='spreedly', purpose='connection-payservice',
-                               status='charge-unknown', metadata={'payservice': {'charge': '25'}})
+                               status=status, metadata={'payservice': {'charge': '25'}})
     assert journal_blocks.blocked_by(cash, 'cash') == ''
-    out = run_command(admin, 'journalize', 'cash', cash.pk, {})
-    cash.refresh_from_db()
-    assert (out['created'], out['status']) == (0, 'skipped_payservice') and not cash.dt_journaled and not GlJournal.objects.filter(source_model='cash', source_id=cash.pk).exists()
+    [row] = unposted('cash')['rows']
+    assert says in row['waiting'] and 'no money to post' in row['waiting'] and 'payservice' not in row['waiting']
+    refused = _refused(admin, 'cash', cash)
+    assert (refused.status, refused.code, refused.message) == (409, 'card_not_charged', row['waiting'])
+    assert 'Journalized' not in json.dumps(cash.comments)
 
 
 # ── a sign-off is waited for, and let go by a person (Bill, Q827) ──

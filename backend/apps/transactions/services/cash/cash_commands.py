@@ -183,6 +183,16 @@ CHARGE_UNKNOWN = 'charge-unknown'
 CHARGE_OUT = ('processing', CHARGE_UNKNOWN)
 
 
+def uncharged_coaching(cash) -> str:
+    """Why a card payment that holds no money yet is not journalized, and what to do about it."""
+    if cash.status in CHARGE_OUT:
+        return (f'The card charge has no answer yet, so there is no money to post. Settle it first: look up order '
+                f'wc3-{cash.pk} with the card processor and record what it shows with Workflow > Settle charge, then '
+                f'journalize.')
+    return ('The card has not been charged, so there is no money to post. Finish the card payment, then journalize; or '
+            'delete this cash record if no payment is coming.')
+
+
 def _refuse_a_second_charge(cash, invoice) -> None:
     """No card payment of an invoice while another one's outcome is not recorded, from any Cash: the card may have been
     charged already (audit M3; Bill's ruling for refunds, Q789, applied to charges). pay holds the invoice's row."""

@@ -704,12 +704,13 @@ def journalize_cash(cash_id: int) -> dict:
     if _cash_posted_and_not_reversed(GlJournal, cash_id):
         return {'created': 0, 'error': 'Already journalized'}
 
+    if journal_blocks.blocked_by(cash, 'cash'):
+        return _held(cash, 'cash')
     # A card payment in flight (connection-payservice) holds its amount in metadata.payservice
     # until the gateway says yes: it is not a zero-amount cash, it is not yet anything (Fable).
     if getattr(cash, 'purpose', '') == 'connection-payservice':
-        return {'created': 0, 'status': 'skipped_payservice', 'cash_ida': cash.ida}
-    if journal_blocks.blocked_by(cash, 'cash'):
-        return _held(cash, 'cash')
+        from apps.transactions.services.cash.cash_commands import uncharged_coaching
+        return {'created': 0, 'status': 'skipped_payservice', 'cash_ida': cash.ida, 'error': uncharged_coaching(cash)}
 
     # H10: Zero-amount cash auto-complete without GL (WC2 GL_JrnlCash rule)
     # Adjusting entries, memo credits — mark as journalized immediately.

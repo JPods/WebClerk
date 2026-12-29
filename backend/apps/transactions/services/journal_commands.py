@@ -120,7 +120,8 @@ def journalize(ctx) -> Dict[str, Any]:
         result = post(ctx.obj.pk)
     if result.get('error'):
         error = result['error']
-        code = ('already_journalized' if error == 'Already journalized' else
+        code = ('card_not_charged' if result.get('status') == 'skipped_payservice' else
+                'already_journalized' if error == 'Already journalized' else
                 'nothing_received' if error.startswith('Nothing received') else
                 'nothing_to_journalize' if error.startswith('Nothing to journalize') else 'journalize_failed')
         raise Refused(400 if code == 'journalize_failed' else 409, code, error, ctx.obj.pk)
