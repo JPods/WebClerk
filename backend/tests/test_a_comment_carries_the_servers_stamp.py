@@ -97,3 +97,30 @@ def test_what_came_over_a_connection_keeps_its_writer_and_no_address_in_public(o
     kept = settle_sent(SimpleNamespace(kind='sync', user=None), theirs, {})
     assert kept['process'] == theirs['process'] and 'source' not in kept['public'][0] and '@' not in kept['public'][0]['user']
     assert kept['public'][0]['time'] == 'Jan 1, 2026' and kept['public'][1]['time']
+
+
+def test_a_line_that_looks_emailed_is_an_ordinary_comment(actor, order):
+    _refused(actor, order, {'public': [EMAILED]}, 'source')                      # on a document never emailed
+    typed, = _save(actor, order, {'public': [{'mgs': EMAILED['mgs']}]})['public']
+    assert 'source' not in typed and _save(actor, order, {'public': []})['public'] == []
+
+
+def test_the_servers_own_emailed_line_stays(actor, order):
+    append_comment(order, 'public', 'Emailed: Order, to Real Buyer', source='email', data={'dt': 5})
+    Order.objects.filter(pk=order.pk).update(comments=order.comments)
+    real, = order.comments['public']
+    _refused(actor, order, {'public': [real, EMAILED]})
+    _refused(actor, order, {'process': [real], 'public': []})                    # not moved to another channel either
+    for sent in ([], [{**real, 'mgs': 'Emailed: another'}], [{'mgs': real['mgs']}]):
+        assert _save(actor, order, {'public': sent})['public'] == [real]
+    mine = _save(actor, order, {'public': [{'mgs': 'before'}, real, {'mgs': 'after'}]})['public']
+    assert [e['mgs'] for e in mine] == ['before', real['mgs'], 'after'] and mine[1] == real
+
+
+def test_a_copy_keeps_who_wrote_what_and_does_not_say_it_was_emailed(actor, order):
+    append_comment(order, 'public', 'Emailed: Order, to Real Buyer', source='email', data={'dt': 5})
+    append_comment(order, 'public', 'call first')
+    Order.objects.filter(pk=order.pk).update(comments=order.comments)
+    run_command(actor, 'clone', 'order', order.pk, {'include_children': True})
+    copy = Order.objects.exclude(pk=order.pk).get()
+    assert copy.comments['public'] == [order.comments['public'][1]]

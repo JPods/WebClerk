@@ -238,6 +238,12 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
     for line, cost in zip(lines, costs):
         if cost is not None:
             line['cost'] = cost
+    ours = {'refs': refs}
+    if isinstance(values.get('comments'), dict):
+        # Who wrote each and when stay as they were; that the source was emailed is not so of the copy.
+        from apps.core.services.comment_stamp import EMAIL
+        ours['comments'] = {channel: [e for e in said if not (isinstance(e, dict) and e.get('source') == EMAIL)]
+                            if isinstance(said, list) else said for channel, said in values.pop('comments').items()}
     with transaction.atomic():
         made = new_record(actor, model_key, {k: values[k] for k in requires if k in values})
         record_id = getattr(made, 'obj_id', None)
@@ -246,7 +252,7 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
         if lines:
             payload['lines'] = lines
         result = save_record(actor, payload, model_key=model_key, record_id=record_id,
-                             expected_version=obj.version, server_set={'refs': refs},
+                             expected_version=obj.version, server_set=ours,
                              lines_cost_is_servers=servers_cost)
         obj.refresh_from_db()
         not_saved = set(getattr(result.obj, '_not_saved', None) or []) | set(offered_out)
