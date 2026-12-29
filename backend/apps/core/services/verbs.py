@@ -155,6 +155,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'lock': _command('lock'),                   # a person locks a document (Bill, 2026-09-29)
     'unlock': _command('unlock'),               # an admin or superuser lifts it
     'totals': _command('totals'),               # what a document's unsaved edits will total; writes nothing
+    'adjustment_preview': _command('adjustment_preview'),   # workorder~adjustment_preview: what an inventory adjustment moves and posts; writes nothing (Q847)
     'journal_preview': _command('journal_preview'),   # the journal entry a document makes; writes nothing
     # A model's calculated fields, on its definition (a wc:model Setting): define or remove one,
     # and what one can be made of (Bill, 2026-11-01; services/calculated.py).
@@ -477,7 +478,7 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'email_document', 'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'charge_preview', 'refund_preview', 'applied', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
+NO_PROCESS_NOTE = frozenset({'email_document', 'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'charge_preview', 'refund_preview', 'adjustment_preview', 'applied', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
                              'journalize', 'unjournalize', 'force_balance', 'reverse_entry'})
 
 

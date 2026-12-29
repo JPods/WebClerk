@@ -538,6 +538,8 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
         ('build', 'Build'),
         ('consume', 'Consume'),
         ('scrap', 'Scrap'),
+        # An inventory adjustment's line, on a count workorder: what the item should be. It moves at Complete.
+        ('restate', 'Restate'),
     ]
     line_type = models.CharField(max_length=20, choices=LINE_TYPE_CHOICES, default='product', db_index=True)
 

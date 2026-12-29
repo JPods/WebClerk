@@ -212,7 +212,7 @@ def _write(line, item_id: int, deltas: Dict[str, float], *, reason: str, layer=N
         # with what the layers gave (consumed) filled in there.
         event = {'id': uuid.uuid4().hex, 'kind': reason, 'dt': int(time.time() * 1000),
                  'by': _by(line), 'qty': deltas['on_hand']}
-    elif (getattr(line, 'line_type', None) in PRODUCTION_TYPES and line._meta.model_name == 'workorderline'
+    elif (getattr(line, 'line_type', None) in (*PRODUCTION_TYPES, 'restate') and line._meta.model_name == 'workorderline'
           and ('on_hand' in deltas or event_extra is not None)):
         # Only Complete's stock moves are events; the build line's on_wo commitment is not.
         # A build's line at Complete: its event is what it made or used (qty signed) and, filled in
@@ -336,6 +336,11 @@ def _refuse_correction(line, *, deleted: bool) -> None:
     header = line.parent
     if header is None or _header_model_name(header) != 'workorder' or getattr(header, 'kind', '') != 'count':
         return
+    from apps.transactions.services import inventory_adjustment
+    if not deleted and getattr(line, '_loaded', None) is None:
+        inventory_adjustment.refuse_mixed(line)
+    if getattr(line, 'line_type', None) == inventory_adjustment.RESTATE:
+        return inventory_adjustment.refuse_line(line, deleted=deleted)
     if deleted:
         if is_correction(line) and any(isinstance(e, dict) for e in (line.events or [])):
             raise Refused(409, 'count_recorded',
@@ -344,8 +349,8 @@ def _refuse_correction(line, *, deleted: bool) -> None:
         return
     if getattr(line, 'line_type', None) not in CORRECTION_TYPES:
         raise Refused(400, 'count_line_type',
-                      "A count workorder's lines are line_type 'count' (what was counted) or "
-                      "'adjust' (a change, with its reason in comments.process).", {'line_id': line.pk})
+                      "A count workorder's lines are line_type 'count' (what was counted), "
+                      "'adjust' (a change, with its reason in comments.process) or 'restate' (what the item should be).", {'line_id': line.pk})
     from apps.transactions.models.base_line_model import line_item_id
     if not _is_tracked(line_item_id(line)):
         raise Refused(400, 'item_not_tracked', 'This item holds no stock (not tracked); it cannot be counted.',

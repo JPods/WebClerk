@@ -81,6 +81,20 @@ def unit_of_work():
                 _PENDING.set({})        # never left for the next unit on this thread
 
 
+@contextmanager
+def undone():
+    """An edit made to see what it comes to, then rolled back. What it marked is dropped with it: left for the
+    unit to do, it would write the documents a preview only looked at."""
+    from django.db import transaction
+    marked = dict(_PENDING.get() or {})
+    try:
+        with transaction.atomic():
+            yield
+            transaction.set_rollback(True)
+    finally:
+        _PENDING.set(marked)
+
+
 def flush() -> None:
     """Do the marked work now, still inside the unit and its transaction.
 

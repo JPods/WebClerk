@@ -15,10 +15,20 @@ from common.schemas.envelopes import (
 from common.schemas.transaction_envelopes import TransactionSignoff
 
 
+class AdjustmentDefaults(BaseModel):
+    """What an inventory adjustment's lines take when they name none (services/inventory_adjustment.py)."""
+    reason: str = ''
+    account: str = ''
+
+    class Config:
+        extra = 'forbid'
+
+
 class WorkorderConfig(ConfigBase):
     """WorkOrder config. Signoff written by validate_status.py."""
     signoff: Optional[TransactionSignoff] = None
     opening: Optional[bool] = None      # a count that opens the stock: posts to opening equity (journalize_workorder)
+    adjustment: Optional[AdjustmentDefaults] = None
 
 
 class WorkorderMetadata(MetadataBase):

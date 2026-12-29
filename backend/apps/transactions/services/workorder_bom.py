@@ -26,6 +26,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from apps.core.services.door import Refused
+from apps.transactions.services import inventory_adjustment
 
 PRODUCTION_TYPES = ('build', 'consume', 'scrap')
 
@@ -220,6 +221,8 @@ def complete(ctx) -> Dict[str, Any]:
     from apps.transactions.services.line_door import _is_tracked, _stock_warehouse
 
     wo = ctx.obj
+    if getattr(wo, 'kind', '') == 'count':
+        return inventory_adjustment.complete(ctx)
     lines = _lines(wo)
     _refuse_production_state(wo, lines)
     others = [l for l in lines if l.line_type not in PRODUCTION_TYPES]
@@ -458,6 +461,8 @@ def register() -> None:
     register_command('workorder', 'expand', expand, says=('workorder_id', 'line_id', 'depth', 'lines_created'), posts=('item',))
     from apps.core.services.verbs import Holds
     register_command('workorder', 'complete', complete, says=('workorder_id', 'lines_applied', 'messages'),
-                     holds={'made': Holds('workorder_line', says=('line_id', 'layer_id'))},
+                     holds={'made': Holds('workorder_line', says=('line_id', 'layer_id')),
+                            'adjustment': Holds('workorder', says=('debits', 'credits', 'posted'),
+                                                holds={'accounts': inventory_adjustment.accounts_part()})},
                      # a part taken short opens an Action (inventory_layers._create_deficit_alert)
-                     posts=('inventory_layer', 'products.inventorymovement', 'item', 'action'))
+                     posts=('inventory_layer', 'products.inventorymovement', 'item', 'action', 'gl_journal'))

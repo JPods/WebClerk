@@ -820,6 +820,20 @@ def receipt_payable(lines) -> Decimal:
                 if float((l.quantity or {}).get('active') or 0) > 0), Decimal('0')).quantize(Decimal('0.01'))
 
 
+def _shortage_filled(move, document: str):
+    """(account, value, used_by) of stock that filled a shortage (inventory_layers.fill_deficits): what was shipped or used
+    before it was there costs what its layer does. If the document that took it short already posted it at the shortage's
+    cost, only the difference is left."""
+    fill = move.metadata['deficit_fill']
+    landed = Decimal(str(((move.inventory_layer.cost if move.inventory_layer else {}) or {}).get('landed') or 0))
+    unit = landed - Decimal(str(fill['unit_cost'])) if fill.get('short_posted') else landed
+    used_by = f'{document} filling shortage #{fill["deficit_id"]}'
+    item_gls = _get_item_gls(move.item_id) if move.item_id else {}
+    target = {'cogs': item_gls.get('cogs') or _role('cost_of_goods_sold', used_by),
+              'wip': _role('work_in_process', used_by), 'scrap': _role('scrap', used_by)}[fill['target']]
+    return target, (Decimal(str(fill['qty'])) * unit).quantize(Decimal('0.01')), used_by
+
+
 @answers_unbalanced('receipt')
 def journalize_receipt(receipt_id: int, post_unallocated: bool = False) -> dict:
     """Journalize a received receipt: payables from the receipt, inventory from its layers
@@ -903,18 +917,10 @@ def journalize_receipt(receipt_id: int, post_unallocated: bool = False) -> dict:
         parent_model='receiptline', parent_id__in=[l.pk for l in lines],
         movement_type=InventoryMovement.MOVEMENT_ISSUE, metadata__has_key='deficit_fill', dt_journaled=0))
     for move in fills:
-        fill = move.metadata['deficit_fill']
-        qty = Decimal(str(fill['qty']))
-        landed = Decimal(str(((move.inventory_layer.cost if move.inventory_layer else {}) or {}).get('landed') or 0))
-        unit = landed - Decimal(str(fill['unit_cost'])) if fill.get('short_posted') else landed
-        value = (qty * unit).quantize(Decimal('0.01'))
+        target, value, used_by = _shortage_filled(move, f'receipt {receipt.ida}')
         if not value:
             continue
-        item_gls = _get_item_gls(move.item_id) if move.item_id else {}
-        used_by = f'receipt {receipt.ida} filling shortage #{fill["deficit_id"]}'
-        target = {'cogs': item_gls.get('cogs') or _role('cost_of_goods_sold', used_by),
-                  'wip': _role('work_in_process', used_by), 'scrap': _role('scrap', used_by)}[fill['target']]
-        inv_account = item_gls.get('inventory') or _role('inventory', used_by)
+        inv_account = (_get_item_gls(move.item_id) if move.item_id else {}).get('inventory') or _role('inventory', used_by)
         debit, credit = (target, inv_account) if value > 0 else (inv_account, target)
         rows.append((debit, abs(value), Decimal('0'), 'general', str(move.pk)))
         rows.append((credit, Decimal('0'), abs(value), 'general', str(move.pk)))
@@ -1024,28 +1030,41 @@ def journalize_workorder(workorder_id: int) -> dict:
         gls = _get_item_gls(item_id) if item_id else {}
         return gls.get('inventory') or _role('inventory', used_by)
 
-    rows = []    # (account, debit, credit, event_id)
+    rows = []    # (account, debit, credit, event_id, note)
 
-    def _pair(debit_account, credit_account, value, event_id):
+    def _pair(debit_account, credit_account, value, event_id, note=''):
         value = Decimal(str(value)).quantize(Decimal('0.01'))
         if value < 0:
             debit_account, credit_account, value = credit_account, debit_account, -value
         if value:
-            rows.append((debit_account, value, Decimal('0'), event_id))
-            rows.append((credit_account, Decimal('0'), value, event_id))
+            rows.append((debit_account, value, Decimal('0'), event_id, note))
+            rows.append((credit_account, Decimal('0'), value, event_id, note))
 
     # A movement names the line that caused it; an opening's layers name the workorder itself.
     from django.db.models import Q
     movements = list(InventoryMovement.objects.select_related('inventory_layer').filter(
         Q(parent_model='workorderline', parent_id__in=list(lines)) |
         Q(parent_model='workorder', parent_id=wo.pk), dt_journaled=0))
+    restated: dict = {}
     for move in movements:
         line = lines.get(move.parent_id) if move.parent_model == 'workorderline' else None
+        if line is not None and line.line_type == 'restate':
+            if (move.metadata or {}).get('deficit_fill'):
+                target, value, _ = _shortage_filled(move, used_by)
+                _pair(target, _inventory(move.item_id), value, str(move.pk), f'fills a shortage: {line.adjustment["reason"]}')
+            else:
+                restated.setdefault(line.pk, []).append(move)
+            continue
         unit = Decimal(str(((move.inventory_layer.cost if move.inventory_layer else {}) or {}).get('landed') or 0))
         value = Decimal(str(move.quantity)) * unit          # + into stock, - out of stock
         inv = _inventory(move.item_id)
         other = count_other if is_count else (scrap if line is not None and line.line_type == 'scrap' else wip)
         _pair(inv, other, value, str(move.pk))
+    # An adjustment's line (services/inventory_adjustment.py): what it did to the stock's value, as one pair against
+    # the account the line names, with its reason.
+    for pk, moves in restated.items():
+        value = sum((Decimal(str(m.quantity)) * Decimal(str((m.inventory_layer.cost or {}).get('landed') or 0)) for m in moves), Decimal('0'))
+        _pair(_inventory(moves[0].item_id), lines[pk].adjustment['account'], value, f'line-{pk}', lines[pk].adjustment['reason'])
 
     posted = _standing_event_ids(GlJournal, wo.pk, 'workorder')
     labor = None
@@ -1075,7 +1094,7 @@ def journalize_workorder(workorder_id: int) -> dict:
         # unit cost, or a part costed differently from what the build carried.
         held = sum(((r.debit or 0) - (r.credit or 0)) for r in GlJournal.objects.filter(
             source_id=wo.pk, source_model__in=('workorder', 'workorder_reversal'), account=wip))
-        held = Decimal(str(held)) + sum((d - c for a, d, c, _ in rows if a == wip), Decimal('0'))
+        held = Decimal(str(held)) + sum((d - c for a, d, c, *_ in rows if a == wip), Decimal('0'))
         if held.quantize(Decimal('0.01')) and 'wip-variance' not in posted:
             _pair(_role('inventory_cost_variance', used_by), wip, held, 'wip-variance')
 
@@ -1104,8 +1123,8 @@ def journalize_workorder(workorder_id: int) -> dict:
         post([dict(ida=ida, account=account,
                    debit=float(debit) if debit else None, credit=float(credit) if credit else None,
                    source='automation', type='inventory', source_id=wo.pk, source_model='workorder',
-                   event_id=event_id)
-              for account, debit, credit, event_id in rows])
+                   event_id=event_id, note=note[:255])
+              for account, debit, credit, event_id, note in rows])
         InventoryMovement.objects.filter(pk__in=[m.pk for m in movements]).update(dt_journaled=now)
         # The workorder is journalized: its lines are locked like any journalized document's, and
         # unjournalize reverses it. A further count goes on a new count workorder.

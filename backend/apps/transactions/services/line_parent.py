@@ -129,7 +129,7 @@ def children_active_sum(line: Any) -> Optional[float]:
     if name == 'workorderline':
         events = [e for e in (getattr(line, 'events', None) or []) if isinstance(e, dict)]
         line._child_count = len(events)
-        if getattr(line, 'line_type', None) in ('count', 'adjust'):
+        if getattr(line, 'line_type', None) in ('count', 'adjust', 'restate'):
             # A correction is done once recorded: its remaining is 0, not active − Σ event qty
             # (an event's qty is the stock it moved, not work done — §16c.2).
             quantity = line.quantity if isinstance(line.quantity, dict) else {}

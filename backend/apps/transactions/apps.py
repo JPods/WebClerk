@@ -49,6 +49,9 @@ class TransactionsConfig(AppConfig):
         # Production workorders: expand and complete (services/workorder_bom.py).
         from .services import workorder_bom
         workorder_bom.register()
+        # The inventory adjustment: its preview (services/inventory_adjustment.py); complete is the workorder's own.
+        from .services import inventory_adjustment
+        inventory_adjustment.register()
 
         # Unjournalize: kept, and glaring (services/journal_commands.py, plan §16d).
         from .services import journal_commands

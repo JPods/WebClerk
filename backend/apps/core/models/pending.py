@@ -609,6 +609,11 @@ class Pending(CoreModel):
                     from apps.transactions.models import WorkOrderLine
                     # .update(): the line's own save would run its door again inside this apply.
                     WorkOrderLine.objects.filter(pk=doc_id).update(inventory_layer=layer)
+                if spec.get('fill_short'):
+                    # On hand was below 0: what comes in fills the shortages first, as a receipt's does.
+                    from apps.products.services.inventory.inventory_layers import fill_deficits
+                    layer.refresh_from_db()
+                    fill_deficits(layer, parent_model=doc_type, parent_id=doc_id)
             elif spec.get('found_shrink'):
                 left = _shrink_own(Decimal(str(spec['found_shrink'])), 'found')
                 if left > 0:

@@ -46,6 +46,8 @@ class WorkOrderLine(BaseExecLineModel):
         blank=True,
         help_text="Layer created for stock this line found",
     )
+    # What an inventory adjustment's line (restate) says the item should be: services/inventory_adjustment.py.
+    adjustment = models.JSONField(default=dict, blank=True, help_text="New quantity, new cost, reason and account")
 
     def __str__(self):
         return f"WorkOrderLine {self.id} on workorder {self.workorder_id}"
@@ -70,6 +72,9 @@ class WorkOrderLine(BaseExecLineModel):
         for the warehouse review, action 31277.)"""
         from apps.transactions.services.line_door import is_correction
         self._sign_by_type()
+        if kwargs.get('update_fields') is None or 'adjustment' in kwargs['update_fields']:
+            from apps.transactions.services import inventory_adjustment
+            inventory_adjustment.settle(self)
         was = None if self._state.adding else (getattr(self, '_loaded', None) or {}).get('active')
         if self.line_type == 'count' and is_correction(self):
             quantity = dict(self.quantity) if isinstance(self.quantity, dict) else {}

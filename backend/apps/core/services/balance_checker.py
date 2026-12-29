@@ -593,7 +593,10 @@ def check_gl_inventory() -> tuple[list, dict]:
     InventoryMovement = dj_apps.get_model('products', 'InventoryMovement')
     from apps.core.models import Pending
     from apps.core.models.pending import DEFICIT_PURPOSE
-    accounts = list(GlAccount.objects.filter(used_for='inventory').values_list('ida', flat=True))
+    from apps.accounts.services.chart import role_account
+    # The shelf's accounts. Work in process is what left the shelf and is not back on it, so no layer holds it.
+    accounts = list(GlAccount.objects.filter(used_for='inventory').exclude(
+        ida=role_account('work_in_process', required=False)).values_list('ida', flat=True))
     gl = sum((_d(d) - _d(c) for d, c in GlJournal.objects.filter(account__in=accounts)
               .values_list('debit', 'credit')), Decimal('0'))
     layers = sum((_d(q) * _d((cost or {}).get('landed')) for q, cost in InventoryMovement.objects
