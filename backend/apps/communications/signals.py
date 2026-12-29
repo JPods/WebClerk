@@ -58,7 +58,9 @@ def _refresh(contact_id, *, login: bool = False, given: str = '') -> bool:
     contact's own sync finds the edited record instead of recreating the old address.
 
     A login with no address (Q812) takes only ``given``, the address this save has just put on it:
-    whoever gave it was asked by refuse_login_move. True when the login is left with none.
+    whoever gave it was asked by refuse_login_move. True when the login is left with none, which the
+    last way in as a superuser or an admin never is: whoever's verb is running is refused, and the door's
+    transaction takes the write back (save_view.last_sign_in_denial).
     """
     if not contact_id:
         return False
@@ -79,11 +81,22 @@ def _refresh(contact_id, *, login: bool = False, given: str = '') -> bool:
         if kept and not contact.email:
             address = given or None
         lost = bool(kept and contact.email and not address)
+        if lost:
+            refuse_the_last_way_in(contact)
         if (address or '').lower() != (contact.email or '').lower():
             contact.email = address
             fields.append('email')
     contact.save(update_fields=fields)               # Contact.save rebuilds the cache
     return lost
+
+
+def refuse_the_last_way_in(contact) -> None:
+    """Asked of every verb, whoever runs it. Nobody acting (our own commands and tasks) is not judged."""
+    from apps.core.services.door import Refused, acting_actor
+    from apps.core.views.save_view import last_sign_in_denial
+    why = last_sign_in_denial(contact) if acting_actor() is not None else ''
+    if why:
+        raise Refused(409, 'last_sign_in_address', why, {'field': 'email', 'contact_id': contact.pk})
 
 
 def login_contacts_moved(instance, *, deleting: bool = False) -> list:

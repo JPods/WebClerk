@@ -150,6 +150,9 @@ class ContactBehaviour(ModelBehaviour):
         if not ctx.is_update:
             return
         from apps.core.services.door import Refused
+        if 'email' in ctx.changed and not (ctx.obj.email or '').strip():
+            from apps.communications.signals import refuse_the_last_way_in
+            refuse_the_last_way_in(ctx.obj)
         self._old_links_die(ctx)
         self._other_addresses_are_shown(ctx)
         for role in CONTACT_ROLES:

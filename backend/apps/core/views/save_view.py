@@ -312,6 +312,30 @@ def last_superuser_denial(contact) -> str:
             'run manage.py add_owner at the server).')
 
 
+def last_sign_in_denial(contact) -> str:
+    """Why this contact's sign-in address may not be removed: nobody else could then sign in as a superuser, or
+    nobody as an admin (a superuser is one too). '' when somebody could: active, with an address and a password, and
+    a person, not an agent's login. The one reader, for the contact's own email and its Email record (review of
+    release/next-20261228, S2). Like last_superuser_denial, it reads the stored rows, whoever is asking."""
+    from django.db.models import Q
+    from apps.core.services.agent_logins import is_agents_login
+    from apps.core.services.invitation import has_login
+    people = type(contact).objects.filter(is_active=True)
+    stored = people.filter(pk=contact.pk).first()
+    held = login_authority(stored) if stored else ''
+    if not held or is_agents_login(stored):
+        return ''
+    others = (people.exclude(pk=contact.pk).exclude(email=None).exclude(email='')
+              .filter(Q(is_superuser=True) | Q(role__icontains='superuser') | Q(role__icontains='admin')))
+    for other in others:
+        if login_authority(other) in ('superuser', held) and has_login(other) and not is_agents_login(other):
+            return ''
+    which = 'superuser' if held == 'superuser' else 'admin'
+    return (f'This is the sign-in address of the only {which} who can sign in to this installation, so it is not '
+            f'removed: nobody could sign in as {"a superuser" if held == "superuser" else "an admin"} again. To change '
+            f'it, type the new address in its place. To remove it, first make another {which} and have them sign in.')
+
+
 def contact_tick_box_denial(user, obj, was, is_update):
     """(field, why) for the first tick-box this save would change and this user may not, else None.
 

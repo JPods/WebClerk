@@ -24,6 +24,8 @@ runs it again whenever they want another superuser or have lost every way in. `m
   `--link` prints the one-time link to choose a new one. That is the way back in for an owner
   who forgot the password where no mail is set up. The old password works until the link is
   used, and stops working when it is.
+- A contact whose sign-in address was removed is found by its Email record: the address is its
+  login again, and a new password is chosen.
 - A superuser can also tick is_superuser on another contact from inside WebClerk; this command
   is for when nobody can.
 
@@ -73,7 +75,7 @@ class Command(BaseCommand):
         if not Contact.objects.exclude(role='agent').exists():
             self._fill(opts['data'], at_terminal)
 
-        contact = Contact.objects.filter(email__iexact=email).first()
+        contact = Contact.objects.filter(email__iexact=email).first() or self._by_email_record(email)
         if contact is None:
             first = (opts['first'] or ask('first', 'First name')).strip()
             last = (opts['last'] or ask('last', 'Last name')).strip()
@@ -86,7 +88,15 @@ class Command(BaseCommand):
                                    'Give the address of the person who owns this installation.')
             contact.is_superuser = contact.is_staff = contact.is_active = True
             contact.role = contact.role if contact.role in invitation.OWN_PEOPLE_ROLES else 'admin'
-            contact.save(update_fields=['is_superuser', 'is_staff', 'is_active', 'role'])
+            fields = ['is_superuser', 'is_staff', 'is_active', 'role']
+            if not contact.email:
+                # Its sign-in address was removed, and this one is still on its Email record. Whoever may write that
+                # record is not who is at this shell, so no password from before opens a superuser: a new one is chosen.
+                contact.email = email
+                contact.set_unusable_password()
+                fields += ['email', 'password']
+                self.stdout.write(f'Contact {contact.pk} had no sign-in address: {email} is it again. A new password is needed.')
+            contact.save(update_fields=fields)
             raise_with_emails(contact, EMPLOYEE_LEVEL)
             self.stdout.write(f'Contact {contact.pk} ({email}) is now a superuser, role {contact.role}.')
             if invitation.has_login(contact) and not opts['link']:
@@ -110,6 +120,16 @@ class Command(BaseCommand):
             return
         self._type_password(contact)
         self.stdout.write(f'Password set. {contact.name_first} signs in at {getattr(settings, "PORTAL_URL", "") or "the sign-in page"}.')
+
+    @staticmethod
+    def _by_email_record(email):
+        """The contact that has this address on an Email record and not as its login, or None."""
+        from apps.core.models import Contact
+        contact = Contact.objects.filter(emails__email__iexact=email).order_by('pk').first()
+        if contact is not None and contact.email:
+            raise CommandError(f'{email} is another address of contact {contact.pk}, who signs in as {contact.email}. '
+                               f'Run this again with {contact.email}, or with an address no contact has.')
+        return contact
 
     def _ask(self, _name, label):
         value = input(f'{label}: ').strip()
