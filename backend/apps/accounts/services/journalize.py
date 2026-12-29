@@ -967,61 +967,6 @@ def _standing_event_ids(GlJournal, source_id: int, source_model: str) -> set:
     return {event_id for pk, event_id in rows.values_list('id', 'event_id') if pk not in reversed_ids}
 
 
-def _posted_of_the_pair(wo) -> dict:
-    """{(line type, item, layer): [quantity, value]} still standing in the GL for a build and the negative workorders that
-    name it, wo's own aside: what the one undoes of the other is posted at the value the other posted, whatever the layer
-    costs since, so together they leave nothing in any account. Labor has no layer. Empty for a workorder that is neither."""
-    from django.db.models import Q
-    GlJournal = dj_apps.get_model('accounts', 'GlJournal')
-    InventoryMovement = dj_apps.get_model('products', 'InventoryMovement')
-    WorkOrderLine = dj_apps.get_model('transactions', 'WorkOrderLine')
-
-    def takes_back(line):
-        return line.line_type == 'build' and Decimal(str((line.quantity or {}).get('active') or 0)) < 0
-
-    of = wo.parent_id if wo.parent_model == 'workorder' and any(takes_back(l) for l in wo.lines.all()) else wo.pk
-    by_workorder = defaultdict(list)
-    for line in WorkOrderLine.objects.filter(Q(workorder_id=of) | Q(workorder__parent_model='workorder', workorder__parent_id=of)):
-        by_workorder[line.workorder_id].append(line)
-    lines = {l.pk: l for pk, own in by_workorder.items() if pk != wo.pk and (pk == of or any(takes_back(l) for l in own)) for l in own}
-    rows = GlJournal.objects.filter(source_id__in={l.workorder_id for l in lines.values()}, source_model='workorder').exclude(event_id='')
-    undone = set(GlJournal.objects.filter(reversal_of__in=rows.values('id')).values_list('reversal_of', flat=True))
-    worth = defaultdict(Decimal)
-    for pk, source_id, event_id, debit in rows.values_list('id', 'source_id', 'event_id', 'debit'):
-        if pk not in undone:
-            worth[source_id, event_id] += Decimal(str(debit or 0))
-    net = defaultdict(lambda: [Decimal('0'), Decimal('0')])
-
-    def add(key, quantity, value):
-        net[key][0] += quantity
-        net[key][1] += value if quantity > 0 else -value
-    for move in InventoryMovement.objects.filter(parent_model='workorderline', parent_id__in=list(lines), dt_journaled__gt=0):
-        line = lines[move.parent_id]
-        add((line.line_type, move.item_id, move.inventory_layer_id), Decimal(str(move.quantity)), worth[line.workorder_id, str(move.pk)])
-    for line in lines.values():
-        for event in line.events or []:
-            if isinstance(event, dict) and (line.workorder_id, event.get('id')) in worth and not event.get('consumed'):
-                add((line.line_type, _line_item(line), None), Decimal(str(event.get('qty') or 0)), worth[line.workorder_id, event['id']])
-    return net
-
-
-def _line_item(line):
-    from apps.transactions.models.base_line_model import line_item_id
-    return line_item_id(line)
-
-
-def _undoing(net: dict, key, quantity: Decimal, value: Decimal) -> Decimal:
-    """The value to post for a move of ``quantity`` now worth ``value``: as much of it as undoes what stands under this key
-    at what that posted, to the cent when it undoes the last of it, and the rest at its value now. Takes it off ``net``."""
-    stands, worth = net.get(key, (Decimal('0'), Decimal('0')))
-    if not quantity or stands * quantity >= 0:
-        return value
-    part = min(abs(quantity), abs(stands))
-    undone = -worth if part == abs(stands) else (-worth * part / abs(stands)).quantize(Decimal('0.01'))
-    net[key] = [stands + (part if quantity > 0 else -part), worth + undone]
-    return undone + value * (abs(quantity) - part) / abs(quantity)
-
-
 #: What a poster answers when the record is accounted for with nothing of value to post: a zero
 #: cash (auto_completed, the WC2 rule), a workorder whose work carried no value. The Journalize
 #: report shows such a row ready, noted "completes with no GL entry".
@@ -1049,8 +994,7 @@ def journalize_workorder(workorder_id: int) -> dict:
     Dr WIP / Cr labor applied at the cost its event carries; a part taken short (an open deficit) is
     Dr WIP (or scrap) / Cr inventory at the deficit's cost. Once the workorder is complete, what WIP
     still holds for it is a variance (Dr/Cr inventory cost variance). A negative workorder (Bill, Q840) moved
-    everything the other way, so its movements and labor carry the other sign and post the mirror, at the values the
-    workorder it names posted (_posted_of_the_pair).
+    everything the other way, so its movements and labor carry the other sign and post the mirror.
     Count: stock found is Dr inventory / Cr shrinkage, stock missing the reverse; an opening count
     credits opening-balance equity instead.
 
@@ -1096,13 +1040,10 @@ def journalize_workorder(workorder_id: int) -> dict:
     movements = list(InventoryMovement.objects.select_related('inventory_layer').filter(
         Q(parent_model='workorderline', parent_id__in=list(lines)) |
         Q(parent_model='workorder', parent_id=wo.pk), dt_journaled=0))
-    pair = {} if is_count else _posted_of_the_pair(wo)
     for move in movements:
         line = lines.get(move.parent_id) if move.parent_model == 'workorderline' else None
         unit = Decimal(str(((move.inventory_layer.cost if move.inventory_layer else {}) or {}).get('landed') or 0))
         value = Decimal(str(move.quantity)) * unit          # + into stock, - out of stock
-        if line is not None:
-            value = _undoing(pair, (line.line_type, move.item_id, move.inventory_layer_id), Decimal(str(move.quantity)), value)
         inv = _inventory(move.item_id)
         other = count_other if is_count else (scrap if line is not None and line.line_type == 'scrap' else wip)
         _pair(inv, other, value, str(move.pk))
@@ -1117,10 +1058,7 @@ def journalize_workorder(workorder_id: int) -> dict:
                 continue
             labor = labor or _role('labor_applied', used_by)
             # Its cost is signed: a negative workorder gives the labor back, and _pair turns the pair over.
-            # _undoing speaks of the item, + when it comes back; a cost is + when it is spent.
-            cost = -_undoing(pair, (line.line_type, _line_item(line), None), Decimal(str(event.get('qty') or 0)),
-                             -Decimal(str(event['cost'])))
-            _pair(scrap if line.line_type == 'scrap' else wip, labor, cost, event['id'])
+            _pair(scrap if line.line_type == 'scrap' else wip, labor, event['cost'], event['id'])
     for deficit in Pending.objects.filter(purpose=DEFICIT_PURPOSE, dt_processed=0,
                                           changes__parent_model='workorderline',
                                           changes__parent_id__in=list(lines)):
