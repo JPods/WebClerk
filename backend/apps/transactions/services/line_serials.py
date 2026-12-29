@@ -53,7 +53,8 @@ def serials_of(line, model_key: str):
 
 # ── a line gives its units up ──
 # Bill, 2026-12-29: "Unjournalized transations can be canceled, returning acted on items back to their original inventory and
-# other transaction states." For serial numbers that is the lead's best guess to Q860, not yet Bill's ruling: change it here.
+# other transaction states." For serial numbers he ruled it so (Q860, 2026-12-29: yes): a canceled receipt's units are gone, a voided
+# invoice's are available again with the warranty cleared. The rule is these functions; change it here.
 #   an invoice line's units go back to stock: available, nobody's, no warranty running (Serial.make_available)
 #   a receipt line's units, still only received, are deleted: the receipt that made them did not happen
 #   a receipt line's unit that has moved on (issued, returned, made available) stays, and so does the receipt (stuck)

@@ -1,7 +1,7 @@
 """Bill, 2026-12-29: "Unjournalized transations can be canceled, returning acted on items back to their original inventory and other
 transaction states." A serialized item's units are such a state (review of merged12, M1): a receipt that ends leaves no unit of its own
-behind, and an invoice that ends puts the units it shipped back in stock, with nobody's name and no warranty running. The lead's best
-guess to Q860; the behaviour is line_serials.give_up, stuck and held."""
+behind, and an invoice that ends puts the units it shipped back in stock, with nobody's name and no warranty running. Bill ruled it
+so (Q860, 2026-12-29); the behaviour is line_serials.give_up, stuck and held_again."""
 import pytest
 
 from apps.products.models import InventoryLayer, Item
