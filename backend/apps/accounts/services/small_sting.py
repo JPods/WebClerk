@@ -410,6 +410,7 @@ def reject_small_sting(actor: Actor, *, action_id=None, receipt_id=None, reason:
         totals['adjusted'] = totals.get('total') or 0
         receipt.totals = totals
         receipt.status = 'canceled'
+        receipt._reversed = True            # its journal was, just above: this is its reversal, not a cancel (ended.py)
         append_comment(receipt, 'process', f'Small-Sting rejected on review: {reason}',
                        user=actor.user_id, source='small_sting_review')
         receipt.save(update_fields=['totals', 'status', 'comments', 'dt_modified', 'version'])

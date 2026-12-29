@@ -1,6 +1,8 @@
 """Bill, Q834: "I do not think we should allow a posted receipt or the workorder for that receipt to be deleted, voided or
 canceled. They must be reversed." The refusal names the way back, and the way back is run here to the end: stock, what is
-owed and the GL at nothing."""
+owed and the GL at nothing. One that is not posted may be canceled, and gives its goods back (Bill, 2026-12-29:
+"Unjournalized transations can be canceled, returning acted on items back to their original inventory and other transaction
+states"): tests/test_a_document_that_ends_gives_back_what_it_did.py."""
 from collections import defaultdict
 
 import pytest
@@ -39,7 +41,7 @@ def _status(actor, document, status, **more):
     document.refresh_from_db()
 
 
-def _refusals(actor, document):
+def _refusals(actor, document, code='must_be_reversed'):
     """What each way of ending it answers; nothing of it may change."""
     kind, was, said = document._meta.model_name, document.status, []
     ways = [lambda s=s: _status(actor, document, s) for s in (*ENDS, *ALSO)] + [lambda: delete_record(actor, kind, document.pk)]
@@ -48,7 +50,7 @@ def _refusals(actor, document):
     for way in ways:
         with pytest.raises(Refused) as refused:
             way()
-        assert (refused.value.status, refused.value.code) == (409, 'must_be_reversed')
+        assert (refused.value.status, refused.value.code) == (409, code)
         said.append(refused.value.message)
     document.refresh_from_db()
     assert document.status == was
@@ -67,33 +69,29 @@ def _owed(vendor):
     return vendor.financial['vendor']['balances']['due']
 
 
-@pytest.mark.parametrize('posted', [False, True])
-def test_a_received_receipt_is_not_ended_and_is_told_how_it_is_reversed(admin, posted):  # noqa: F811
+def test_a_journalized_receipt_is_not_ended_and_is_told_how_it_is_reversed(admin):  # noqa: F811
     item, line, receipt = _receipt(admin)
-    if posted:
-        run_command(admin, 'journalize', 'receipt', receipt.pk, {})
-        receipt.refresh_from_db()
+    run_command(admin, 'journalize', 'receipt', receipt.pk, {})
+    receipt.refresh_from_db()
     for message in _refusals(admin, receipt):
-        assert 'set received to 0 on each line' in message
-        assert ('unjournalize it, with a reason' in message) == posted and 'unapply' not in message
+        assert 'for 50.00 is journalized' in message and 'unjournalize it, with a reason' in message
     assert _stock(item) == (5, 5, 0) and _owed(receipt.vendor) == 50
     tried = Log.objects.get(purpose='refused-edit', model_name='receipt', record_id=receipt.pk)   # the delete, as before
     assert tried.config['details']['code'] == 'must_be_reversed'
 
 
 def test_the_way_back_leaves_no_stock_no_debt_and_no_entry(admin):  # noqa: F811
+    """5 x 10.00 received and posted: 50 in stock, 50 owed. Unjournalized and canceled: 0, 0, and the 5 on order again."""
     item, line, receipt = _receipt(admin)
     run_command(admin, 'journalize', 'receipt', receipt.pk, {})
     assert (_stock(item), _owed(receipt.vendor)) == ((5, 5, 0), 50)
     assert _gl() == {'1200-inventory': 50, '2000-accounts_payable': -50}
     run_command(admin, 'unjournalize', 'receipt', receipt.pk, {'reason': 'never arrived'})
-    assert 'unjournalize' not in _refusals(admin, Receipt.objects.get(pk=receipt.pk))[0]       # one step fewer to name
-    save_record(admin, {'id': receipt.pk, 'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': 0}}]}, model_key='receipt')
-    line.refresh_from_db()
-    assert _stock(item) == (0, 0, 5) and float(line.inventory_layer.remaining_qty()) == 0        # the 5 are on order again
-    assert _owed(receipt.vendor) == 0 and not Ledger.objects.filter(value_available__gt=0).exists() and _gl() == {}
     receipt.refresh_from_db()
     _status(admin, receipt, 'canceled')
+    line.refresh_from_db()
+    assert _stock(item) == (0, 0, 5) and float(line.inventory_layer.remaining_qty()) == 0        # the 5 are on order again
+    assert _owed(receipt.vendor) == 0 and not Ledger.objects.exists() and _gl() == {}
     result = check_balances()
     assert receipt.status == 'canceled' and result['balanced'] and not result['findings'], result['findings']
     delete_record(admin, 'receipt', receipt.pk)
@@ -104,21 +102,6 @@ def test_the_lines_and_the_status_may_go_in_one_save(admin):  # noqa: F811
     item, line, receipt = _receipt(admin)
     _status(admin, receipt, 'canceled', lines=[{'id': line.pk, '_dirty': True, 'quantity': {'active': 0}}])
     assert receipt.status == 'canceled' and _stock(item) == (0, 0, 5) and _owed(receipt.vendor) == 0
-
-
-def test_a_paid_receipt_says_to_take_the_payment_off_first(admin):  # noqa: F811
-    item, line, receipt = _receipt(admin)
-    run_command(admin, 'add_cash', 'receipt', receipt.pk, {'amount': 50, 'method': 'check'})
-    receipt.refresh_from_db()
-    assert receipt.totals['paid'] == 50
-    message = _refusals(admin, receipt)[0]
-    assert message.index('unapply') < message.index('set received to 0')
-    [application] = run_command(admin, 'applied', 'receipt', receipt.pk, {})['applications']
-    run_command(admin, 'unapply', 'receipt', receipt.pk, {'application': application['application'], 'reason': 'goes back'})
-    save_record(admin, {'id': receipt.pk, 'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': 0}}]}, model_key='receipt')
-    _status(admin, receipt, 'void')
-    receipt.vendor.refresh_from_db()
-    assert receipt.status == 'void' and _stock(item) == (0, 0, 5) and check_balances()['balanced']
 
 
 def test_a_receipt_that_received_nothing_ends_as_before(admin):  # noqa: F811
@@ -138,25 +121,17 @@ def test_a_receipt_is_not_made_at_an_ended_status_with_goods(admin):  # noqa: F8
         save_record(Actor.system(), {'vendor_id': receipt.vendor_id, 'terms': 'N30', 'status': 'canceled', 'lines': [
             {'item': line.item, 'quantity': {'active': 5, 'staged': 5}, 'cost': {'unit': 10}, 'warehouse_id': line.warehouse_id}]},
             model_key='receipt')
-    assert refused.value.code == 'must_be_reversed' and Receipt.objects.count() == 1
+    assert refused.value.code == 'receipt_ended' and Receipt.objects.count() == 1 and _stock(item)[0] == 5
 
 
 @pytest.mark.parametrize('mark', [{'_dirty': False}, {'_dirty': 'false'}, {'_dirty': 0}, {}])
 @pytest.mark.parametrize('status', ['canceled', 'void', 'rejected'])
-def test_a_line_that_is_not_saved_is_not_believed(admin, status, mark):  # noqa: F811
-    """The payload said received 0 on a line the save skips: the 5 stayed in stock and the receipt was canceled."""
+def test_what_the_payload_says_of_a_line_changes_nothing(admin, status, mark):  # noqa: F811
+    """The payload said received 0 on a line the save skips: the 5 stayed in stock and the receipt was canceled. They go back."""
     item, line, receipt = _receipt(admin)
-    was = receipt.status
-    try:
-        _status(admin, receipt, status, lines=[{'id': line.pk, **mark, 'quantity': {'active': 0}}])
-    except Refused as refused:
-        assert (refused.status, refused.code) == (409, 'must_be_reversed')
-    receipt.refresh_from_db()
+    _status(admin, receipt, status, lines=[{'id': line.pk, **mark, 'quantity': {'active': 0}}])
     line.refresh_from_db()
-    held = line.quantity['active']                                     # an unmarked line may be saved: then nothing stands
-    assert (receipt.status, held, _stock(item)) in ((was, 5, (5, 5, 0)), (status, 0, (0, 0, 5)))
-    if mark:
-        assert receipt.status == was
+    assert (receipt.status, line.quantity['active'], _stock(item)) == (status, 0, (0, 0, 5)) and _owed(receipt.vendor) == 0
 
 
 @pytest.mark.parametrize('status', [*ENDS, *ALSO])
@@ -199,12 +174,16 @@ def test_the_workorder_for_a_received_receipt_waits_for_its_reversal(admin, thro
         Receipt.objects.filter(pk=receipt.pk).update(parent_model='workorder', parent_id=wo.pk)
     else:
         Purchase.objects.filter(pk=receipt.parent_id).update(parent_model='workorder', parent_id=wo.pk)
+    for message in _refusals(admin, wo, 'receipts_first'):
+        assert f'on receipt {receipt.ida}' in message and 'Cancel that receipt' in message
+    run_command(admin, 'journalize', 'receipt', receipt.pk, {})
     for message in _refusals(admin, wo):
-        assert f'on receipt {receipt.ida}' in message and 'set received to 0' in message
-    if through == 'purchase':
-        save_record(admin, {'id': receipt.pk, 'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': 0}}]}, model_key='receipt')
-        _status(admin, wo, 'canceled')
-        assert wo.status == 'canceled'
+        assert f'on receipt {receipt.ida}' in message and 'unjournalize it' in message
+    run_command(admin, 'unjournalize', 'receipt', receipt.pk, {'reason': 'back'})
+    receipt.refresh_from_db()
+    _status(admin, receipt, 'canceled')                                         # the way it names
+    _status(admin, wo, 'canceled')
+    assert wo.status == 'canceled' and _stock(item)[0] == 0
 
 
 @pytest.mark.parametrize('posted', [False, True])
@@ -230,11 +209,11 @@ def test_the_link_to_the_workorder_is_not_cut_while_goods_are_in(admin, how, pos
             save_record(admin, {'id': document.pk, **away[act]}, model_key=cut)
     with pytest.raises(Refused) as refused:
         do()
-    assert (refused.value.status, refused.value.code) == (409, 'must_be_reversed')
-    assert 'set received to 0' in refused.value.message and ('unjournalize' in refused.value.message) == posted
+    assert (refused.value.status, refused.value.code) == (409, 'receipts_first' if act == 'deleted' and not posted else 'must_be_reversed')
+    assert 'ancel' in refused.value.message and ('unjournalize' in refused.value.message) == posted
     document.refresh_from_db()
     assert (document.parent_model, document.parent_id) == ('workorder', wo.pk)
-    _refusals(admin, wo)
+    _refusals(admin, wo, 'must_be_reversed' if posted else 'receipts_first')
     if posted:
         run_command(admin, 'unjournalize', 'receipt', receipt.pk, {'reason': 'back'})
     if cut == 'purchase':                       # reversed, it may be cut
@@ -252,7 +231,7 @@ def test_a_purchase_whose_goods_are_in_is_not_ended_and_may_be_closed(admin):  #
     for way in ways:
         with pytest.raises(Refused) as refused:
             way()
-        assert refused.value.code == 'must_be_reversed' and f'on receipt {receipt.ida}' in refused.value.message
+        assert refused.value.code == 'receipts_first' and f'on receipt {receipt.ida}' in refused.value.message
     _status(admin, purchase, 'closed')
     save_record(admin, {'id': purchase.pk, 'purpose': 'a note'}, model_key='purchase')
     assert purchase.status == 'closed'
@@ -278,23 +257,13 @@ def test_with_its_goods_in_it_may_be_finished(admin, posted):  # noqa: F811
     assert _stock(item) == (5, 5, 0) and _owed(receipt.vendor) == 50 and not check_balances()['findings']
 
 
-@pytest.mark.parametrize('posted', [False, True])
-def test_a_workorder_whose_work_was_done_is_not_ended(admin, cart, posted):  # noqa: F811
+def test_a_journalized_workorder_is_not_ended(admin, cart):  # noqa: F811
     wo, line = _wo(cart['cart'], 10)
     _run('expand', wo, line_id=line.pk, depth=0)
     _run('complete', wo)
-    if posted:
-        _run('journalize', wo)
+    _run('journalize', wo)
     wo.refresh_from_db()
     assert all('count workorder' in message for message in _refusals(admin, wo))
-
-
-def test_a_count_that_moved_stock_is_not_ended(admin):  # noqa: F811
-    item, _ = _stocked()
-    wo = _count_wo()
-    _count(wo, item, 18)
-    wo.refresh_from_db()
-    _refusals(admin, wo)
 
 
 def test_a_workorder_not_started_ends_as_before(admin, cart):  # noqa: F811
@@ -343,7 +312,7 @@ def test_no_receipt_is_made_from_a_canceled_purchase(admin):  # noqa: F811
     _status(admin, purchase, 'canceled')
     with pytest.raises(Refused) as refused:
         run_command(admin, 'to_receipt', 'purchase', purchase.pk, {})
-    assert refused.value.code == 'source_ended' and Receipt.objects.count() == 1 and _stock(item) == (0, 0, 5)
+    assert refused.value.code == 'source_ended' and Receipt.objects.count() == 1 and _stock(item) == (0, 0, 0)
     _status(admin, purchase, 'closed')                                          # finished, and more of it came
     run_command(admin, 'to_receipt', 'purchase', purchase.pk, {})
     assert _stock(item) == (5, 5, 0)
@@ -431,8 +400,8 @@ def test_a_receipt_line_with_goods_stays_on_its_purchase_line(admin):  # noqa: F
     with pytest.raises(Refused) as refused:
         save_record(admin, {'id': b.pk, 'lines': [{'id': was, '_delete': True}]}, model_key='purchase')
     assert refused.value.code == 'must_be_reversed'
-    _refusals(admin, b)
-    _refusals(admin, wo)
+    _refusals(admin, b, 'receipts_first')
+    _refusals(admin, wo, 'receipts_first')
 
 
 # ── made inactive ──
@@ -468,7 +437,9 @@ def test_the_balance_check_lists_what_ended_with_its_goods_in(admin, status):  #
     Receipt.objects.filter(pk=receipt.pk).update(status=status)
     result = check_balances()
     found = {(f['model'], f['record_id']): f['message'] for f in result['findings'] if f['check'] == 'document.ended_but_standing'}
-    assert set(found) == {('receipt', receipt.pk), ('workorder', wo.pk)} and (empty.pk, 'receipt') not in found
+    assert set(found) == {('receipt', receipt.pk)}
+    [loose] = [f for f in result['findings'] if f['check'] == 'document.ended_but_moved']      # not posted, and its work never went back
+    assert (loose['model'], loose['record_id']) == ('workorder', wo.pk) and 'the stock that 1 of its lines moved' in loose['message']
     assert result['balanced']                                                   # advice: the books hold what moved
     assert 'back to released first' in found[('receipt', receipt.pk)]
     _status(admin, receipt, 'released')                                         # and that way is open

@@ -158,18 +158,17 @@ def test_applying_or_saving_again_posts_nothing_twice(vendor):
     assert GlJournal.objects.count() == rows and len(_notes(cash)) == 1
 
 
-def test_the_receipt_is_deleted_once_the_payment_is_off_it(vendor):
-    """One not received yet: a received receipt is corrected, never deleted."""
+def test_a_deleted_receipt_gives_the_payment_back_and_the_expense_with_it(vendor):
+    """Not journalized, it may go (Bill, 2026-12-29): the payment comes off it, and the GL is as it was before the payment paid it."""
     cash = _expense(vendor)
     receipt = Receipt.objects.create(vendor_id=vendor.pk, status='open',
                                      totals={'total': 153.12, 'paid': 0.0, 'balance': 153.12})
     before = _gl(cash)
-    pending = apply_cash_to_receipt(cash.pk, receipt.pk, 153.12)['pending_id']
-    with pytest.raises(CashDoorError, match='Unapply the payment first'):
-        with transaction.atomic():
-            receipt.delete()
+    apply_cash_to_receipt(cash.pk, receipt.pk, 153.12)
     assert _gl(cash) != before
-    unapply_cash_application(pending, 'entered twice')
+    with pytest.raises(CashDoorError, match='Unapply the payment first'):       # a queryset gives nothing back
+        with transaction.atomic():
+            Receipt.objects.filter(pk=receipt.pk).delete()
     receipt.refresh_from_db()
     receipt.delete()
     assert _gl(cash) == before and not Receipt.objects.filter(pk=receipt.pk).exists()
