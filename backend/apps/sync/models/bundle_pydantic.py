@@ -47,6 +47,7 @@ class BundleConfig(ConfigBase):
     import_header: Optional[ImportBundleHeader] = None
     payload_path: str = ''                   # the JSON on disk (bundle_storage), relative to WORK_DIR
     import_run: Optional[ImportRun] = None
+    escalated_action: Optional[int] = None   # the Action Alice opened for its defects (bundle_import.escalate)
 
     # An exchange with another WebClerk (sync/services/bundle_record.py)
     idempotency_key: str = ''                # the sender's name for one sending: the same is stored once

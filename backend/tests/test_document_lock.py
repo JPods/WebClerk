@@ -172,7 +172,9 @@ def test_no_form_of_a_save_writes_the_lock_or_its_history(people, order, payload
     order = Order.objects.get(pk=order.pk)
     assert order.metadata['health'] == before and order.status == status
     [(key, sent)] = payload.items()
-    if not (isinstance(sent, dict) and 'mode' in sent) and payload != {'metadata': {'health': 'x'}}:
+    if key.startswith('metadata.health') and sent == 'x':
+        assert refused == 'envelope_invalid'       # not a shape health can have: the schema refuses it first
+    elif not (isinstance(sent, dict) and 'mode' in sent) and payload != {'metadata': {'health': 'x'}}:
         assert refused == 'lock_by_command'
 
 
