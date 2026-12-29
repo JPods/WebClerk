@@ -360,6 +360,11 @@ def take_again(document) -> None:
             if line.pk in (ended.get('lines') or []):
                 line.quantity = {**line.quantity, 'is_complete': False}
                 line.save()
+        if 'ended' in (document.metadata or {}):
+            # Used once: a line a person completes after this is not one the next set-back opens.
+            document.refresh_from_db()
+            document.metadata = {k: v for k, v in (document.metadata or {}).items() if k != 'ended'}
+            document.save(update_fields=['metadata', 'dt_modified', 'version'])
 
 
 def _still_to_land(document, line) -> bool:
