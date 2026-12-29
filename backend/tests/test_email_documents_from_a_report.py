@@ -124,7 +124,8 @@ def test_additional_recipients_do_not_stand_in_for_the_customer(ann, settings):
 def test_a_role_without_access_is_refused(role, ann):
     invoice = _document()
     person = Contact.objects.create(email=f'{role}@person.test', role=role, is_staff=True)
-    assert _send(person, invoice).status_code == 403
+    answer = _send(person, invoice)
+    assert answer.status_code == 403 or (role == 'rep' and _answer(answer)['sent'] == [])       # a rep emails quotes and orders (Q848)
     client = APIClient()
     client.force_authenticate(user=person)
     assert client.post(f'/wcapi/invoice/{invoice.pk}/email_document/', {}, format='json').status_code in (403, 404)
@@ -327,9 +328,10 @@ def test_the_line_survives_a_form_that_was_open(ann):
     opened = invoice.version
     _answer(_send(ann, invoice))
     emailed, = _notes(invoice)
-    mine = {'user': 'Ann', 'mgs': 'typed while open', 'time': 't1', 'user_id': ann.pk}
-    out = save_record(actor, {'id': invoice.pk, 'version': opened, 'comments': {'public': [first, mine]}}, model_key='invoice')
+    out = save_record(actor, {'id': invoice.pk, 'version': opened, 'comments': {'public': [first, {'mgs': 'typed while open'}]}}, model_key='invoice')
     invoice.refresh_from_db()
+    mine = invoice.comments['public'][1]
+    assert (mine['mgs'], mine['user'], mine['user_id']) == ('typed while open', 'Ann', ann.pk)
     assert invoice.comments['public'] == [first, mine, emailed] and any('was emailed' in m for m in out.messages)
     # Read again and saved again, it keeps its place and is there once; nobody changes it or takes it out.
     bare = {k: emailed[k] for k in ('user', 'mgs', 'time', 'user_id')}
@@ -342,7 +344,7 @@ def test_the_line_survives_a_form_that_was_open(ann):
     invoice.refresh_from_db()
     assert invoice.comments['public'] == [emailed]                  # a person's own comments are theirs to remove
     _answer(_send(ann, invoice))
-    save_record(actor, {'id': invoice.pk, 'comments': {'public': [mine, emailed]}}, model_key='invoice')
+    save_record(actor, {'id': invoice.pk, 'comments': {'public': [{'mgs': 'typed while open'}, emailed]}}, model_key='invoice')
     assert len(_notes(invoice)) == 2 and invoice.comments['public'][0]['mgs'] == 'typed while open'
 
 

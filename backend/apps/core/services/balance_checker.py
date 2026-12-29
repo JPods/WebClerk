@@ -584,6 +584,7 @@ def check_gl_inventory() -> tuple[list, dict]:
     """The GL's inventory is what the layers say (Bill, 2026-09-28/30: inventory values come from
     the layers): the inventory accounts' balance equals every posted movement at its layer's fixed
     cost, less what posted documents took short (open deficits, at the cost they opened at).
+    Manual entries on those accounts are named, and what they alone explain is advice.
     Received-not-billed left on a receipt is the accrual for landed cost billed by someone else:
     reported, not a fault."""
     from django.apps import apps as dj_apps
@@ -593,10 +594,7 @@ def check_gl_inventory() -> tuple[list, dict]:
     InventoryMovement = dj_apps.get_model('products', 'InventoryMovement')
     from apps.core.models import Pending
     from apps.core.models.pending import DEFICIT_PURPOSE
-    from apps.accounts.services.chart import role_account
-    # The shelf's accounts. Work in process is what left the shelf and is not back on it, so no layer holds it.
-    accounts = list(GlAccount.objects.filter(used_for='inventory').exclude(
-        ida=role_account('work_in_process', required=False)).values_list('ida', flat=True))
+    accounts = list(GlAccount.objects.filter(used_for='inventory').values_list('ida', flat=True))
     gl = sum((_d(d) - _d(c) for d, c in GlJournal.objects.filter(account__in=accounts)
               .values_list('debit', 'credit')), Decimal('0'))
     layers = sum((_d(q) * _d((cost or {}).get('landed')) for q, cost in InventoryMovement.objects
@@ -613,7 +611,20 @@ def check_gl_inventory() -> tuple[list, dict]:
     expect = (layers - short).quantize(Decimal('0.01'))
     gl = gl.quantize(Decimal('0.01'))
     findings = []
-    if gl != expect:
+    # What accounting typed on the inventory accounts (Bill, Q844) is theirs to set: named, and no fault. The reversal of
+    # an entry carries its number, so one that was reversed is nothing.
+    typed = defaultdict(Decimal)
+    for source, d, c in GlJournal.objects.filter(account__in=accounts, source_model__in=('manual', 'manual_reversal')).values_list('source_id', 'debit', 'credit'):
+        typed[source] += _d(d) - _d(c)
+    typed = {source: value.quantize(Decimal('0.01')) for source, value in typed.items() if value}
+    if gl != expect and typed:
+        named = ', '.join(f'{ida} ({typed[source]:+})' for source, ida in GlJournal.objects.filter(
+            source_model='manual', source_id__in=typed).order_by('source_id').values_list('source_id', 'ida').distinct())
+        findings.append(_finding('gl.manual_inventory_entry', 'gl_journal', None,
+                                 f'The inventory account is {gl} and the stock is worth {expect}: {gl - expect:+}. Manual inventory value '
+                                 f'entries stand: {named}. When the stock is corrected, reverse the entry (Reverse Entry on its row).',
+                                 field='inventory', have=gl, expect=expect))
+    if gl != expect and gl - expect != sum(typed.values(), Decimal('0')):
         findings.append(_finding('gl.inventory_vs_layers', 'gl_journal', None,
                                  f'GL inventory {gl} differs from the posted layers {expect}',
                                  field='inventory', have=gl, expect=expect))
@@ -628,16 +639,18 @@ def check_gl_inventory() -> tuple[list, dict]:
 COST_LINE_DOCUMENTS = ('purchase', 'order', 'quote', 'workorder')
 #: Checks that list data for the users to fix and are no imbalance of the books. A ledger-sync left
 #: open says only that a refresh was not confirmed; a figure that is wrong is its own finding.
-ADVISORY = frozenset({'document.ended_but_standing', 'line_cost_zero', 'package.invoice_missing', 'package.more_than_ordered', 'pending.ledger_sync'})
+ADVISORY = frozenset({'document.ended_but_standing', 'gl.manual_inventory_entry', 'line_cost_zero', 'package.invoice_missing', 'package.more_than_ordered', 'pending.ledger_sync'})
 
 
 def check_ended_documents() -> tuple[list, dict]:
-    """Receipts and workorders that have ended whose goods or entries stand (services/reversal.py)."""
+    """Receipts, purchases and workorders that have ended whose goods or entries stand (services/reversal.py)."""
     from apps.transactions.services.reversal import ended_but_standing
+    from apps.transactions.services.validate_status import NEGATING, word
     findings = [_finding('document.ended_but_standing', row._meta.model_name, row.pk,
-                         f"{row._meta.model_name} {row.ida or row.pk} is {row.status}, but it still stands. Set its status back "
-                         f"to released first. {why}", ida=row.ida, field='status')
-                for row, why in ended_but_standing()]
+                         f"{row._meta.model_name} {row.ida or row.pk} {said}, but it still stands. {back} first. {why}", ida=row.ida, field=field)
+                for row, why in ended_but_standing()
+                for said, back, field in [(f'is {row.status}', 'Set its status back to released', 'status') if word(row.status) in NEGATING
+                                          else ('is not active, so no window opens it', 'Have whoever keeps the database set is_active on it', 'is_active')]]
     return findings, {'found': len(findings)}
 
 

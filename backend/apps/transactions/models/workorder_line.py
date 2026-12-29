@@ -75,7 +75,6 @@ class WorkOrderLine(BaseExecLineModel):
         if kwargs.get('update_fields') is None or 'adjustment' in kwargs['update_fields']:
             from apps.transactions.services import inventory_adjustment
             inventory_adjustment.settle(self)
-        was = None if self._state.adding else (getattr(self, '_loaded', None) or {}).get('active')
         if self.line_type == 'count' and is_correction(self):
             quantity = dict(self.quantity) if isinstance(self.quantity, dict) else {}
             if self.pk is None:
@@ -92,8 +91,6 @@ class WorkOrderLine(BaseExecLineModel):
         if is_correction(self) and self._cost_correction() and kwargs.get('update_fields') is not None:
             kwargs['update_fields'] = list({*kwargs['update_fields'], 'cost'})
         super().save(*args, **kwargs)
-        if self.line_type == 'build' and (was is None or (was < 0) != (self._direction() < 0)):
-            self._turn_parts()
         if self._found_unvalued:
             from apps.products.services.inventory.found_stock_cost import tell_unvalued
             tell_unvalued(self, self._found_unvalued)
@@ -184,48 +181,27 @@ class WorkOrderLine(BaseExecLineModel):
         self.cost = {**cost, 'unit': float(worth.unit), 'precision': max(int(cost.get('precision') or 0), 4)}
         return True
 
-    #: A production line's quantity carries its direction (Bill, 2026-09-26). A build line keeps the sign
-    #: typed on it: + makes, − takes back what was made, as a negative invoice takes back a sale (Bill, Q840).
-    #: Its parts and scrap move the other way, whatever sign a screen sent: 5 typed on a consume line is −5
-    #: under a build of 10, and +5 under a build of −10.
-    PARTS = ('consume', 'scrap')
-
-    def _direction(self) -> int:
-        """1 when this line's build makes, −1 when it takes back: a build line's own sign, a part's by the
-        build line it belongs to (its BOM link, else the workorder's top build line)."""
-        if self.line_type == 'build':
-            quantity = self.quantity
-        else:
-            builds = type(self).objects.filter(workorder_id=self.workorder_id, line_type='build').order_by('line_number', 'id')
-            linked = self._bom_link().get('parent_line_id')
-            quantity = next((b.quantity for b in builds if (
-                b.pk == linked if linked else not b._bom_link().get('parent_line_id'))), None)
-        return -1 if float((quantity or {}).get('active') or 0) < 0 else 1
-
-    def _bom_link(self) -> dict:
-        refs = self.refs if isinstance(self.refs, dict) else {}
-        return refs.get('bom') if isinstance(refs.get('bom'), dict) else {}
+    #: A production line's quantity carries its direction (Bill, 2026-09-26): build in, consume and
+    #: scrap out. The line type decides the sign, so 5 typed on a consume line is −5 — on the
+    #: server, whatever screen sent it (it was the workorder window's alone; one-form review B).
+    #: A build line only makes: a negative one is refused, not turned into a positive (Bill, Q847).
+    SIGN = {'build': 1, 'consume': -1, 'scrap': -1}
 
     def _sign_by_type(self) -> None:
-        if self.line_type not in self.PARTS or not isinstance(self.quantity, dict):
+        sign = self.SIGN.get(self.line_type or '')
+        if sign is None or not isinstance(self.quantity, dict):
             return
         try:
             active = float(self.quantity.get('active') or 0)
         except (TypeError, ValueError):
             return                                      # not a number: normalize_quantity_map reads it as 0
+        if self.line_type == 'build' and active < 0:
+            from apps.core.services.door import Refused
+            raise Refused(400, 'build_quantity', f'A build line makes an item, so its quantity is above 0; {active:g} was sent. '
+                          'To take back what a workorder made, make an inventory adjustment (a count workorder).',
+                          {'line_id': self.pk, 'quantity': active})
         if active:
-            self.quantity = {**self.quantity, 'active': -self._direction() * abs(active)}
-
-    def _turn_parts(self) -> None:
-        """A build line new here, or turned from + to − or back, turns the parts that are its own."""
-        top = not self._bom_link().get('parent_line_id')
-        for part in type(self).objects.filter(workorder_id=self.workorder_id, line_type__in=self.PARTS):
-            linked = part._bom_link().get('parent_line_id')
-            held = float((part.quantity or {}).get('active') or 0)
-            if (linked == self.pk or (top and not linked)) and held and (held > 0) == (self._direction() > 0):
-                part._actor = getattr(self, '_actor', None)
-                part._by_command = getattr(self, '_by_command', False)
-                part.save()
+            self.quantity = {**self.quantity, 'active': sign * abs(active)}
 
     def _book(self) -> float:
         from apps.products.models import Item

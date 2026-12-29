@@ -174,14 +174,13 @@ def test_a_save_that_names_config_on_an_uploaded_document_is_taken():
 
 def _forged(form, leaf, value):
     return {'update': {'config': {'mode': 'update', 'value': {leaf: value}}},
-            'insert': {'config': {'mode': 'insert', 'value': {leaf: value}}},
             'task': {'config': {'task': 'update', 'value': {leaf: value}}},
             'delete': {'config': {'mode': 'delete'}},
             'delete by task': {'config': {'task': 'delete'}}}[form]
 
 
 @pytest.mark.parametrize('role', ['admin', 'superuser'])
-@pytest.mark.parametrize('form', ['update', 'insert', 'task', 'delete', 'delete by task'])
+@pytest.mark.parametrize('form', ['update', 'task', 'delete', 'delete by task'])
 @pytest.mark.parametrize('kind', ['document', 'action'])
 def test_a_kept_leaf_does_not_move_in_the_mode_and_value_form(kind, form, role):
     """Review of fix/w21, F1: the strip looked for the leaf beside mode and value, not inside value,
@@ -202,6 +201,20 @@ def test_a_kept_leaf_does_not_move_in_the_mode_and_value_form(kind, form, role):
     assert record.config[leaf] == before
     assert record.description == ('x' if kind == 'document' else {'en': 'x'})
     assert 'Not saved' in str(out)
+
+
+def test_a_mode_there_is_not_is_refused_and_moves_no_kept_leaf():
+    """L9-024: only update and delete are modes. The save is refused whole."""
+    from apps.core.services.door import Refused
+    who = Actor(user=Contact.objects.create(email='insert@example.com', role='admin', is_superuser=True), kind='user')
+    record = _quarantined()
+    before = dict(record.config['quarantine'])
+    with pytest.raises(Refused) as refused:
+        save_record(who, {'description': 'x', 'config': {'mode': 'insert', 'value': {'quarantine': {'sanitized': True}}}},
+                    model_key='document', record_id=record.pk, expected_version=record.version)
+    assert refused.value.status == 400 and "'insert' is not a mode. Send update with a value" in str(refused.value.details) + refused.value.message
+    record.refresh_from_db()
+    assert record.config['quarantine'] == before and record.description != 'x'
 
 
 @pytest.mark.parametrize('sent', [[], {'mode': 'update', 'value': []}])

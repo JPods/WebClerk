@@ -101,40 +101,13 @@ def test_a_line_payload_never_writes_events(client):
 
 
 def test_a_production_line_takes_its_sign_from_its_type(client):
-    """A build line keeps the sign typed on it, and its parts and scrap go the other way whatever sign the
-    screen sent: a build of -2 takes 2 back, and its parts come back (Bill, Q840)."""
+    """Consume and scrap out, whatever sign the screen sent (one-form review B: the sign was the workorder
+    window's alone). A build is in: a negative one is refused, not turned (Q847; test_a_build_only_makes)."""
     from apps.transactions.models import WorkOrderLine
     cart, wheel, bolt = _item('Cart'), _item('Wheel', stock='40', cost='8'), _item('Bolt', stock='40', cost='1')
-    build = {'id': -1, 'line_type': 'build', 'item': {'item_id': cart.pk}, 'quantity': {'active': 2}}
     wo_id = _new_workorder(client, 'production', [
-        build,
+        {'id': -1, 'line_type': 'build', 'item': {'item_id': cart.pk}, 'quantity': {'active': 2}},
         {'id': -2, 'line_type': 'consume', 'item': {'item_id': wheel.pk}, 'quantity': {'active': 5}},
         {'id': -3, 'line_type': 'scrap', 'item': {'item_id': bolt.pk}, 'quantity': {'active': 1}}])
-    got = lambda: {l.line_type: l.quantity['active'] for l in WorkOrderLine.objects.filter(workorder_id=wo_id)}
-    assert got() == {'build': 2, 'consume': -5, 'scrap': -1}
-    line = WorkOrderLine.objects.get(workorder_id=wo_id, line_type='build')
-    turned = client.put(f'/wcapi/workorder/{wo_id}/', {'lines': [
-        {'id': line.pk, '_dirty': True, 'quantity': {**line.quantity, 'active': -2}}]}, format='json')
-    assert turned.status_code == 200, turned.content
-    assert got() == {'build': -2, 'consume': 5, 'scrap': 1}              # the parts turn with it
-
-
-def test_a_negative_workorder_over_http(client):
-    """What the refusal coaches: a new workorder that names the one it reverses as its parent, with a negative build
-    line; expand, complete. 10 carts of 4 wheels back to 40 wheels."""
-    from apps.transactions.models import WorkOrderLine
-    cart, wheel = _item('Cart'), _item('Wheel', stock='40', cost='8')
-    _bom(cart, wheel, '4')
-    made_by = 0
-    for qty, held in ((10, (10, 0)), (-10, (0, 40))):
-        wo_id = _new_workorder(client, 'production', [
-            {'id': -1, 'line_type': 'build', 'item': {'item_id': cart.pk}, 'quantity': {'active': qty}}])
-        if made_by:
-            named = client.put(f'/wcapi/workorder/{wo_id}/', {'parent_model': 'workorder', 'parent_id': made_by}, format='json')
-            assert named.status_code == 200, named.content
-        build = WorkOrderLine.objects.get(workorder_id=wo_id, line_type='build')
-        for verb, body in (('expand', {'line_id': build.pk, 'depth': 1}), ('complete', {})):
-            answer = client.post(f'/wcapi/workorder/{wo_id}/{verb}/', body, format='json')
-            assert answer.status_code == 200, answer.content
-        assert (_q(cart), _q(wheel)) == held
-        made_by = wo_id
+    got = {l.line_type: l.quantity['active'] for l in WorkOrderLine.objects.filter(workorder_id=wo_id)}
+    assert got == {'build': 2, 'consume': -5, 'scrap': -1}

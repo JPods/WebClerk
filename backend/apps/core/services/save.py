@@ -1073,6 +1073,9 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
         from apps.core.services.field_projection import SHARED_COMMISSION, with_hidden_commission
         obj.commission, commission_whole = with_hidden_commission(actor, snapshot.get('commission'), obj.commission)
     cost_log.hold(actor, model_key, obj, snapshot)     # the log only loses entries, and only to a person
+    if 'comments' in snapshot and 'comments' not in (server_set or {}) and obj.comments != snapshot['comments']:
+        from apps.core.services.comment_stamp import settle_sent
+        obj.comments = settle_sent(actor, obj.comments, snapshot['comments'])
     if is_update and 'comments' in snapshot:
         from apps.core.services.comment_stamp import hold_emailed
         if hold_emailed(obj, snapshot['comments']):
@@ -1125,7 +1128,7 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     _within_scope(actor, obj, model_key)
     if 'customer' in ctx.changed and 'customer_id' not in (server_set or {}):
         _rep_names_their_own_customer(actor, obj, model_key)
-    ctx.messages += _post_persist(obj, data, model_key, actor=actor)
+    ctx.messages += _post_persist(obj, data, model_key, actor=actor, our_lines='lines' in (server_set or {}))
     flush()
     # The recompute wrote the document through its own instance; the after hooks, and the
     # keyword save below, must start from what it wrote — not overwrite it.
@@ -1345,7 +1348,7 @@ def _saved_search_guard(actor: Actor, model_cls, model_key: str, data: dict, rec
                       'Only admin users can create or update saved searches', None)
 
 
-def _post_persist(obj, data: dict, model_key: str, actor: Optional[Actor] = None) -> List[str]:
+def _post_persist(obj, data: dict, model_key: str, actor: Optional[Actor] = None, our_lines: bool = False) -> List[str]:
     """The tail every record gets, whatever it is: its org links denormalized, its lines
     processed, and its erosion notes filed. WC2 ran this unconditionally after the case;
     so does this. Returns notes for the caller."""
@@ -1355,7 +1358,7 @@ def _post_persist(obj, data: dict, model_key: str, actor: Optional[Actor] = None
 
     # A source line's own door writes its release; the line engine writes only lines.
     from apps.core.services.save_line_processing import process_lines
-    process_lines(obj, data, model_key, actor=actor)
+    process_lines(obj, data, model_key, actor=actor, ours=our_lines)
     return list(getattr(obj, '_line_notes', None) or []) + _sync_erosions(obj)
 
 

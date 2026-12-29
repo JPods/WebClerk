@@ -88,6 +88,8 @@ def refuse_posted_delete(sender, instance, **kwargs):
     from apps.transactions.services import reversal
     if instance._meta.model_name in reversal.KINDS:
         reversal.refuse(instance, 'delete')
+    if instance._meta.model_name == 'purchaseline':
+        reversal.refuse_line(instance, instance._held_values(), None)
     for record in (instance, header):
         why = _posted(record)
         if why == 'received' and record is header and header is not instance:

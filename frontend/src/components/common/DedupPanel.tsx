@@ -11,7 +11,6 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { getUI } from '@/utils/contactUI';
-import { formatDt } from '@/utils/fieldFormatters';
 import './DedupPanel.css';
 
 interface DedupRecord {
@@ -368,13 +367,7 @@ export default function DedupPanel({ model, matchFields, onMergeComplete, onClos
                         if (!target) { alert('Could not load target record'); return; }
                         const comments = target.comments && typeof target.comments === 'object' ? { ...target.comments } : {};
                         const process = Array.isArray(comments.process) ? [...comments.process] : [];
-                        const now = formatDt(new Date(), 'datetime');
-                        process.push({
-                          mgs: `From #${rec.id}: ${sel}`,
-                          time: now,
-                          user: 'Dedup',
-                          user_id: 0,
-                        });
+                        process.push({ mgs: `Dedup, from #${rec.id}: ${sel}` });     // the server says who and when
                         comments.process = process;
                         await saveRecord(model, { id: otherId, comments });
                       } catch (err) { alert('Save failed: ' + (err as Error).message); }

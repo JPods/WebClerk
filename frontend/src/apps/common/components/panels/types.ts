@@ -101,10 +101,11 @@ export interface EntityPrefs {
 // ---------------------------------------------------------------------------
 
 /** Single comment message (aligned with transactions pattern) */
+/** A new one is its text; the server adds who wrote it and when. */
 export interface CommentMessage {
-  user: string;
+  user?: string;
   mgs: string;
-  time: string;
+  time?: string;
   user_id?: number | string;
 }
 

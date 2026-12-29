@@ -114,11 +114,11 @@ def test_accounting_posts_one_and_no_other_role_does(django_user_model, codes):
 
 @pytest.mark.parametrize('account, why', [
     ('1100-accounts_receivable', "customers' ledgers"), ('2000-accounts_payable', "vendors' ledgers"),
-    ('2230-small_stings_payable', "vendors' ledgers"), ('1200-inventory', 'the stock held'), ('1210-work_in_process', 'the stock held'),
+    ('2230-small_stings_payable', "vendors' ledgers"),
     ('1110-other_receivables', "customers' ledgers")])
 @pytest.mark.parametrize('side, other', [('debit', 'credit'), ('credit', 'debit')])
 def test_an_account_whose_detail_is_kept_elsewhere_is_refused(admin, account, why, side, other):  # noqa: F811
-    """Receivables, payables and inventory, and the receivables account a customer has of their own."""
+    """Receivables and payables, and the receivables account a customer has of their own."""
     from apps.orgs.models import OrgBase
     if account.startswith('1110'):
         _entry(admin, [{'account': account, side: 5}, {'account': '1000-cash', other: 5}])        # no customer's: posted
@@ -127,3 +127,38 @@ def test_an_account_whose_detail_is_kept_elsewhere_is_refused(admin, account, wh
     with pytest.raises(Refused, match=why) as refused:
         _entry(admin, [{'account': '1000-cash', other: 5}, {'account': account, side: 5}])
     assert refused.value.code == 'control_account' and account in refused.value.message and GlJournal.objects.count() == before
+
+
+@pytest.mark.parametrize('role', ['admin', 'accounting', 'superuser'])
+@pytest.mark.parametrize('account', ['1200-inventory', '1210-work_in_process'])
+def test_an_inventory_entry_is_allowed_said_and_listed_while_it_stands(admin, django_user_model, role, account):  # noqa: F811
+    """Bill, Q844: "yes". The account is 25 and the stock is worth 0: +25.00, named, and the books are still in balance."""
+    from apps.core.services.balance_checker import check_balances
+    actor = admin if role == 'admin' else Actor(user=django_user_model.objects.create_user(
+        email='zz-b@wc.test', password='x', username='', role=role, is_superuser=role == 'superuser', is_staff=True), kind='user')
+    lines = [{'account': account, 'debit': 25}, {'account': '5310-inventory_cost_variance', 'credit': 25}]
+    with pytest.raises(Refused) as refused:
+        _entry(actor, lines, memo=' ')
+    assert refused.value.code == 'memo_required'
+    made = _entry(actor, lines, memo='zz appraised')
+    assert f"{made['entry']} is a manual inventory value entry on {account}" in made['messages'][-1]
+    rows = _rows(made['entry'])
+    assert all(r.comments['process'][-1]['mgs'] == 'Manual inventory value entry: zz appraised' for r in rows)
+    result = check_balances()
+    [found] = result['findings']
+    assert result['balanced'] and found['check'] == 'gl.manual_inventory_entry'
+    assert f"{made['entry']} (+25.00)" in found['message'] and (found['have'], found['expect']) == (25, 0)
+    GlJournal.objects.create(account='1200-inventory', debit=7, source='automation', source_model='zz', source_id=1, ida='ZZ-1')    # not typed: still a fault
+    result = check_balances()
+    assert not result['balanced'] and {f['check'] for f in result['findings']} >= {'gl.manual_inventory_entry', 'gl.inventory_vs_layers'}
+    GlJournal.objects.filter(ida='ZZ-1').delete()
+    run_command(admin, 'reverse_entry', 'gl_journal', rows[0].pk, {'reason': 'zz counted'})
+    assert check_balances()['findings'] == []
+
+
+def test_no_other_role_enters_inventory(django_user_model):
+    for role in ('sales', 'operations', 'warehouse'):
+        person = Actor(user=django_user_model.objects.create_user(email=f'zz-{role}@wc.test', password='x', username='', role=role, is_staff=True), kind='user')
+        with pytest.raises(Refused):
+            _entry(person, [{'account': '1200-inventory', 'debit': 5}, {'account': '1000-cash', 'credit': 5}])
+    assert not GlJournal.objects.exists()

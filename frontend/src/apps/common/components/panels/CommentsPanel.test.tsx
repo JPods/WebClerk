@@ -8,7 +8,6 @@ vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({
   canViewField: (_m: string, f: string) => may.view.some((v) => f.startsWith(v)),
   canEditField: (_m: string, f: string) => may.edit.some((v) => f.startsWith(v)),
 }) }));
-vi.mock('@/store/hooks', () => ({ useAppSelector: (pick: any) => pick({ auth: { user: { id: 7, role: 'sales', email: 'sam@example.com' } } }) }));
 import CommentsPanel from './CommentsPanel';
 
 const said = (mgs: string) => [{ user: 'Pat', mgs, time: 'now' }];
@@ -38,13 +37,18 @@ it('a role that edits one channel writes in that one only', () => {
   expect(container.querySelectorAll('textarea, input').length).toBe(1);
 });
 
-it('a person with no name is their role in public, which the customer reads, and their address only inside', () => {
+it('sends a new comment as its text alone, for the server to say who and when', () => {
   may.view = may.edit = ['comments.public', 'comments.process'];
   const onSave = vi.fn(async () => {});
   panel(onSave);
   fireEvent.click(screen.getByTitle('Add public comment'));
-  fireEvent.click(screen.getByTitle('Add process comment'));
-  const [[inPublic], [inProcess]] = onSave.mock.calls as any;
-  expect(inPublic.public[1].user).toBe('sales');
-  expect(inProcess.process[1].user).toBe('sam@example.com');
+  const [[sent]] = onSave.mock.calls as any;
+  expect(sent.public).toEqual([...said('from public'), { mgs: '' }]);
+  expect(sent.process).toEqual(said('from process'));
+});
+
+it('labels one that is not saved yet as new', () => {
+  may.view = may.edit = ['comments.public'];
+  render(<CommentsPanel entityType="order" entityId={3} isEditing onChange={() => {}} comments={{ public: [{ mgs: 'typed' }] }} />);
+  expect(screen.getByText(/new: your name and the time/)).toBeTruthy();
 });

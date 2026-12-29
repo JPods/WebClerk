@@ -9,14 +9,16 @@ for it), or while a receipt made for it stands: one received against the workord
 A purchase stands while a receipt made from it does, by the receipt's parent or by its lines: without the purchase nothing
 says which workorder the goods were for. For the same reason neither it nor the receipt is moved to another parent then.
 
-What has ended is validate_status.ENDED, every word of it. The save door asks refuse_ended last, when the lines of the
+What may not be said of one is validate_status.NEGATING, the words that say it did not happen. Closed, complete or
+archived (COMPLETING) says it finished, and is allowed: it still stands. The save door asks refuse_ended last, when the lines of the
 save are stored, in its transaction (judge_stored), so what is judged is what is stored and never what the payload says of a line;
 a refusal takes the whole save back. workorder~close asks refuse, and so does the delete guard (models/hard_delete). A
-receipt that has ended receives nothing (refuse_ended) and is not journalized (journal_blocks). The balance checker lists the documents that ended this way before the rule (ended_but_standing).
+receipt that has ended receives nothing (refuse_ended) and is not journalized (journal_blocks). The balance checker lists the documents that ended this way before the rule (ended_but_standing). Nor is one that
+stands made inactive, which would hide it with its goods in (refuse_hidden).
 
 Reversing a receipt is three acts that exist: unapply what was paid on it, unjournalize it, set received to 0 on its
 lines. Then stock, what is owed and the GL are back, and nothing is left standing. A workorder is
-reversed by a negative workorder (Bill, Q840; services/workorder_bom.py).
+not reversed: its stock and values are corrected with an inventory adjustment (Bill, Q847).
 """
 from __future__ import annotations
 
@@ -25,12 +27,9 @@ from typing import Dict, List, Optional
 from django.db.models import Q
 
 from apps.core.services.door import Refused
-from apps.transactions.services.validate_status import ENDED, NOT_STANDING, word
+from apps.transactions.services.validate_status import NEGATING, own_word, word
 
 KINDS = ('receipt', 'purchase', 'workorder')
-#: What may not be said of one that stands. A purchase is closed or archived when its goods are in: that ends its work, and
-#: it still stands.
-_ENDS = {'receipt': ENDED, 'purchase': NOT_STANDING, 'workorder': ENDED}
 _ACT = {'void': 'voided', 'canceled': 'canceled', 'delete': 'deleted'}
 
 
@@ -43,6 +42,13 @@ def _received(receipt) -> Dict[int, float]:
     from apps.transactions.models import ReceiptLine
     held = ReceiptLine.objects.filter(receipt_id=receipt.pk).values_list('pk', 'quantity') if receipt.pk else ()
     return {pk: _active(quantity) for pk, quantity in held if _active(quantity)}
+
+
+def _received_for(receipt) -> Dict[int, int]:
+    """The purchase line each stored line is for, those that are for one."""
+    from apps.transactions.models import ReceiptLine
+    return dict(ReceiptLine.objects.filter(receipt_id=receipt.pk, parent_line_id__isnull=False)
+                .values_list('pk', 'parent_line_id')) if receipt.pk else {}
 
 
 def _receipts_for(document) -> list:
@@ -96,12 +102,8 @@ def standing(document) -> Optional[str]:
     receipts = [r for r in _receipts_for(document) if standing(r)]
     if kind == 'workorder' and (posted or _moved_stock(document)):
         why = 'is journalized' if posted else 'has moved stock'
-        how = ('save a count workorder (Adjust Inventory) with an adjust line for each item that went in or out, and its '
-               'reason.' if document.is_count else
-               'make a negative workorder, as a credit memo reverses an invoice: a new workorder that names this one as '
-               f'its parent (parent_model workorder, parent_id {document.pk}), with a build line of the quantity to take '
-               'back as a negative. Expand it, complete it and journalize it.')
-        return f'{_name(document)} {why}, so it stays as the record of what was done. To reverse it, {how}'
+        return (f'{_name(document)} {why}, so it stays as the record of what was done. To correct its stock and '
+                f'values, make an inventory adjustment (a count workorder).')
     if receipts:
         named = ', '.join(r.ida or f'#{r.pk}' for r in receipts)
         return (f'{_name(document)} has goods received for it on receipt {named}. Reverse that first: {standing(receipts[0])} '
@@ -117,15 +119,25 @@ def refuse(document, status: str) -> None:
 
 
 def before(ctx) -> None:
-    """What a receipt's lines hold before this save touches them, for refuse_ended."""
-    ctx.received_before = _received(ctx.obj)
+    """What a receipt's lines hold before this save touches them, for refuse_ended and refuse_ended_source, and which
+    purchase lines they are for (refuse_moved)."""
+    ctx.received_before, ctx.received_for = _received(ctx.obj), _received_for(ctx.obj)
+
+
+def refuse_hidden(ctx) -> None:
+    """One that stands stays active: made inactive it leaves the lists and answers no command, with its goods still in."""
+    if ctx.obj.is_active or (ctx.is_update and not ctx.was.get('is_active', True)):
+        return
+    why = standing(ctx.obj)
+    if why:
+        raise Refused(409, 'must_be_reversed', f'Not made inactive. {why}', {'is_active': False})
 
 
 def refuse_ended(ctx) -> None:
     """After the lines are stored: a receipt, purchase or workorder that stands is not ended, and a receipt that has ended receives
     nothing. One that ended with its goods in before this rule can still be saved, and its goods taken out."""
     status, kind = word(ctx.obj.status), ctx.obj._meta.model_name
-    if status not in _ENDS[kind]:
+    if status not in NEGATING:
         return
     if not ctx.is_update or word(ctx.was.get('status')) != status:
         refuse(ctx.obj, status)
@@ -135,8 +147,43 @@ def refuse_ended(ctx) -> None:
                                             f'these goods.', {'status': status})
 
 
+def _sources(receipt) -> list:
+    """The purchases and workorders a receipt's goods are for: its parent, the purchases of its lines, and the workorder
+    each purchase was made for. Locked, so none of them ends while the goods come in."""
+    from apps.transactions.models import Purchase, PurchaseLine, ReceiptLine, WorkOrder
+    parent = {receipt.parent_model: receipt.parent_id}
+    lines = ReceiptLine.objects.filter(receipt_id=receipt.pk, parent_line_id__isnull=False).values('parent_line_id')
+    bought = list(Purchase.objects.select_for_update().filter(
+        Q(pk=parent.get('purchase')) | Q(pk__in=PurchaseLine.objects.filter(pk__in=lines).values('purchase_id'))).order_by('pk'))
+    made_for = [p.parent_id for p in bought if p.parent_model == 'workorder']
+    return [*bought, *WorkOrder.objects.select_for_update().filter(
+        pk__in=[pk for pk in (*made_for, parent.get('workorder')) if pk]).order_by('pk')]
+
+
+def refuse_ended_source(ctx) -> None:
+    """Goods are not received for a purchase or workorder that did not happen, and no receipt is made from one."""
+    receipt = ctx.obj
+    more = any(abs(now) > abs(ctx.received_before.get(pk, 0)) for pk, now in _received(receipt).items())
+    renamed = (ctx.was.get('parent_model'), ctx.was.get('parent_id')) != (receipt.parent_model, receipt.parent_id)
+    if ctx.is_update and not more and not renamed:
+        return
+    for source in _sources(receipt):
+        status = own_word(source)
+        if status in NEGATING:
+            kind = source._meta.model_name
+            raise Refused(409, 'source_ended', f'Nothing was received: {_name(source)} is {status}, and this receipt is for it. '
+                          f'If the goods did come, set the {kind} back to released, then receive them. If they are for '
+                          f'something else, receive them on a purchase for that.', {'model': kind, 'id': source.pk, 'status': status})
+
+
 def refuse_moved(ctx) -> None:
     """A purchase or receipt that stands keeps the parent it names: that is how its workorder is known to have goods in."""
+    if ctx.is_update and ctx.obj._meta.model_name == 'receipt':
+        held, now = _received(ctx.obj), _received_for(ctx.obj)
+        for pk, was in ctx.received_for.items():
+            if pk in held and now.get(pk) != was:
+                raise Refused(409, 'must_be_reversed', f'Not moved: line {pk} stays on purchase line {was}, which it received. '
+                              f'{standing(ctx.obj)}', {'line_id': pk, 'parent_line_id': was})
     was = (ctx.was.get('parent_model'), ctx.was.get('parent_id'))
     if ctx.is_update and all(was) and was != (ctx.obj.parent_model, ctx.obj.parent_id):
         why = standing(ctx.obj)
@@ -145,11 +192,32 @@ def refuse_moved(ctx) -> None:
                           {'parent_model': was[0], 'parent_id': was[1]})
 
 
+def refuse_line(line, was: Dict, now: Optional[Dict]) -> None:
+    """A purchase line whose goods came in is the record of what they were bought as: it is not deleted (``now`` None), its
+    item is not changed, and its quantity is not cut below what was received. ``was`` and ``now`` are what the line holds
+    (BaseLineCore._held_values). A quantity already below what came in, an over-shipment, is not cut further."""
+    from apps.transactions.models import ReceiptLine
+    if line.pk is None or not was:
+        return
+    if now and now['item_id'] == was['item_id'] and abs(now['active']) >= abs(was['active']) and now['active'] * was['active'] >= 0:
+        return
+    lines = [l for l in ReceiptLine.objects.filter(parent_line_id=line.pk).select_related('receipt').order_by('pk') if _active(l.quantity)]
+    received = sum(_active(l.quantity) for l in lines)
+    same_item = now and now['item_id'] == was['item_id']
+    if not lines or (same_item and received * now['active'] >= 0 and abs(now['active']) >= abs(received)):
+        return
+    act = ('deleted' if now is None else 'cut' if same_item else 'changed to another item')
+    named = ', '.join(dict.fromkeys(l.receipt.ida or f'#{l.receipt_id}' for l in lines))
+    raise Refused(409, 'must_be_reversed', f'Not {act}: {received:g} of purchase line {line.line_number or line.pk} came in on '
+                  f'receipt {named}' + (f', and {now["active"]:g} is less' if same_item else '') + f'. Reverse that first: {standing(lines[0].receipt)}',
+                  {'line_id': line.pk, 'received': received})
+
+
 def ended_but_standing() -> list:
-    """The receipts and workorders that have ended and still stand. A rejected Small-Sting is not one: its
-    rejection reversed it."""
-    from apps.transactions.models import Receipt, WorkOrder
-    gone = Q(status__iregex=r'^\s*(' + '|'.join(sorted(ENDED)) + r')\s*$')
+    """The receipts, purchases and workorders that have ended, or were made inactive, and still stand. A rejected
+    Small-Sting is not one: its rejection reversed it."""
+    from apps.transactions.models import Purchase, Receipt, WorkOrder
+    gone = Q(status__iregex=r'^\s*(' + '|'.join(sorted(NEGATING)) + r')\s*$') | Q(is_active=False)
     rows = [*Receipt.objects.filter(gone).exclude(source_type=Receipt.SOURCE_SMALL_STING).order_by('pk'),
-            *WorkOrder.objects.filter(gone).order_by('pk')]
+            *Purchase.objects.filter(gone).order_by('pk'), *WorkOrder.objects.filter(gone).order_by('pk')]
     return [(row, why) for row in rows if (why := standing(row))]

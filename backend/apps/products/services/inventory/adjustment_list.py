@@ -27,8 +27,8 @@ def adjustment_list(actor, ids: List[int], with_bom: bool = False) -> Dict[str, 
     item on one line. ``with_bom`` lists the parts of each item's BOM, one level, beneath it. Items that hold no stock
     (not tracked) are left out."""
     from apps.core.services.record_serialize import visible_queryset
-    from apps.products.services.bom_ops import list_bom_lines
     from apps.transactions.services.inventory_adjustment import standing
+    from apps.transactions.services.workorder_bom import _bom_children
     try:
         wanted = [int(i) for i in (ids if isinstance(ids, (list, tuple)) else [ids])]
     except (TypeError, ValueError):
@@ -57,7 +57,7 @@ def adjustment_list(actor, ids: List[int], with_bom: bool = False) -> Dict[str, 
             continue
         items += add(item)
         if with_bom:
-            children = [b.child_item_id for b in list_bom_lines(pk, as_of=date.today()) if getattr(b, 'is_active', True)]
+            children = [b.child_item_id for b in _bom_children(pk)]
             held = {c.pk: c for c in seen.filter(pk__in=children)}
             for child in children:                       # one chosen itself is listed in its own place
                 if child in held and child not in chosen:

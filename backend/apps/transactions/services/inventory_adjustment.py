@@ -179,15 +179,13 @@ def refuse_mixed(line) -> None:
 
 def usable_account(code: str, item_id: Optional[int], who: str) -> None:
     """Refuse an account that is not an active one of the chart, or whose balance is kept by records of its own."""
-    from apps.accounts.services.chart import UndefinedAccountError, require_account, role_account
+    from apps.accounts.services.chart import UndefinedAccountError, require_account
     from apps.accounts.services.journalize import _get_item_gls
     try:
         account = require_account(code, used_by=who)
     except UndefinedAccountError as e:
         raise Refused(400, 'account_unknown', '; '.join(e.messages), {'account': code})
     kept = KEPT_BY_RECORDS.get(account.used_for or '')
-    if kept and code == role_account('work_in_process', required=False):
-        kept = None                       # work in process is an inventory account of the statement, not of the shelf
     if not kept and item_id and code == (_get_item_gls(item_id) or {}).get('inventory'):
         kept = KEPT_BY_RECORDS['inventory']
     if kept:
@@ -215,13 +213,13 @@ def _lines(wo) -> List[Any]:
 
 def _refuse_state(wo, lines) -> None:
     from apps.transactions.services import journal_blocks
-    from apps.transactions.services.validate_status import ENDED, word
+    from apps.transactions.services.validate_status import COMPLETING, NEGATING, word
     if getattr(wo, 'kind', '') != 'count' or not any(_is_restate(l) for l in lines):
         raise Refused(400, 'count_workorder', 'This workorder has no line that waits for Complete. Count and adjust lines moved '
                       'their stock when they were saved; an adjustment is a count workorder with restate lines.', wo.pk)
     if wo.status == 'complete' or wo.dt_journaled or any(l.events for l in lines):
         raise Refused(409, 'workorder_complete', 'This adjustment is complete. Make another one to change the items again.', wo.pk)
-    if word(wo.status) in ENDED:
+    if word(wo.status) in NEGATING | COMPLETING:
         raise Refused(409, 'workorder_ended', f'This workorder is {wo.status}. Set it back to planned first.', wo.pk)
     held = journal_blocks.blocked_by(wo, 'workorder')
     if held:

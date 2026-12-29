@@ -212,6 +212,7 @@ class PurchaseBehaviour(DocumentBehaviour):
 
     def judge_stored(self, ctx: HookContext) -> None:
         reversal.refuse_moved(ctx)
+        reversal.refuse_hidden(ctx)
         reversal.refuse_ended(ctx)
 
 
@@ -219,6 +220,7 @@ class WorkOrderBehaviour(DocumentBehaviour):
     """A workorder whose work was done, or whose goods were received, is reversed and not ended (Q834)."""
 
     def judge_stored(self, ctx: HookContext) -> None:
+        reversal.refuse_hidden(ctx)
         reversal.refuse_ended(ctx)
 
 
@@ -381,7 +383,9 @@ class ReceiptBehaviour(LockableBehaviour):
 
     def judge_stored(self, ctx: HookContext) -> None:
         reversal.refuse_moved(ctx)
+        reversal.refuse_hidden(ctx)
         reversal.refuse_ended(ctx)
+        reversal.refuse_ended_source(ctx)
 
 
 #: The statuses a receipt leaves on its own when goods arrive: the one convert writes and none.

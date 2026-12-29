@@ -3,8 +3,10 @@
     POST /wcapi/gl_account/<id>/journal_entry/   {"memo": "…", "lines": [{"account": code, "debit": x} | {…, "credit": x}, …]}
     POST /wcapi/gl_journal/<id>/reverse_entry/   {"reason": "…"}      any row of the entry
 
-Debits equal credits or nothing is posted, every account is in the chart and active, none is receivables, payables or
-inventory (_refuse_control_accounts), and there is a memo. It is posted
+Debits equal credits or nothing is posted, every account is in the chart and active, none is receivables or payables
+(_refuse_control_accounts), and there is a memo. An entry on an inventory account is allowed (Bill, Q844: "yes"): its rows and
+the answer say it is a manual inventory value entry, and the balance check lists it while it stands, for the account then
+differs from the value of the stock. It is posted
 by journalize (journalize_manual) and never edited or deleted: the save door refuses that for every GL row
 (accounts/behaviours.py). It is corrected by its exact opposite, each row naming the row it takes back (reversal_of),
 written where every reversal is (ledger_balance.reverse_gl_rows). The entry is started from an account of the chart,
@@ -34,24 +36,21 @@ def _figure(value, name: str, n: int) -> Decimal:
 
 def _control_accounts() -> dict:
     """{account: (what its balance must equal, what to correct instead)} of the accounts whose detail is kept elsewhere."""
-    from apps.accounts.models import GlAccount
     from apps.accounts.services.chart import role_account
     from apps.accounts.services.journalize import PAYABLE_ROLES
     from apps.orgs.models import OrgBase
     receivable = {role_account('accounts_receivable', required=False),
                   *OrgBase.objects.exclude(gl_accounts__ar=None).values_list('gl_accounts__ar', flat=True)}
     payable = {role_account(role, required=False) for role in PAYABLE_ROLES}
-    stock = set(GlAccount.objects.filter(used_for='inventory').values_list('ida', flat=True))     # check_gl_inventory's
     return {account: said for accounts, said in (
         (receivable, ("what the customers' ledgers say", 'the invoice or the payment (a credit memo, an adjustment)')),
         (payable, ("what the vendors' ledgers say", 'the receipt or the payment')),
-        (stock, ('the value of the stock held', 'the stock with a count, or the document that moved it')),
     ) for account in accounts if account}
 
 
 def _refuse_control_accounts(postings) -> None:
-    """No typed entry on receivables, payables or inventory: it would set the account apart from its detail, and for the
-    first two nothing would notice (review of Q788, 2026-12-28; the owner is asked). To allow it, take away the one call."""
+    """No typed entry on receivables or payables: it would set the account apart from its detail, and nothing would notice
+    (review of Q788, 2026-12-28)."""
     control = _control_accounts()
     for n, posting in enumerate(postings, 1):
         if posting['account'] in control:
@@ -102,8 +101,25 @@ def journal_entry(ctx) -> Dict[str, Any]:
                       {'debits': float(debits), 'credits': float(credits)})
     posted = journalize_manual(postings, memo)
     first = posted['rows'][0]
+    stock = _on_inventory(ctx, posted['rows'], memo)
     return {'entry': posted['entry'], 'created': posted['created'], 'journal_id': first.pk,
-            'messages': _next_period(first), 'process_note': f"Manual journal entry {posted['entry']}: {memo}"}
+            'messages': _next_period(first) + stock,
+            'process_note': f"Manual {'inventory value' if stock else 'journal'} entry {posted['entry']}: {memo}"}
+
+
+def _on_inventory(ctx, rows, memo: str) -> list:
+    """An entry that sets an inventory account says so on each of its rows; what the person is told. [] for any other."""
+    from apps.accounts.models import GlAccount, GlJournal
+    from apps.core.services.comment_stamp import append_comment
+    stock = set(GlAccount.objects.filter(used_for='inventory').values_list('ida', flat=True))     # check_gl_inventory's
+    named = sorted({r.account for r in rows} & stock)
+    if not named:
+        return []
+    for row in rows:
+        append_comment(row, 'process', f'Manual inventory value entry: {memo}', user=getattr(ctx.actor, 'user', None), source='journal_entry')
+        GlJournal.objects.filter(pk=row.pk).update(comments=row.comments)
+    return [f"{rows[0].ida} is a manual inventory value entry on {', '.join(named)}. The stock itself is unchanged, so the balance check "
+            'lists the difference while the entry stands.']
 
 
 def _next_period(row) -> list:

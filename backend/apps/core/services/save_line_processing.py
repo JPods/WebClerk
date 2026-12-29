@@ -95,18 +95,11 @@ def _writable_fields(line_model, skip_fields: tuple) -> dict:
     return writable
 
 
-def _stamp_line_comments(line_data: dict, actor) -> None:
-    """A comment entry sent with a line (an adjust line's reason) is stamped by the server with
-    who and when, as CommentsPanel's are; an entry that already carries its time is left alone."""
-    from apps.core.services.comment_stamp import stamp
-    comments = line_data.get('comments')
-    if not isinstance(comments, dict):
-        return
-    user = getattr(actor, 'user', None) if actor is not None else None
-    for channel, entries in comments.items():
-        for entry in entries if isinstance(entries, list) else []:
-            if isinstance(entry, dict) and not entry.get('time'):
-                entry.update({k: v for k, v in stamp(user, channel).items() if not entry.get(k)})
+def _stamp_line_comments(line_obj, was: dict, line_data: dict, actor) -> None:
+    """A comment sent with a line (an adjust line's reason) gets the server's stamp, as a header's does."""
+    if 'comments' in line_data:
+        from apps.core.services.comment_stamp import settle_sent
+        line_obj.comments = settle_sent(actor, line_obj.comments, was.get('comments'))
 
 
 def _copy_line_fields(line_obj, line_data: dict, skip_fields: tuple, writable: dict,
@@ -158,7 +151,7 @@ class _LeaveAsItIs(Exception):
 def _line_value(line_obj, attname: str, value):
     """The value as the line's column holds it, read as a header's is (save_field_assignment): its size,
     no file in a text field, a number for a number. Raises ValueError in words for the person."""
-    from apps.core.services.save_field_assignment import NUMERIC_FIELD_NAMES, _check_binary_content, check_field_size, column_value
+    from apps.core.services.save_field_assignment import NUMERIC_FIELD_NAMES, _check_binary_content, check_field_size, column_value, record_id
     from common.models import save_field_cap
     line_model = type(line_obj)
     field = line_model._meta.get_field(attname)
@@ -180,9 +173,7 @@ def _line_value(line_obj, attname: str, value):
         return value
     if field.is_relation:
         value = value.get('id') if isinstance(value, dict) else value      # {id, ida, name}, as it is served
-        if not str(value).strip().isdigit() or int(value) < 1:          # no record is 0, and the database refuses it
-            raise ValueError(f'{str(value)[:40]!r} is not the id of a record')
-        return int(value)
+        return record_id(value, field, getattr(line_obj, attname, None))
     return column_value(value, line_model, attname)
 
 
@@ -252,6 +243,9 @@ def _refuse_identity_change(line_obj, held: dict, model_key: str) -> None:
                      and not (k == 'item_fk_id' and held[k] in (None, '')
                               and _same(now[k], held['item_id'])))
     if changed:
+        if line_obj._meta.model_name == 'purchaseline':
+            from apps.transactions.services import reversal
+            reversal.refuse_line(line_obj, line_obj._loaded, line_obj._held_values())
         raise Refused(
             400, 'line_item_change',
             f"Line {line_obj.pk} of this {model_key} is item {held['item_id'] or held['item_fk_id']}; "
@@ -443,11 +437,12 @@ def _serial_note(line_obj, line_key: str, before_active, notes: list) -> None:
         notes.append(note)
 
 
-def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
+def process_lines(obj, data: dict, model_key: str, actor=None, ours: bool = False) -> list[int]:
     """Write the lines named in ``data['lines']`` for header ``obj`` (already saved).
 
     ``actor`` is who is saving: each line carries it (``line._actor``) to its door, which
     records it on the line's event and refuses a count nobody is responsible for (plan §16c).
+    ``ours``: the lines are the server's own (a conversion's), so their comments keep the stamps they carry.
 
     Returns the ids of the lines created. Raises ``Refused`` for a line that is not this
     header's, or that tries to change its item; the door rolls the whole save back.
@@ -533,8 +528,6 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
                               f"A line's {key} is its {model_key}'s ({getattr(obj, key, None)}); "
                               f"change it on the {model_key}, not the line.",
                               {'line_id': line_data.get('id'), key: line_data[key]})
-        _stamp_line_comments(line_data, actor)
-
         if _is_new_line(line_id):
             if carrier.delete:
                 continue                       # never saved; nothing to delete
@@ -546,6 +539,8 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
             setattr(line_obj, f'{fk_field_name}_id', obj.pk)
             _copy_line_fields(line_obj, line_data, skip_fields, writable, merge=False,
                               model_key=model_key)
+            if not ours:
+                _stamp_line_comments(line_obj, was, line_data, actor)
             _judge_line(line_obj, was, line_data, actor, line_key)
             _keep_hidden_commission(line_obj, {}, actor, norm_model, notes)
             if not getattr(line_obj, 'line_number', 0):
@@ -588,6 +583,8 @@ def process_lines(obj, data: dict, model_key: str, actor=None) -> list[int]:
         was = _snapshot(line_obj)
         _copy_line_fields(line_obj, line_data, skip_fields, writable, merge=True,
                           model_key=model_key)
+        if not ours:
+            _stamp_line_comments(line_obj, was, line_data, actor)
         _judge_line(line_obj, was, line_data, actor, line_key)
         _keep_hidden_commission(line_obj, stored_commission, actor, norm_model, notes)
         _derive_item_fk(line_obj, line_data)

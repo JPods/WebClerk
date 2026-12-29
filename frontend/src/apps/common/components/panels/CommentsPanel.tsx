@@ -13,6 +13,8 @@
  * Falls back to a default set if the Setting doesn't define channels.
  *
  * Each comment entry: { user, mgs, time, user_id }
+ * The panel sends a new comment as its text, {mgs}: who wrote it and when are the server's to write
+ * (backend comment_stamp.py), and it refuses a comment that brings its own.
  * Entry label: "datetime — username"
  * Text is directly editable inline. No send button.
  */
@@ -32,8 +34,6 @@ import type {
   RawEntityComments,
 } from "./types";
 import { withDevIdentifier } from "@/components/common/DevIdentifier";
-import { formatDt } from '@/utils/fieldFormatters';
-import { useAppSelector } from '@/store/hooks';
 
 // ---------------------------------------------------------------------------
 // Channel config — JSON-driven
@@ -63,8 +63,6 @@ interface CommentsPanelProps
   channels?: ChannelDef[];
   onChange?: (comments: EntityComments) => void;
   onSave?: (comments: EntityComments) => Promise<void>;
-  currentUser?: string;
-  currentUserId?: number | string;
   message?: string;
 }
 
@@ -102,7 +100,7 @@ const CommentEntry: React.FC<CommentEntryProps> = ({
   msg, index, isEditing, autoFocus, onEdit, onDelete, color,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const label = `${msg.time || '—'}  —  ${msg.user || '—'}`;
+  const label = msg.time || msg.user ? `${msg.time || '—'}  —  ${msg.user || '—'}` : 'new: your name and the time are added when saved';
 
   useEffect(() => {
     if (autoFocus && textareaRef.current) {
@@ -265,8 +263,6 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
   channels: channelsProp,
   onChange,
   onSave,
-  currentUser,
-  currentUserId,
   readOnly = false,
   className = "",
   title = "Comments",
@@ -274,7 +270,6 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
   message,
 }) => {
   const [isSaving, setIsSaving] = useState(false);
-  const authUser = useAppSelector((s) => s.auth.user);
   const { canViewField, canEditField } = usePermissions();
   const headerActions = useMemo(() => isSaving ? (
     <span className="flex items-center gap-1 db-font-xs db-text-accent">
@@ -282,11 +277,6 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
       Saving...
     </span>
   ) : null, [isSaving]);
-  const fullName = currentUser || [authUser?.name_first, authUser?.name_last].filter(Boolean).join(' ');
-  /** Who wrote it, as the server's stamp says (comment_stamp.py): in public, which the customer reads, never an address. */
-  const writerIn = (channel: string): string => channel === 'public'
-    ? (fullName && !fullName.includes('@') ? fullName : authUser?.role || 'staff')
-    : fullName || authUser?.email || 'Unknown';
 
   // Channels from Setting JSON, or default; of them, those the server says this role reads
   const channels: ChannelDef[] = ((Array.isArray(channelsProp) && channelsProp.length > 0)
@@ -324,14 +314,7 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
 
   const handleAdd = (key: string) => {
     const current = comments[key] || [];
-    const now = new Date();
-    const newMsg: CommentMessage = {
-      user: writerIn(key),
-      mgs: '',
-      time: formatDt(now, 'datetime_tz'),
-      user_id: currentUserId || authUser?.id,
-    };
-    persistComments({ ...comments, [key]: [...current, newMsg] });
+    persistComments({ ...comments, [key]: [...current, { mgs: '' }] });
   };
 
   const handleEdit = (key: string, index: number, msg: CommentMessage) => {

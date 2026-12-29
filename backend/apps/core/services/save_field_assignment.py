@@ -111,6 +111,28 @@ def _delete_field(obj, field: str):
 
 
 
+def _to_name_none(link) -> str:
+    """How a link is emptied. A contact's customer, vendor, manufacturer or rep is not, by a save (Q111)."""
+    from apps.orgs.services.contact_linking import CONTACT_ROLES
+    if link.model._meta.model_name == 'contact' and link.name in CONTACT_ROLES:
+        return f'. To take the contact off its {link.name}, use "Delink from {link.name}" on the contact'
+    return ', or an empty text to name none'
+
+
+def record_id(value, link, held=None) -> int:
+    """The id a link sent by a caller names: one reading, for a record's fields and a document's lines. Raises ValueError,
+    in words for the person, for what is no id and for the id of no record (the database refused it at the commit, as a
+    500). ``held`` is the id the link already has, which is not looked up again."""
+    number = str(int(value)) if isinstance(value, float) and value.is_integer() else str(value).strip()
+    if isinstance(value, (dict, list, bool)) or not (number.isascii() and number.isdigit()) or len(number) > 18 or int(number) < 1:
+        raise ValueError(f'{str(value)[:40]!r} is not the id of a record. Send the id of one'
+                         + (_to_name_none(link) if link.null else ''))
+    pk = int(number)
+    if pk != held and link.db_constraint and not link.related_model._base_manager.filter(pk=pk).exists():
+        raise ValueError(f'there is no {link.related_model._meta.verbose_name} {pk}. Send the id of one that exists')
+    return pk
+
+
 def _set_fk_field(obj, field: str, model_field, value) -> bool:
     """Handle FK field assignment. Returns True if handled. An emptied link names no record; one the model
     requires is refused, and so is text that is no id: never a made-up id."""
@@ -121,26 +143,18 @@ def _set_fk_field(obj, field: str, model_field, value) -> bool:
     # A reference comes back as it was served — {id, ida, name} — and saves by its id.
     if isinstance(value, dict) and 'id' in value:
         value = value['id']
-    # An empty object or list, a list of ids, true or false, and 0 name no record: the database refused them, as a 500.
-    if isinstance(value, (dict, list, bool)) or (str(value).strip().lstrip('-').isdigit() and int(value) < 1):
-        raise ValueError(f'{str(value)[:40]} is not the id of a record. Send the id of one'
-                         + (', or an empty text to name none' if model_field.null else ''))
-    if isinstance(value, int) or (isinstance(value, str) and value.strip().isdigit()):
-        setattr(obj, id_attr, int(value) if isinstance(value, str) else value)
-        return True
     if value is None:
         setattr(obj, id_attr, None)
         return True
-    if isinstance(value, str):
-        if value.strip():
-            if not isinstance(model_field.target_field, INT_FIELD_TYPES):      # an action's parent, by its uuid
-                return False
-            raise ValueError(f'{value[:40]!r} is not the id of a record')
+    if isinstance(value, str) and not value.strip():
         if not model_field.null:
             raise ValueError('is empty, and this record must name one. Send the id of a record')
         setattr(obj, id_attr, None)
         return True
-    return False
+    if isinstance(value, str) and not isinstance(model_field.target_field, INT_FIELD_TYPES):      # an action's parent, by its uuid
+        return False
+    setattr(obj, id_attr, record_id(value, model_field, getattr(obj, id_attr, None)))
+    return True
 
 
 def _coerce_number_field(value, model_cls, field):
@@ -207,6 +221,8 @@ def column_value(value, model_cls, field: str):
     Raises ValueError, in words for the person, for one the column cannot hold."""
     # A dt_ field holds UTC epoch ms. A string was coerced to its first
     # digits: '2026-12-06' stored 2026 — January 1970 — with a 200.
+    if isinstance(value, (dict, list)) and isinstance(model_cls._meta.get_field(field), (models.CharField, models.TextField)):
+        raise ValueError(f'holds text, not {str(value)[:40]!r}')
     if field.startswith('dt_') and isinstance(value, str) and value.strip() and _holds_epoch(model_cls, field):
         return _epoch_ms(value.strip())
     return _coerce_number_field(_coerce_int_field(value, model_cls._meta.get_field(field)), model_cls, field)

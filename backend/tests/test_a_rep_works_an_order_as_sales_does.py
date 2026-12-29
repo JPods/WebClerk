@@ -255,7 +255,8 @@ def test_the_invoices_that_keep_an_order_from_deletion_end_a_reps_edits(desk, ho
 #: What a rep may run on a quote or order, because sales may and it is taking the order.
 RUNS = {('order', v) for v in ('clone', 'close', 'complete', 'hold', 'lock', 'packed', 'recalc', 'release', 'time_line', 'unlock')} \
     | {('quote', v) for v in ('clone', 'close', 'hold', 'lock', 'recalc', 'release', 'to_order', 'unlock')} \
-    | {(m, v) for m in KINDS for v in ('ask_set', 'sign_off')}                      # its checklists (Q744)
+    | {(m, v) for m in KINDS for v in ('ask_set', 'sign_off')}                      \
+    | {(m, 'email_document') for m in KINDS}                                               # to its customer (Q848)
 #: What a rep is refused: it makes an invoice, packs and ships, or takes cash (Q742) ...
 NOT_A_REPS = {('order', 'to_invoice'), ('quote', 'to_invoice'), ('order', 'pack'), ('order', 'packing'), ('order', 'pick'),
               ('order', 'add_cash')} \
@@ -297,6 +298,82 @@ def test_a_rep_is_refused_what_is_not_taking_the_order(desk, model, verb):
     assert run(desk['sales'], model, doc.pk, verb, {}).status_code != 403
     assert model == 'quote' or not Invoice.objects.filter(parent_id=doc.pk, rep_id=None).exists()
     assert Invoice.objects.count() <= before + 1                             # sales' own, if it was made
+
+
+@pytest.fixture
+def runs_after_commit(django_capture_on_commit_callbacks, monkeypatch):
+    """What waits for the commit is run as each command ends (as in test_email_documents_from_a_report, for all of its tests)."""
+    from apps.core.services import verbs
+    real = verbs.run_command
+
+    def command(*args):
+        with django_capture_on_commit_callbacks(execute=True):
+            return real(*args)
+    monkeypatch.setattr(verbs, 'run_command', command)
+
+
+def _emailed(client, model, *ids):
+    answer = client.post('/wcapi/_manage/', {'action': 'email_documents', 'params': {'model': model, 'ids': list(ids)}}, format='json')
+    return answer.status_code, answer.json().get('data')
+
+
+@pytest.mark.parametrize('way', ['command', 'report'])
+@pytest.mark.parametrize('model', sorted(KINDS))
+def test_a_rep_emails_their_own_quote_or_order_and_no_other(desk, model, way, mailoutbox, runs_after_commit):
+    """Bill, Q848: "yes". Theirs by the scope every command of theirs goes by, and stamped by name, never address."""
+    from apps.core.models import Contact
+    rep = Contact.objects.get(rep_id=desk['mine'])
+    buyer = Contact.objects.create(email='buyer@customer.test', name_first='Real', name_last='Buyer')
+    doc, _line = _document(desk, model, contact_id=buyer.pk, status='released')
+    foreign, _line = _document(desk, model, contact_id=buyer.pk, status='released')
+    KINDS[model][0].objects.filter(pk=foreign.pk).update(rep_id=desk['other'], customer_id=desk['theirs'].pk)
+
+    def send(who, record):
+        if way == 'command':
+            return run(desk[who], model, record.pk, 'email_document', {}).status_code == 200
+        return bool(_emailed(desk[who], model, record.pk)[1]['sent'])
+    assert send('client', doc) and not send('client', foreign)
+    assert len(mailoutbox) == 1 and mailoutbox[0].to == ['buyer@customer.test']
+    doc.refresh_from_db()
+    foreign.refresh_from_db()
+    line, = [c for c in doc.comments['public'] if c.get('source') == 'email']
+    assert line['user'] == 'Rep Tester' and line['user_id'] == rep.pk and rep.email not in json.dumps(doc.comments['public'])
+    assert 'Emailed' not in json.dumps(foreign.comments)
+    Contact.objects.filter(pk=rep.pk).update(name_first='', name_last='')       # with no name: the role
+    assert send('client', doc)
+    doc.refresh_from_db()
+    assert [c['user'] for c in doc.comments['public']] == ['Rep Tester', 'rep']
+    KINDS[model][0].objects.filter(pk=doc.pk).update(status='on-hold')          # held as for anyone
+    assert not send('client', doc) and len(mailoutbox) == 2
+
+
+def test_a_rep_emails_no_invoice(desk, mailoutbox, django_capture_on_commit_callbacks):
+    invoice = Invoice.objects.create(customer_id=desk['customer'].pk, rep_id=desk['mine'], security_level=1, status='released')
+    with django_capture_on_commit_callbacks(execute=True):
+        assert run(desk['client'], 'invoice', invoice.pk, 'email_document', {}).status_code == 403
+        status, answer = _emailed(desk['client'], 'invoice', invoice.pk)
+    assert status == 200 and answer['sent'] == [] and len(answer['refused']) == 1 and mailoutbox == []
+
+
+@pytest.mark.parametrize('role', ['agent', 'customer', 'buyer', 'vendor', 'manufacturer', 'assignee'])
+def test_no_other_outside_login_emails_a_quote_or_order(desk, role, mailoutbox):
+    client = login(role)[1]
+    for model in KINDS:
+        doc, _line = _document(desk, model)
+        assert run(client, model, doc.pk, 'email_document', {}).status_code in (403, 404)
+        assert _emailed(client, model, doc.pk)[0] == 403
+    assert mailoutbox == []
+
+
+def test_a_rep_is_listed_the_email_of_a_quote_and_an_order(desk):
+    from apps.core.models import Report
+    from apps.core.services.door import Actor
+    from apps.core.services.record_serialize import visible_queryset
+    from apps.core.models import Contact
+    for model in ('quote', 'order', 'invoice'):
+        Report.objects.create(ida=f'RPT-{model.upper()}-EMAIL', name=model, target_model=model, config={'action': 'email_documents', 'params': {'model': model}})
+    rep = Actor(user=Contact.objects.get(rep_id=desk['mine']), kind='user')
+    assert set(visible_queryset('report', actor=rep)[1].filter(ida__endswith='-EMAIL').values_list('target_model', flat=True)) == {'quote', 'order'}
 
 
 # ── installed databases ──

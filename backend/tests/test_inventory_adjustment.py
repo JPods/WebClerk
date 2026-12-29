@@ -69,6 +69,8 @@ def clean(*items):
         assert found['balanced'], found['findings']
     found = check_balances(scope=('gl',))
     assert found['balanced'], found['findings']
+    # Nor is there advice about it: an adjustment's entry is not one typed on the inventory account (Q844).
+    assert not [f for f in found['findings'] if f['check'] == 'gl.manual_inventory_entry'], found['findings']
 
 
 def _posted_stock(*layers):
@@ -142,10 +144,12 @@ def test_the_costing_method_picks_the_layers_that_less_stock_leaves():
 
 
 def test_several_lines_with_accounts_of_their_own_add_up_by_account():
+    from apps.accounts.services.chart import role_account
+    equity = role_account('opening_balance_equity')
     a, b, c = _posted_stock((10, 1.0)), _posted_stock((10, 2.0)), _posted_stock((10, 3.0))
     shown = finish(adjustment((a, {'change': -1}), (b, {'change': -1, 'account': VARIANCE}),
-                              (c, {'change': -1, 'account': '1210-work_in_process', 'reason': 'Taken to the bench'})))
-    assert dollars(shown) == {INVENTORY: -6.0, SHRINK: 1.0, VARIANCE: 2.0, '1210-work_in_process': 3.0}
+                              (c, {'change': -1, 'account': equity, 'reason': 'Never ours'})))
+    assert dollars(shown) == {INVENTORY: -6.0, SHRINK: 1.0, VARIANCE: 2.0, equity: 3.0}
     assert (shown['debits'], shown['credits']) == (6.0, 6.0)
     clean(a, b, c)
 
@@ -261,7 +265,8 @@ def test_stock_of_no_known_cost_asks_for_one():
     ({'new_quantity': 5, 'change': 1}, 'adjustment_twice'), ({'new_cost': 'ten'}, 'adjustment_number'),
     ({'new_cost': -1}, 'adjustment_below_zero'), ({'colour': 'red'}, 'adjustment_unknown'),
     ({'account': '9999-nothing'}, 'account_unknown'), ({'account': INVENTORY}, 'account_not_for_adjustment'),
-    ({'account': '1100-accounts_receivable'}, 'account_not_for_adjustment')])
+    ({'account': '1100-accounts_receivable'}, 'account_not_for_adjustment'),
+    ({'account': '1210-work_in_process'}, 'account_not_for_adjustment')])
 def test_what_a_line_may_not_say(says, code):
     from apps.core.services.door import Refused
     item = _posted_stock((10, 4.0))
@@ -406,3 +411,19 @@ def test_nobody_outside_the_company_previews_or_completes(shipped_access, role):
     wo = adjustment((_posted_stock((10, 4.0)), {'change': -1}))
     for verb in ('adjustment_preview', 'complete'):
         assert run(login(role)[1], 'workorder', wo.pk, verb, {'stamp': 'x'}).status_code in (403, 404)
+
+
+def test_the_advice_about_a_manual_entry_names_that_entry_and_no_adjustment():
+    """An adjustment's rows on the inventory account are the workorder's, and match the layers: beside a typed entry of
+    25.00 the advice stays 25.00, about the typed one."""
+    from apps.accounts.models import GlJournal
+    from apps.core.services.balance_checker import check_balances
+    item = _posted_stock((10, 4.0))
+    for side, account in (('debit', INVENTORY), ('credit', VARIANCE)):
+        GlJournal.objects.create(account=account, source='manual', source_model='manual', source_id=77, ida='ME-77', **{side: 25})
+    wo = adjustment((item, {'new_quantity': 7, 'new_cost': 5}))
+    assert dollars(finish(wo))[INVENTORY] == -5.0                     # 7 x 5 - 10 x 4
+    assert not GlJournal.objects.filter(source_id=wo.pk, source_model__startswith='manual').exists()
+    found = check_balances(scope=('gl',))
+    [advice] = [f for f in found['findings'] if f['check'] == 'gl.manual_inventory_entry']
+    assert found['balanced'] and 'ME-77 (+25.00)' in advice['message'] and advice['have'] - advice['expect'] == 25

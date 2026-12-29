@@ -37,12 +37,13 @@ TERMINAL = {'complete', 'canceled', 'paid', 'void'}
 #: spelled as the shipped status lists spell it (L2a-002: "void" here was "voided" there).
 GONE = ('void', 'delete', 'canceled')
 
-#: Every word for a document that does not stand, as a person or an import may spell it: the shipped ones and the rest.
-NOT_STANDING = frozenset({*GONE, 'cancelled', 'voided', 'deleted', 'rejected', 'declined'})
-#: What has ended: it does not stand, or it was put away. Complete and paid are not here: they are finished and stand.
-#: The rules that keep a document that ended still ask this (reversal.py, journal_blocks, email_documents). The figures of
-#: open documents ask _CLOSED below, where a word no shipped list has is an ordinary one (Bill, Q831).
-ENDED = NOT_STANDING | {'closed', 'expired', 'inactive', 'archived'}
+#: A document ends in one of two ways, and these are the words for each, as a person or an import may spell them.
+#: NEGATING: it did not happen. Refused once its goods are in or it is journalized (Bill, Q834; reversal.py); a receipt at
+#: one is not journalized (journal_blocks), and goods are not received for a purchase or workorder at one.
+NEGATING = frozenset({*GONE, 'cancelled', 'voided', 'deleted', 'rejected', 'declined'})
+#: COMPLETING: it finished normally, and it still stands. Allowed on a purchase, receipt or workorder with its goods in.
+COMPLETING = frozenset({'complete', 'completed', 'closed', 'archived', 'expired', 'inactive'})
+#: The figures of open documents ask _CLOSED below, where a word no shipped list has is an ordinary one (Bill, Q831).
 
 #: The special statuses that end a document. One in any other status is open: blank, new, planned, on-hold, a word
 #: of the company's own (Bill, Q831: "Only special values such as "no-journal" should exclude them"). Every figure
@@ -66,6 +67,15 @@ def closed_statuses(model_type: str) -> frozenset:
 
 def word(status) -> str:
     return str(status or '').strip().lower()
+
+
+def own_word(document) -> str:
+    """The document's own status: one locked by hand has the word it had before the lock."""
+    said = word(document.status)
+    if said != _LOCKED:
+        return said
+    health = (document.metadata or {}).get('health') or {}
+    return word((health.get('lock') or {}).get('status_before'))
 
 
 def _without(statuses) -> Q:
@@ -188,7 +198,7 @@ JOURNALIZABLE_MODELS = {
 #: Bill, 2026-09-26: a journalized record is corrected by an amending document, so the fault
 #: stays glaring and can later be prevented. Unjournalizing stays possible, and loud.
 AMEND_COACHING = ("Correct it with an amending document: a return "
-                  "(negative) line or credit, an adjustment invoice, or a count/adjust workorder. "
+                  "(negative) line or credit, an adjustment invoice, or an inventory adjustment (a count workorder). "
                   "(Unjournalize is POST /wcapi/<model>/<id>/unjournalize/ with a reason, and it "
                   "is counted.)")
 

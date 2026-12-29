@@ -1,5 +1,5 @@
 from __future__ import annotations
-from django.db import models
+from django.db import models, transaction
 from .base_line_model import BaseExecLineModel
 
 
@@ -20,6 +20,17 @@ class PurchaseLine(BaseExecLineModel):
 
     class Meta:
         db_table = "purchase_lines"
+
+    def save(self, *args, **kwargs):
+        """One whose goods came in is not cut below them, nor made another item (services/reversal.refuse_line). Judged on
+        what was stored, after the line has settled its own quantity; a refusal takes the save back."""
+        from apps.transactions.services import reversal
+        was = getattr(self, '_loaded', None)
+        with transaction.atomic():
+            result = super().save(*args, **kwargs)
+            if was:
+                reversal.refuse_line(self, was, self._held_values())
+        return result
 
     @property
     def parent(self):
