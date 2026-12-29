@@ -421,7 +421,7 @@ def test_an_invoice_saved_on_a_copy_reaches_neither_bus_email_nor_redis(
     customer = Customer.objects.create(company='Copy Co')
     invoice = Invoice.objects.create(customer=customer, contact=buyer, status='draft')
     company = Setting.objects.get(purpose='wc:company_profile')
-    company.config = {**(company.config or {}), 'email': {'automatic_invoice': True}}
+    company.config = {**(company.config or {}), 'email': {'automatic': {'invoice': True}}}
     company.save()
     monkeypatch.setattr('apps.transactions.services.notify_email.render_to_string', lambda *a, **k: 'Invoice')
     if is_copy:

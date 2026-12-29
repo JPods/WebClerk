@@ -219,14 +219,22 @@ class LayoutConfig(BaseModel):
 
 # -- .config ----------------------------------------------------------------
 
+class AutomaticEmail(BaseModel):
+    """Which documents email their contact by themselves, one switch per model (Bill, Q835). What a company that has
+    not chosen gets is said here and nowhere else in code. A model not named here has no automatic email."""
+    invoice: StrictBool = False     # when released or posted
+    order: StrictBool = True        # when made
+    quote: StrictBool = True        # when released
+    cash: StrictBool = True         # when received
+
+    class Config:
+        extra = 'forbid'
+
+
 class CompanyEmail(BaseModel):
-    """The company profile's ``config.email``: which emails documents send by themselves
-    (transactions/services/notify_email.py). What a company that has not chosen gets is said here and
-    nowhere else. The block's other keys (provider, from_name and the rest) are older, and nothing reads them."""
-    #: A quote released, an order made, cash received, and an invoice released if automatic_invoice is on too (Q442).
-    automatic: StrictBool = True
-    #: The invoice's own switch: off until the company turns it on (Bill, Q835).
-    automatic_invoice: StrictBool = False
+    """The company profile's ``config.email`` (transactions/services/notify_email.py). The block's other keys
+    (provider, from_name and the rest) are older, and nothing reads them."""
+    automatic: AutomaticEmail = Field(default_factory=AutomaticEmail)
 
     class Config:
         extra = 'allow'

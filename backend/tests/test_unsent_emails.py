@@ -50,7 +50,7 @@ def ann(db):
 
 def _automatic(on):
     company = Setting.objects.get(purpose='wc:company_profile')
-    company.config = {**(company.config or {}), 'email': {'automatic': on}}
+    company.config = {**(company.config or {}), 'email': {'automatic': dict.fromkeys(('invoice', 'order', 'quote', 'cash'), on)}}
     company.save()
 
 
@@ -95,14 +95,15 @@ def _list(person):
 
 def test_it_starts_on_and_the_company_turns_it_off(ann, buyer, customer):
     assert [notify_email.automatic_email_on(m) for m in ('quote', 'order', 'cash')] == [True] * 3
-    assert _client(ann).get('/wcapi/me/').json()['data']['automatic_email'] is True
+    assert _client(ann).get('/wcapi/me/').json()['data']['automatic_email'] == {'invoice': False, 'order': True, 'quote': True, 'cash': True}
     assert _told(_release(ann, _quote(customer, buyer))) == {} and mail.outbox[0].to == [REAL]
     _automatic(False)
-    assert _client(ann).get('/wcapi/me/').json()['data']['automatic_email'] is False
+    assert _client(ann).get('/wcapi/me/').json()['data']['automatic_email'] == {'invoice': False, 'order': False, 'quote': False, 'cash': False}
 
 
-@pytest.mark.parametrize('block', [{'automatic': 'no'}, {'automatic': None}, 'off', {'automatic_invoice': 'yes'},
-                                   {'automatic_invoice': None}, {'automatic_invoice': 1}])
+@pytest.mark.parametrize('block', ['off', {'automatic': True}, {'automatic': False}, {'automatic': None},
+                                   {'automatic': {'invoice': 'yes'}}, {'automatic': {'cash': None}},
+                                   {'automatic': {'quote': 1}}, {'automatic': {'purchase': True}}])
 def test_a_wrong_switch_is_refused(block):
     company = Setting.objects.get(purpose='wc:company_profile')
     company.config = {**(company.config or {}), 'email': block}
@@ -125,7 +126,7 @@ def test_no_other_switch_is_left():
 def test_turned_off_the_save_stands_and_the_person_is_told_and_can_send_once(turned_off, ann, buyer, customer):
     quote = _quote(customer, buyer)
     answer = _release(ann, quote)
-    assert mail.outbox == [] and _told(answer) == {'kept_to_send': 'Your company has automatic email turned off.'}
+    assert mail.outbox == [] and _told(answer) == {'kept_to_send': 'Your company has automatic quote email turned off.'}
     (kept,) = _list(ann)['emails']
     assert (kept['model'], kept['id'], kept['why'], kept['to']) == ('quote', quote.pk, 'company_off', [REAL])
     assert kept['ida'] == str(quote.ida) and kept['subject'].startswith('Your Quote')
@@ -211,7 +212,7 @@ def test_a_failed_email_is_kept_and_said(ann, buyer, customer, monkeypatch):
 
 
 def test_on_demo_data_send_follows_the_demo_rule(demo_data, ann, buyer, customer):
-    demo_data.config = {**demo_data.config, 'email': {'automatic': False}}
+    demo_data.config = {**demo_data.config, 'email': {'automatic': {'quote': False}}}
     demo_data.save()
     quote = _quote(customer, buyer)
     _release(ann, quote)

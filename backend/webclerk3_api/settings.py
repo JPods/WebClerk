@@ -419,7 +419,7 @@ INQUIRY_SITES = {
 COMPANY_NAME = config('COMPANY_NAME', default='WebClerk3')
 
 # Whether documents email by themselves is the company's own setting, not .env:
-# transactions/services/notify_email.py company_email.
+# transactions/services/notify_email.py automatic_email.
 
 # Additional recipient emails for notifications (comma-separated)
 EMAIL_ADDITIONAL_RECIPIENTS = config('EMAIL_ADDITIONAL_RECIPIENTS', default='')

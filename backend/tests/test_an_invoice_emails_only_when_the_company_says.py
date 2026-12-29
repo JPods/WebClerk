@@ -1,5 +1,6 @@
-"""An invoice emails its customer by itself only when config.email.automatic_invoice is on (Bill, Q835: "make the
-automatic email from invoices a setting.company.config option set to false"). It ships off."""
+"""Which documents email by themselves is the company's, one switch per model: config.email.automatic.<model>
+(Bill, Q835: "make the automatic email from invoices a setting.company.config option set to false")."""
+import importlib
 import json
 
 import pytest
@@ -7,6 +8,7 @@ from django.core import mail
 from django.core.management import call_command
 
 from apps.core.models import Contact, Setting
+from apps.core.models.setting_pydantic import AutomaticEmail
 from apps.core.services.door import Actor
 from apps.core.services.save import save_record
 from apps.core.services.verbs import run_command
@@ -27,7 +29,7 @@ def ann(chart_of_accounts):
 
 def _switch(on):
     company = Setting.objects.get(purpose='wc:company_profile')
-    company.config = {**(company.config or {}), 'email': {'automatic_invoice': on}}
+    company.config = {**(company.config or {}), 'email': {'automatic': {'invoice': on}}}
     company.save()
 
 
@@ -81,23 +83,82 @@ def test_on_sends_one_for_each_invoice(way, ann, django_capture_on_commit_callba
     assert len({m.to[0] for m in mail.outbox}) == 3
 
 
-def test_every_document_email_off_is_off_for_invoices_too(ann, django_capture_on_commit_callbacks):
+def _made(model):
+    """A document of each kind, by the act that emails it."""
+    from apps.transactions.models import Cash, Order, Quote
+    buyer = Contact.objects.create(email=f'{model}@customer.test', name_first='Real', name_last='Buyer')
+    party = {'customer': Customer.objects.create(company='Buyer'), 'contact_id': buyer.pk}
+    if model == 'order':
+        return Order.objects.create(**party)
+    made = {'invoice': lambda: Invoice.objects.create(status='planned', **party),
+            'quote': lambda: Quote.objects.create(status='planned', **party),
+            'cash': lambda: Cash.objects.create(status='processing', amount=10, method='card', gateway='spreedly',
+                                                gateway_transaction_id='t-1', **party)}[model]()
+    made.status = 'complete' if model == 'cash' else 'released'
+    made.save()
+    return made
+
+
+@pytest.mark.parametrize('on', AutomaticEmail.model_fields)
+def test_each_switch_governs_only_its_own_email(on, ann, django_capture_on_commit_callbacks):
     company = Setting.objects.get(purpose='wc:company_profile')
-    company.config = {**(company.config or {}), 'email': {'automatic': False, 'automatic_invoice': True}}
+    company.config = {**(company.config or {}), 'email': {'automatic': {m: m == on for m in AutomaticEmail.model_fields}}}
     company.save()
-    invoice = _invoice('planned')
-    with django_capture_on_commit_callbacks(execute=True):
-        _release(ann, [invoice])
-    assert mail.outbox == []
+    for model in AutomaticEmail.model_fields:
+        with django_capture_on_commit_callbacks(execute=True):
+            _made(model)
+    assert [m.to for m in mail.outbox] == [[f'{on}@customer.test']]
+
+
+def test_a_model_with_no_switch_has_no_automatic_email():
+    from apps.transactions.services.notify_email import automatic_email_on
+    with pytest.raises(ValueError, match='purchase has no automatic email'):
+        automatic_email_on('purchase')
 
 
 @pytest.mark.parametrize('name', ['init-bundle.json', 'demo-bundle.json', 'settings-bundle.json', '../settings-bundle.json'])
-def test_it_ships_off(name):
+def test_every_package_ships_the_defaults_of_the_schema(name):
     profile, = (s for s in json.loads((BACKEND / name).read_text())['settings'] if s['purpose'] == 'wc:company_profile')
-    assert profile['config']['email']['automatic_invoice'] is False
+    assert profile['config']['email']['automatic'] == AutomaticEmail().model_dump()
+    assert 'automatic_invoice' not in profile['config']['email']
 
 
-def test_the_seeded_profile_has_it_off():
+def test_the_seeded_profile_has_the_defaults():
     Setting.objects.filter(purpose='wc:company_profile').delete()
     call_command('seed_company_settings')
-    assert Setting.objects.get(purpose='wc:company_profile').config['email']['automatic_invoice'] is False
+    assert Setting.objects.get(purpose='wc:company_profile').config['email'] == {'automatic': AutomaticEmail().model_dump()}
+
+
+# ── an installed database holds the one switch ───────────────────────
+
+OFF = dict.fromkeys(('invoice', 'order', 'quote', 'cash'), False)
+AS_TODAY = {'invoice': False, 'order': True, 'quote': True, 'cash': True}
+
+
+def _migrate(config):
+    from django.apps import apps
+    company = Setting.objects.get(purpose='wc:company_profile')
+    Setting.objects.filter(pk=company.pk).update(config=config)
+    importlib.import_module('apps.core.migrations.0126_automatic_email_by_model').rewrite(apps, None)
+    return Setting.objects.get(pk=company.pk).config
+
+
+@pytest.mark.parametrize('email, becomes', [
+    ({'provider': 'smtp', 'automatic': False}, {'provider': 'smtp', 'automatic': OFF}),
+    ({'provider': 'smtp', 'automatic': True}, {'provider': 'smtp', 'automatic': AS_TODAY}),
+    ({'provider': 'smtp'}, {'provider': 'smtp', 'automatic': AS_TODAY}),
+    ({'automatic_invoice': True}, {'automatic': AS_TODAY}),
+    ({'automatic': {'invoice': True}}, {'automatic': {'invoice': True}})])
+def test_the_migration_gives_each_model_its_switch(email, becomes):
+    after = _migrate({'tax': {'a': 1}, 'email': email})
+    assert after == {'tax': {'a': 1}, 'email': becomes}
+    Setting.objects.get(purpose='wc:company_profile').save()        # the door's check takes it
+
+
+def test_the_migration_gives_a_profile_with_no_email_block_one():
+    assert _migrate({'tax': {}}) == {'tax': {}, 'email': {'automatic': AS_TODAY}}
+
+
+def test_the_migration_stops_on_a_value_it_does_not_know():
+    with pytest.raises(ValueError, match='not true or false'):
+        _migrate({'email': {'automatic': 'no'}})

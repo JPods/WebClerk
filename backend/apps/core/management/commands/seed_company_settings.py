@@ -11,6 +11,7 @@ Usage: ./manage.py seed_company_settings
 """
 from django.core.management.base import BaseCommand
 from apps.core.models.setting import Setting
+from apps.core.models.setting_pydantic import AutomaticEmail
 
 
 COMPANY_PROFILE_CONFIG = {
@@ -105,8 +106,8 @@ COMPANY_PROFILE_CONFIG = {
     "webserving": {"public_search": False},
     # Whether an agent login may sign off (docs/services/checklists.py). Off: a person signs.
     "sign_off": {"agents": False},
-    # Whether a released or posted invoice emails its customer by itself (notify_email.py). Off (Q835).
-    "email": {"automatic_invoice": False},
+    # Which documents email their contact by themselves (Q835): the schema's defaults, written out for the company to change.
+    "email": {"automatic": AutomaticEmail().model_dump()},
     "paths": {
         "bundles": {
             "unposted": "bundles/unposted/",

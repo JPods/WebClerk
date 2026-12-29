@@ -3743,7 +3743,12 @@
           "reply_to": "",
           "from_name": "",
           "from_email": "",
-          "automatic_invoice": false
+          "automatic": {
+            "invoice": false,
+            "order": true,
+            "quote": true,
+            "cash": true
+          }
         },
         "logos": {
           "icon": "",
