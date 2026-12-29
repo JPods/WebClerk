@@ -1118,7 +1118,9 @@ OPERATIONS_WRITE_ACTIONS = frozenset({
 CARRIER_SPEND_ACTIONS = frozenset({"create_carrier_shipment", "cancel_carrier_shipment"})
 
 #: Email to a document's contact, or a letter to one person (ruling 5): employees.
-EMAIL_ACTIONS = frozenset({"send_email", "email_documents"})
+EMAIL_ACTIONS = frozenset({"send_email"})
+#: A document's email to its contact. A rep's own quotes and orders are among them (Q848); each goes by its command's roles.
+EMAIL_DOCUMENT_ACTIONS = frozenset({"email_documents"})
 
 #: Answering and grading support questions, and Alice's observations (rulings 6, 7): employees
 #: plus agent.
@@ -1165,6 +1167,7 @@ _ACTION_GROUPS = (
     (OPERATIONS_WRITE_ACTIONS, OPERATIONS_ROLES, 'is operations work'),
     (CARRIER_SPEND_ACTIONS, CARRIER_ROLES, 'buys or voids postage'),
     (EMAIL_ACTIONS, EMPLOYEE_ROLES, 'sends email for the company'),
+    (EMAIL_DOCUMENT_ACTIONS, (*EMPLOYEE_ROLES, 'rep'), "emails a document to the customer"),
     (SUPPORT_WORK_ACTIONS, OPERATIONS_ROLES, 'is support work'),
     (HELP_SEND_ACTIONS, EMPLOYEE_ROLES, 'sends a question to WCHQ'),
     (AGENT_INBOX_ACTIONS, EMPLOYEE_ROLES, "reads the agents' messages"),

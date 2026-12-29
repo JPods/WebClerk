@@ -24,6 +24,9 @@ from apps.core.services.door import Refused
 from apps.transactions.services.validate_status import COMPLETING, NEGATING, word
 
 MODELS = ('invoice', 'order', 'quote')
+#: Who may email each. A rep: a quote or order that is theirs to work, which is the door's to say, as for every command they
+#: run (Bill, Q848: "yes"). An invoice is the employees'.
+ROLES = {'invoice': EMPLOYEE_ROLES, **dict.fromkeys(('order', 'quote'), (*EMPLOYEE_ROLES, 'rep'))}
 #: One request sends this many at most, so its answer comes back; the list sends a longer selection in parts.
 MOST = 10
 
@@ -128,4 +131,4 @@ def email_selected(actor, model: str, ids) -> Dict[str, Any]:
 def register() -> None:
     from apps.core.services.verbs import register_command
     for model in MODELS:
-        register_command(model, 'email_document', email_document, roles=EMPLOYEE_ROLES, says=('sent', 'message'))
+        register_command(model, 'email_document', email_document, roles=ROLES[model], says=('sent', 'message'))

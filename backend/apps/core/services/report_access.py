@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
+from django.db.models import Q
+
 REP_SETTING = 'config.reports.rep_single_record'
 DEFAULT_TEMPLATE = 'order_confirmation'
 
@@ -30,6 +32,12 @@ def rep_allowance() -> List[str]:
         return [str(v) for v in value] if isinstance(value, list) else []
     return [r for r in Report.objects.filter(is_active=True, config__template=DEFAULT_TEMPLATE)
             .values_list('ida', flat=True) if r]
+
+
+def rep_sees() -> Q:
+    """The reports a rep is listed: those they may print, and the email of a document they may email (Q848)."""
+    from apps.transactions.services.email_documents import ROLES
+    return Q(ida__in=rep_allowance()) | Q(config__action='email_documents', target_model__in=[m for m, who in ROLES.items() if 'rep' in who])
 
 
 def refusal(actor, report, model: str, record_id) -> Optional[Tuple[int, str, str]]:

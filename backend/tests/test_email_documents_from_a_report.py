@@ -124,7 +124,8 @@ def test_additional_recipients_do_not_stand_in_for_the_customer(ann, settings):
 def test_a_role_without_access_is_refused(role, ann):
     invoice = _document()
     person = Contact.objects.create(email=f'{role}@person.test', role=role, is_staff=True)
-    assert _send(person, invoice).status_code == 403
+    answer = _send(person, invoice)
+    assert answer.status_code == 403 or (role == 'rep' and _answer(answer)['sent'] == [])       # a rep emails quotes and orders (Q848)
     client = APIClient()
     client.force_authenticate(user=person)
     assert client.post(f'/wcapi/invoice/{invoice.pk}/email_document/', {}, format='json').status_code in (403, 404)
