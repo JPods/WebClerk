@@ -12,10 +12,7 @@ before Complete (Bill, 2026-09-27). Three behaviours:
 
 A **negative workorder** (a − build line) is the reversal of a workorder, as a credit memo is of an
 invoice (Bill, 2026-12-29, Q840: "Users will have to reverse it by issuing a negative workorder similar
-to a credit memo (negative invoice)"). Complete is the same function with the sign turned. One that names the workorder
-it reverses gives back what that one used, in proportion (``Original``). One that names none is hand work: its parts are
-the lines a person entered, whatever they are, and what that did to the books is said (``by_hand``; Bill, Q846: "should
-not return based on bom ... This is a very messy area where hand work is almost always required").
+to a credit memo (negative invoice)"). Expand and Complete are the same functions with the sign turned.
 
 Nothing moves until **Complete**, which writes every line's Pending through the line door, deepest
 first — a node's parts, then its + line (costed from the layers they consumed), then its own − line
@@ -78,8 +75,8 @@ def expand(ctx) -> Dict[str, Any]:
     (``op_data.per_batch``: per build, not per unit); a component with a scrap_factor also gets its
     own − scrap line (stated × scrap_factor, fractional allowed). Refused once anything has moved.
 
-    Under a − build line the parts come back: those of the workorder it names as its parent, in proportion, not today's
-    BOM; ``depth`` is then that workorder's. Naming none, there is nothing to expand: its parts are entered by hand (Q846).
+    Under a − build line every sign turns: the parts come back. One that names the workorder it reverses
+    is given that workorder's own lines, in proportion, not today's BOM; ``depth`` is then that workorder's.
     """
     from apps.transactions.models import WorkOrderLine
     wo = ctx.obj
@@ -98,13 +95,6 @@ def expand(ctx) -> Dict[str, Any]:
                       data.get('line_id'))
     if _bom(root).get('root_line_id'):
         raise Refused(400, 'expand_the_top', 'Expand the build line at the top of the tree.', root.pk)
-
-    original = reversed_original(wo) if _active(root) < 0 else None
-    if _active(root) < 0 and original is None:
-        raise Refused(409, 'parts_by_hand', f'This takes back {_named(root)} and names no workorder it reverses, so its parts are '
-                      'not filled in: add a line for each part that comes back, with its quantity, then complete it. To give back '
-                      'what a workorder used, name that one as the parent, then expand. To start from the bill of materials, run '
-                      'Return to Bill of Materials on the item.', root.pk)
 
     for line in lines:                         # replace what an earlier expand made
         if _bom(line).get('root_line_id') == root.pk:
@@ -133,7 +123,7 @@ def expand(ctx) -> Dict[str, Any]:
             if child.pk in seen:
                 raise Refused(400, 'bom_cycle', f'{child.ida or child.pk} contains itself in its BOM.', child.pk)
             per_batch = bool((b.op_data or {}).get('per_batch'))
-            qty = Decimal(str(b.quantity)) * (1 if per_batch else parent_qty)
+            qty = Decimal(str(b.quantity)) * ((1 if parent_qty >= 0 else -1) if per_batch else parent_qty)
             has_children = depth == 0 and bool(_bom_children(child.pk))
             ref = {'bom_id': b.pk, 'parent_line_id': parent_line_id, 'depth': level}
             if has_children:
@@ -152,21 +142,25 @@ def expand(ctx) -> Dict[str, Any]:
 
     def mirror(original: 'Original') -> int:
         """The lines of the workorder being reversed, scaled to what is taken back; the depth it was expanded to."""
-        theirs, ours = original.tops(top.pk), {}
-        if not theirs:
-            raise Refused(409, 'reverses_nothing', f'{original.name} did not make {top.ida or top.name}, or is not complete yet. '
-                          'Name the workorder that did as the parent, or none.', original.wo.pk)
-        ours.update({t.pk: root.pk for t in theirs})
-        for l, used in original.share(top.pk, -_active(root)):
+        theirs = next((l for l in original.lines if l.line_type == 'build' and l.item_fk_id == top.pk
+                       and not _bom(l).get('parent_line_id') and _active(l) > 0), None)
+        if theirs is None:
+            raise Refused(409, 'reverses_nothing', f'{original.name} did not make {top.ida or top.name}. Name the workorder '
+                          'that did as the parent, or none.', original.wo.pk)
+        share, ours = _active(root) / _active(theirs), {theirs.pk: root.pk}
+        parts = [l for l in original.lines if l.pk != theirs.pk and l.item_fk_id
+                 and _bom(l).get('root_line_id', theirs.pk) == theirs.pk]
+        for l in sorted(parts, key=lambda l: l.pk):
             link = _bom(l)
-            write(l.line_type, l.item_fk, -used, {
+            write(l.line_type, l.item_fk, (_active(l) * share).quantize(Decimal('0.0001')), {
                 **{k: v for k, v in link.items() if k in ('bom_id', 'depth', 'role')},
                 'parent_line_id': ours.get(link.get('parent_line_id'), root.pk),
                 **({'of_line_id': ours[link['of_line_id']]} if link.get('of_line_id') in ours else {})},
                 cost_unit=(l.cost or {}).get('unit') or None)
             ours[l.pk] = made[-1]
-        return ((theirs[0].refs or {}).get('bom_expand') or {}).get('depth', 1)
+        return ((theirs.refs or {}).get('bom_expand') or {}).get('depth', 1)
 
+    original = reversed_original(wo) if _active(root) < 0 else None
     if original:
         depth = mirror(original)
     else:
@@ -217,8 +211,8 @@ def complete(ctx) -> Dict[str, Any]:
     A build line of − (a negative workorder, Bill, Q840) runs the same steps from the other end: what was
     made leaves the shelf, then its parts, scrap and labor come back, each subassembly back on the shelf and
     then taken apart. Naming the workorder it reverses (``reversed_original``), it moves the layers and costs
-    that one moved. Naming none, what was made leaves by the item's costing method and the parts entered come back at
-    average cost, as goods on a credit memo do, and the answer says what went to variance (``by_hand``).
+    that one moved. Naming none, what was made leaves by the item's costing method and the parts come back at
+    average cost, as goods on a credit memo do.
     """
     from apps.products.models import Item
     from apps.products.services.price_resolver import resolve_cost
@@ -337,47 +331,12 @@ def complete(ctx) -> Dict[str, Any]:
 
     def take_back(top) -> Optional[int]:
         """Each asks what is left to take back when it moves, so two lines of one workorder do not take the same units."""
-        if original is None:
-            return build(top)
-        layers = original.made(top, line_item_id(top), -_active(top), bool(children(top)))
-        said.extend(original.settle(top, [l for l in lines if l not in tops and _bom(l).get('root_line_id', tops[0].pk) == top.pk]))
-        return build(top, layers)
+        return build(top, original.made(top, line_item_id(top), -_active(top), bool(children(top))) if original else ())
 
     made = [{'line_id': top.pk, 'layer_id': take_back(top) if _active(top) < 0 else build(top)} for top in tops]
     wo.status = 'complete'
     wo.save(update_fields=['status', 'dt_modified', 'version'])
-    out = {'workorder_id': wo.pk, 'made': made, 'lines_applied': len(done), 'messages': said}
-    hand = by_hand(wo)
-    if hand:
-        out['process_note'] = f"workorder~complete: {hand['said']}"
-        said.append(hand['said'])
-    return out
-
-
-def by_hand(wo) -> Optional[Dict[str, Any]]:
-    """What a negative workorder that names no original did, from its lines' events: {out, back, variance, said}, or None
-    when it is not one or has moved nothing. Any part may be entered; none of it is silent (Bill, Q846). Scrap that comes back
-    is its own account's, so it is said and is no part of the variance."""
-    if wo.parent_model == 'workorder' and wo.parent_id:
-        return None
-    lines = list(wo.lines.order_by('line_number', 'id'))
-    tops = [l for l in lines if l.line_type == 'build' and _active(l) < 0 and not _bom(l).get('parent_line_id')]
-    made = [l for l in lines if l.line_type == 'build' and not _bom(l).get('parent_line_id')]
-    moved = [l for l in lines if l.events and (l in tops or (l not in made and any(_bom(l).get('root_line_id', t.pk) == t.pk for t in tops)))]
-    if not moved:
-        return None
-    worth = {l.pk: _consumed_cost(l).quantize(Decimal('0.01')) for l in moved}       # out of stock +, back into it -
-    taken = [l for l in moved if l in tops]
-    parts = [l for l in moved if l not in tops and _bom(l).get('role') not in ('subassembly', 'subassembly-used')]
-    out = sum((worth[l.pk] for l in taken), Decimal('0'))
-    back = -sum((worth[l.pk] for l in moved if l not in taken and l.line_type != 'scrap'), Decimal('0'))
-    def listed(which):  # noqa: E306
-        return ', '.join(f'{_n(abs(_active(l)))} {_named(l)} worth {abs(worth[l.pk])}' for l in which)
-    left = out - back
-    said = (f'Takes {listed(taken)} out of stock. ' + (f'Returns {listed(parts)}. ' if parts else 'Returns no parts. ')
-            + (f'{abs(left)} goes to inventory cost variance: {"less" if left > 0 else "more"} came back than went out.'
-               if left else 'Nothing goes to variance.'))
-    return {'out': out, 'back': back, 'variance': left, 'said': said}
+    return {'workorder_id': wo.pk, 'made': made, 'lines_applied': len(done), 'messages': said}
 
 
 def _active(line) -> Decimal:
@@ -386,11 +345,6 @@ def _active(line) -> Decimal:
 
 def _event_qty(event) -> Decimal:
     return Decimal(str(event.get('qty') or 0))
-
-
-def _done(line) -> Decimal:
-    """What Complete moved on this line, signed."""
-    return sum((_event_qty(e) for e in line.events or [] if isinstance(e, dict)), Decimal('0'))
 
 
 def _n(quantity: Decimal) -> str:
@@ -477,56 +431,6 @@ class Original:
                       and (line.workorder_id == self.wo.pk or _event_qty(e) * back > 0)]
         return sorted(found, key=lambda e: e.get('dt') or 0)
 
-    def tops(self, item_id: int) -> List:
-        """The lines that say it made this item."""
-        from apps.transactions.models.base_line_model import line_item_id
-        return [l for l in self.lines if l.line_type == 'build' and line_item_id(l) == item_id
-                and not _bom(l).get('parent_line_id') and _done(l) > 0]
-
-    def share(self, item_id: int, units: Decimal) -> List:
-        """[(line, quantity)]: what ``units`` of the item are of each line under it, signed as the line moved. Counted from
-        all that was taken back before to all that is after, at four places, so the parts of every reversal of a build add
-        up to exactly what it used."""
-        tops = self.tops(item_id)
-        roots, made = {l.pk for l in tops}, sum((_done(l) for l in tops), Decimal('0'))
-        before = made - sum((_event_qty(e) for e in self._events('build', item_id, tops=True)), Decimal('0'))
-        def upto(used, n):  # noqa: E306
-            return used if n == made else (used * n / made).quantize(Decimal('0.0001'))
-        return [(l, upto(_done(l), before + units) - upto(_done(l), before)) for l in self.lines
-                if l.pk not in roots and l.item_fk_id and _done(l) and _bom(l).get('root_line_id', tops[0].pk) in roots]
-
-    def settle(self, top, lines) -> List[str]:
-        """Hold the parts of a line that takes units back to what those units used: another part, or more of one, is refused;
-        fewer is allowed, and said. A line within rounding is brought to the exact quantity."""
-        from apps.transactions.models.base_line_model import line_item_id
-        due: Dict[Any, Decimal] = {}
-        for l, used in self.share(line_item_id(top), -_active(top)):
-            key = (l.line_type, line_item_id(l))
-            due[key] = due.get(key, Decimal('0')) - used
-        sent: Dict[Any, List] = {}
-        for l in lines:
-            sent.setdefault((l.line_type, line_item_id(l)), []).append(l)
-        said = []
-        for key in {**due, **sent}:
-            own = sent.get(key, [])
-            should, does = due.get(key, Decimal('0')), sum((_active(l) for l in own), Decimal('0'))
-            off = abs(does) - abs(should)
-            if abs(off) <= Decimal('0.0001') * len(own):
-                if off:
-                    own[-1].quantity = {**own[-1].quantity, 'active': float(_active(own[-1]) + should - does)}
-                    own[-1]._by_command = True
-                    own[-1].save()
-                continue
-            name = _named(own[0]) if own else _named(next(l for l in self.lines if (l.line_type, line_item_id(l)) == key))
-            if off > 0:
-                raise Refused(409, 'more_than_used', f'{name}: {_n(-_active(top))} of {_named(top)} from {self.name} used '
-                              f'{_n(abs(should)) if should else "none"}, and this gives back {_n(abs(does))}. Set the line to '
-                              f'{_n(abs(should))}{"" if should else " or take it off"}, or expand again. For anything else, make a negative '
-                              'workorder that names no parent, and enter its parts by hand.',
-                              {'line_id': own[0].pk, 'asked': float(abs(does)), 'used': float(abs(should))})
-            said.append(f'{name}: {_n(abs(does))} of the {_n(abs(should))} used came back; the value of the rest goes to variance.')
-        return said
-
     def made(self, line, item_id: int, qty: Decimal, has_parts: bool) -> List:
         """[(layer, quantity)] this workorder made of the item and still stands for, newest first."""
         held: Dict[int, Decimal] = {}
@@ -557,11 +461,10 @@ class Original:
 
     def rate(self, line, item_id: int) -> Optional[Decimal]:
         """What it paid for one of an item that holds no stock (labor)."""
-        from apps.transactions.models.base_line_model import line_item_id
-        paid = [e for l in self.lines if l.line_type == line.line_type and line_item_id(l) == item_id
-                for e in l.events or [] if isinstance(e, dict) and 'cost' in e and e.get('qty')]
-        qty = sum((_event_qty(e) for e in paid), Decimal('0'))
-        return abs(sum((Decimal(str(e['cost'])) for e in paid), Decimal('0')) / qty) if qty else None
+        for e in self._events(line.line_type, item_id):
+            if 'cost' in e and e.get('qty'):
+                return abs(Decimal(str(e['cost'])) / Decimal(str(e['qty'])))
+        return None
 
 
 def register() -> None:

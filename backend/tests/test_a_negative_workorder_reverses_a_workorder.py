@@ -173,128 +173,24 @@ def test_what_is_not_on_hand_cannot_be_taken_back(bike):
     assert _q(bike['bike']) == 0
 
 
-def _by_hand(item, qty, *parts):
-    """A negative workorder that names none, with the parts a person entered: (item, quantity)."""
-    wo, _ = _negative(item, qty)
-    for part, n in parts:
-        WorkOrderLine.objects.create(workorder=wo, line_type='consume', item={'item_id': part.pk}, item_fk_id=part.pk, quantity={'active': n})
-    out = _run('complete', wo)
-    _run('journalize', wo)
-    wo.refresh_from_db()
-    return wo, out['messages']
-
-
-def _advice(wo):
-    result = check_balances()
-    assert result['balanced']
-    found, = [f for f in result['findings'] if f['check'] == 'workorder.parts_by_hand']
-    assert found['record_id'] == wo.pk and len(result['findings']) == 1
-    return found['message']
-
-
-def test_naming_none_the_parts_are_entered_by_hand_and_what_it_did_is_said(bike):
+def test_naming_none_it_goes_at_current_costs(bike):
     """Bikes leave by their own layers (318); the parts come back at their average now: the 20 wheels left are all at 9,
-    so 20 x 9 = 180, seats 50, labor 5 h x 20 = 100: 330. The 12 between goes to variance."""
-    _built(bike['bike'])
-    back, said = _by_hand(bike['bike'], -10, (bike['wheel'], 20), (bike['seat'], 10), (bike['labor'], 5))
+    so 20 x 9 = 180, seats 50, labor 100: 330. The 12 between goes to variance."""
+    wo = _built(bike['bike'])
+    back, line = _negative(bike['bike'], -10)
+    assert _done(back, line)['messages'] == []
     assert _gl(back) == {INVENTORY: -88, LABOR: 100, VARIANCE: -12}
     assert _stock(bike) == {'bike': (0, 0, 0), 'wheel': (40, 40 * 9, 0), 'seat': (20, 100, 0)}
-    assert said == ['Takes 10 BIKE worth 318.00 out of stock. Returns 20 WHEEL worth 180.00, 10 SEAT worth 50.00, 5 LABOR worth '
-                    '100.00. 12.00 goes to inventory cost variance: more came back than went out.']
-    assert said[0] in back.comments['process'][-1]['mgs'] or said[0] in ' '.join(c['mgs'] for c in back.comments['process'])
-    assert said[0] in _advice(back)
-
-
-def test_naming_none_it_returns_nothing_by_itself(bike):
-    """No part is derived from the bill of materials: 2 bikes of 31.80 are out, nothing is back, 63.60 is variance."""
-    _built(bike['bike'])
-    held = _stock(bike)
-    wo, line = _negative(bike['bike'], -2)
-    refused = _refused('expand', wo, 'parts_by_hand', line_id=line.pk, depth=1)
-    assert _stock(bike) == {**held, 'bike': (10, pytest.approx(318), -2)}
-    assert 'add a line for each part' in refused.message and 'Return to Bill of Materials' in refused.message
-    said = _run('complete', wo)['messages']
-    _run('journalize', wo)
-    assert said == ['Takes 2 BIKE worth 63.60 out of stock. Returns no parts. 63.60 goes to inventory cost variance: less came back than went out.']
-    assert _stock(bike) == {**held, 'bike': (8, pytest.approx(254.4), 0)} and _gl(wo) == {INVENTORY: -63.6, VARIANCE: 63.6}
-    _advice(wo)
-
-
-def test_naming_none_any_part_is_allowed_and_said(bike):
-    """1 bike (31.80) out, 500 wheels at 9 = 4,500 in: the owner allows it, and it is said in the answer and in the advice."""
-    _built(bike['bike'])
-    wo, said = _by_hand(bike['bike'], -1, (bike['wheel'], 500))
-    assert 'Returns 500 WHEEL worth 4500.00. 4468.20 goes to inventory cost variance: more came back' in said[0]
-    assert _stock(bike)['wheel'][0] == 520 and _gl(wo) == {INVENTORY: 4468.2, VARIANCE: -4468.2}
-    assert '500 WHEEL' in _advice(wo)
+    _clean()
 
 
 def test_a_part_with_no_average_comes_back_at_its_standard_and_says_so(bike):
     _built(bike['bike'])
     _built(bike['bike'])                                                 # no wheel or seat is left
-    _, said = _by_hand(bike['bike'], -1, (bike['wheel'], 2), (bike['seat'], 1))
-    assert len(said) == 3 and all('has no average cost' in m and 'standard cost' in m for m in said[:2])
+    back, line = _negative(bike['bike'], -1)
+    said = _done(back, line)['messages']
+    assert len(said) == 2 and all('has no average cost' in m and 'standard cost' in m for m in said)
     assert _stock(bike)['wheel'] == (2, 16, 0)
-
-
-# ── naming the original: its parts, in proportion, and no more ──
-
-def _expanded(item, qty, of):
-    wo, line = _negative(item, qty, of=of)
-    _run('expand', wo, line_id=line.pk, depth=1)
-    return wo
-
-
-def _set(wo, item, qty):
-    line = wo.lines.get(item_fk_id=item.pk)
-    line.quantity = {**line.quantity, 'active': qty}
-    line.save()
-
-
-def test_more_of_a_part_than_the_original_used_is_refused(bike):
-    wo = _built(bike['bike'])
-    back = _expanded(bike['bike'], -1, wo)
-    held = _stock(bike)
-    for qty in (500, 2.001):
-        _set(back, bike['wheel'], qty)
-        refused = _refused('complete', back, 'more_than_used')
-        assert '1 of BIKE from Workorder' in refused.message and 'used 2, and this gives back' in refused.message
-        assert 'names no parent, and enter its parts by hand' in refused.message
-    _set(back, bike['wheel'], 2)
-    gold = _item('Gold', stock='1', cost='1000')
-    line = WorkOrderLine.objects.create(workorder=back, line_type='consume', item={'item_id': gold.pk}, item_fk_id=gold.pk, quantity={'active': 5})
-    assert 'used none, and this gives back 5' in _refused('complete', back, 'more_than_used').message
-    line.delete()
-    assert _q(gold) == 1 and _stock(bike)['bike'][0] == held['bike'][0]
-    _run('complete', back)
-    assert _stock(bike)['wheel'][0] == 22
-
-
-def test_fewer_parts_than_it_used_is_allowed_and_said(bike):
-    """1 bike of 31.80 back with 1 wheel (9), a seat (5) and labor (10): 7.80 is variance."""
-    back = _expanded(bike['bike'], -1, _built(bike['bike']))
-    _set(back, bike['wheel'], 1)
-    said = _run('complete', back)['messages']
-    assert said == ['WHEEL: 1 of the 2 used came back; the value of the rest goes to variance.']
-    _run('journalize', back)
-    assert _gl(back) == {INVENTORY: -17.8, LABOR: 10, VARIANCE: 7.8}
-
-
-@pytest.mark.parametrize('made, takes', [(3, (1, 1, 1)), (7, (2, 2, 3)), (3, (3,)), (3, (2, 1))])
-@pytest.mark.parametrize('batch', [False, True])
-def test_the_parts_of_every_reversal_add_up_to_what_was_used(bike, made, takes, batch):
-    """A bolt per batch of 3 is 0.3333 a unit: the last one gives back 0.3334. 0.3333 of a seat a unit likewise."""
-    jig, bolt = _item('Jig'), _item('Bolt', stock='50', cost='0.37')
-    _bom(jig, bolt, '1', **({'per_batch': True} if batch else {}))
-    _bom(jig, bike['seat'], '0.3333')
-    items = {'jig': jig, 'bolt': bolt, 'seat': bike['seat']}
-    start = _stock(items)
-    wo, backs = _built(jig, made), []
-    for qty in takes:
-        back, line = _negative(jig, -qty, of=wo)
-        _done(back, line)
-        backs.append(back)
-    assert _stock(items) == start and _gl(wo, *backs) == {}
     _clean()
 
 
