@@ -19,7 +19,7 @@ from typing import Any, Dict, List
 
 from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
-from apps.transactions.services import reversal
+from apps.transactions.services import ended, reversal
 from apps.transactions.services.party_fill import take_company_blocks, take_party, take_party_from, take_exchange_rate
 from apps.transactions.services.reprice import reprice_lines
 from apps.transactions.services.browser_totals import check_preview
@@ -313,6 +313,8 @@ class CashBehaviour(ModelBehaviour):
             raise Refused(400, 'not_a_bank_item',
                           f'Cash {ctx.obj.pk} is a {ctx.obj.method}: an adjustment, not money that reached the bank. '
                           f'It is never reconciled; reconcile the cash it adjusts.', {'method': ctx.obj.method})
+        if ctx.is_update and 'status' in ctx.changed and ended.is_ended(ctx.obj):
+            reversal.refuse(ctx.obj, reversal.word(ctx.obj.status))
         if ctx.is_update and ctx.obj.dt_journaled and (ctx.changed - self.AFTER_JOURNAL):
             locked = sorted(ctx.changed - self.AFTER_JOURNAL)
             raise Refused(409, 'journalized',
@@ -328,7 +330,12 @@ class CashBehaviour(ModelBehaviour):
                           f'Cash {ctx.obj.pk} is applied to {on}: its {", ".join(moved)} cannot change while it is. '
                           f'Unapply it first, change it, and apply it again.',
                           {'fields': moved, 'applications': [p.pk for p in standing]})
-        settled = ctx.changed & self.SETTLED_FIELDS - self._let_go(ctx)
+        # A cancel is no edit of what moved: it takes the money back off what it paid (services/ended.py says when it may).
+        # Set back, one that no card was charged for holds its money again, on account.
+        manual = (ctx.obj.gateway or 'manual') == 'manual'
+        ends = (frozenset({'status'}) if ended.is_ended(ctx.obj) or (manual and reversal.word(ctx.was.get('status')) in reversal.NEGATING)
+                else frozenset())
+        settled = ctx.changed & self.SETTLED_FIELDS - self._let_go(ctx) - ends
         if ctx.is_update and settled and self._settled(ctx.obj):
             raise Refused(409, 'cash_settled',
                           f'Cash {ctx.obj.pk} has been charged or applied; '

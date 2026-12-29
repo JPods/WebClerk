@@ -27,7 +27,7 @@ def test_a_journalized_cash_refuses_a_change_to_its_money_or_its_facts(admin):
     for field, value in (('amount', '120'), ('reference_number', 'chk-2'), ('status', 'void')):
         with pytest.raises(Refused) as refused:
             save_record(Actor(user=admin, kind='user'), {'id': cash.pk, 'version': cash.version, field: value}, model_key='cash')
-        assert refused.value.code == 'journalized', field
+        assert refused.value.code == ('must_be_reversed' if field == 'status' else 'journalized'), field
     assert Cash.objects.get(pk=cash.pk).amount == Decimal('100')
 
 

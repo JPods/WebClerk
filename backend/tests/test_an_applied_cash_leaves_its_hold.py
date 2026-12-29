@@ -62,7 +62,7 @@ def test_a_held_cash_is_let_go_and_posts(admin, applied, status, unapplied):  # 
     assert _post(admin, 'cash', cash)['created'] and cash.dt_journaled
 
 
-@pytest.mark.parametrize('was,to', [('planned', 'complete'), ('planned', 'void'), ('no-journal', 'canceled'),
+@pytest.mark.parametrize('was,to', [('planned', 'complete'),
                                     ('signoff-request', 'refunded'), ('no-journal', ''), ('released', 'planned'),
                                     ('released', 'no-journal'), ('complete', 'released'), ('on-hold', 'released')])
 def test_no_other_move_of_an_applied_cash_is_opened(admin, applied, was, to):  # noqa: F811

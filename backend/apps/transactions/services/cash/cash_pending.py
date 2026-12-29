@@ -374,8 +374,12 @@ def _check_application(cash, target, amount: Decimal, *,
     is money out, and ``paid``/``balance`` are derived from those applications. The document
     therefore carries the sign check and the cash bounds magnitude only.
     """
+    from apps.transactions.services.ended import is_ended
     if amount == 0:
         raise ValueError("amount must not be zero: there is nothing to record")
+    if bound_cash and not cash.holds_money and is_ended(cash):
+        raise ValueError(f"cash {cash.pk} is {cash.status}, so it is worth nothing. Set its status back to released if the money "
+                         f"did come, or record the payment again")
     if bound_cash and not cash.holds_money:
         raise ValueError(
             f"cash {cash.pk} holds no money yet ({cash.status or cash.purpose or 'new'}): a card "

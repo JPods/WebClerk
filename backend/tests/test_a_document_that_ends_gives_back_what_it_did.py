@@ -221,6 +221,83 @@ def test_what_each_commits_is_let_go(admin, buyer, cart):  # noqa: F811
     _balanced()
 
 
+# ── a payment ──
+
+def _paid(admin, buyer, amount=60):  # noqa: F811
+    """10 x 10.00 ordered, 4 invoiced = 40; a check for 60 pays it: 20 left on account."""
+    order, line = _order(admin, buyer)
+    invoice = _invoice(admin, order, line, 4)
+    cash = save_record(admin, {'customer_id': buyer.pk, 'type': 'cash-in', 'amount': amount, 'method': 'check'}, model_key='cash').obj
+    apply_cash_to_invoice(cash_id=cash.pk, invoice_id=invoice.pk, amount=40)
+    cash.refresh_from_db()
+    invoice.refresh_from_db()
+    return invoice, cash
+
+
+@pytest.mark.parametrize('how', ['void', 'canceled', 'delete', 'voided', 'delete_record'])
+def test_a_payment_that_ends_comes_off_what_it_paid(admin, buyer, how):  # noqa: F811
+    """Due 40 - 40 = 0, 20 on account, exposure 0 + 60 - 20 = 40. Ended: due 40, 0 on account, exposure 100. A void one kept its 20."""
+    invoice, cash = _paid(admin, buyer)
+    assert _figures(buyer) == (0, 60, 40) and float(cash.available) == 20
+    _end(admin, cash, how)
+    invoice.refresh_from_db()
+    buyer.refresh_from_db()
+    assert _figures(buyer) == (40, 60, 100) and _others(buyer) == (40, 40, 40, 460, 40, 40) and invoice.totals['balance'] == 40
+    assert buyer.financial['customer']['deposits']['unapplied'] == 0 and not Ledger.objects.filter(model_name='cash').exists()
+    if how != 'delete_record':
+        cash.refresh_from_db()
+        assert (float(cash.amount), float(cash.available), cash.status) == (60, 0, how)
+        with pytest.raises((Refused, ValueError)) as refused:
+            apply_cash_to_invoice(cash_id=cash.pk, invoice_id=invoice.pk, amount=40)
+        assert 'worth nothing' in str(refused.value)
+        _refuse(lambda: run_command(admin, 'journalize', 'cash', cash.pk, {}), 'journal_held')
+    _balanced()
+    if how != 'delete_record':
+        _status(admin, cash, 'released')                     # the money did come: on account, for a person to apply
+        assert float(cash.available) == 60 and _figures(buyer) == (40, 60, 40)
+        _balanced()
+
+
+def test_a_journalized_payment_does_not_end(admin, buyer):  # noqa: F811
+    invoice, cash = _paid(admin, buyer)
+    run_command(admin, 'journalize', 'cash', cash.pk, {})
+    cash.refresh_from_db()
+    for way in [lambda s=s: _status(admin, cash, s) for s in ('void', 'canceled', 'delete', 'voided')] + [lambda: delete_record(admin, 'cash', cash.pk)]:
+        said = _refuse(way)
+        assert 'for 60.00 is journalized' in said and 'Unapply' in said and 'unjournalize it, with a reason' in said
+    assert _figures(buyer) == (0, 60, 40)
+
+
+@pytest.mark.parametrize('state, says', [
+    ({'gateway': 'stripe', 'status': 'complete', 'gateway_transaction_id': 'x'}, 'Refund it'),
+    ({'gateway': 'stripe', 'status': 'processing'}, 'Settle Charge'),
+    ({'gateway': 'stripe', 'status': 'charge-unknown'}, 'Settle Charge'),
+    ({'gateway': 'stripe', 'status': 'refund-unknown', 'gateway_transaction_id': 'x'}, 'Settle Refund'),
+    ({'metadata': {'refunds': [{'amount_cents': 1000, 'surcharge_cents': 0}]}, 'status': 'partially-refunded'}, 'was refunded'),
+    ({'reconciled': True}, 'reconciled'),
+])
+def test_money_a_word_cannot_undo_stays(admin, buyer, state, says):  # noqa: F811
+    cash = Cash.objects.create(customer=buyer, type='cash-in', amount=60, method='card', status='released')
+    Cash.objects.filter(pk=cash.pk).update(**state)
+    cash.refresh_from_db()
+    for way in (lambda: _status(admin, cash, 'canceled'), lambda: delete_record(admin, 'cash', cash.pk)):
+        assert says in _refuse(way, 'cannot_go_back')
+    assert Cash.objects.filter(pk=cash.pk).exclude(status='canceled').exists()
+
+
+def test_the_balance_check_lists_a_void_payment_from_before(admin, buyer):  # noqa: F811
+    """As it was: void, 20 still available and 40 applied. The way it names works."""
+    invoice, cash = _paid(admin, buyer)
+    Cash.objects.filter(pk=cash.pk).update(status='void')
+    [found] = [f for f in check_balances()['findings'] if f['check'] == 'document.ended_but_counted']
+    assert (found['model'], found['record_id'], found['have']) == ('cash', cash.pk, 60) and '40.00 applied' in found['message']
+    cash.refresh_from_db()
+    _status(admin, cash, 'planned')
+    _status(admin, cash, 'void')
+    assert _figures(buyer) == (40, 60, 100)
+    _balanced()
+
+
 def test_no_receipt_left_behind(admin):  # noqa: F811
     """A receipt line deleted with its receipt leaves no layer holding goods, and no ledger row."""
     item, line, receipt = _receipt(admin)
