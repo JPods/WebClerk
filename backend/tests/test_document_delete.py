@@ -58,9 +58,10 @@ def test_a_refused_delete_keeps_both_the_record_and_the_file(tmp_path, monkeypat
     assert f.exists(), "the file must outlive a refused delete"
 
 
-def test_deleting_a_missing_document_says_nothing_was_deleted():
+def test_deleting_a_missing_document_is_not_found():
+    """As for a save: a person is told it is not there, never a 200 (L9-017)."""
     response = make_authenticated_client().delete('/wcapi/document/99999999/')
-    assert response.json()['data']['deleted'] is False
+    assert response.status_code == 404 and response.json()['error']['code'] == 'not_found', response.content
 
 
 def test_a_file_webclerk_does_not_own_is_left_alone(tmp_path):
