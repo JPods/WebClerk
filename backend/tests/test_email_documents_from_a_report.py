@@ -225,6 +225,25 @@ def test_the_migration_removes_them_as_shipped_and_leaves_a_companys_own():
     assert set(Report.objects.values_list('pk', flat=True)) == before | {named.pk, changed.pk}
 
 
+@pytest.mark.parametrize('ida', ['RPT-INVOICE-EMAIL', 'RPT-ORDER-EMAIL', 'RPT-QUOTE-EMAIL'])
+def test_an_installation_gets_the_email_reports_and_keeps_its_own(ida):
+    from django.apps import apps
+    from apps.core.models import Report
+    run_it = lambda: importlib.import_module('apps.core.migrations.0128_email_reports_for_an_installation').forward(apps, None)  # noqa: E731
+    Report.objects.all().delete()
+    run_it()
+    assert not Report.objects.exists(), 'a new installation is given them by its package'
+    Report.objects.create(ida=ida, name='Our own', target_model='invoice', is_active=False)
+    run_it(); run_it()
+    assert Report.objects.count() == 3 and (Report.objects.get(ida=ida).name, Report.objects.get(ida=ida).is_active) == ('Our own', False)
+    Report.objects.filter(ida=ida).delete()
+    Report.objects.filter(ida__startswith='RPT-').first().save()
+    run_it()
+    row, ships = Report.objects.get(ida=ida), report(ida)
+    same = [k for k in ships if k not in ('uuid', 'refs', 'metadata', 'prefs')]
+    assert {k: getattr(row, k) for k in same} == {k: ships[k] for k in same} and str(row.uuid) == ships['uuid'] and row.is_active
+
+
 # ── no address where the customer reads ──
 
 def test_a_staff_member_with_no_name_is_their_role_to_the_customer(ann):
