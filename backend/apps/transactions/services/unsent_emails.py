@@ -1,5 +1,7 @@
 """Document emails that did not go by themselves, kept for the person who caused them until they
-send or dismiss each one (Bill, 2026-12-20, Q442 and Q443).
+send or dismiss each one (Bill, 2026-12-20, Q442 and Q443): the mail server failed, for an automatic
+email or one sent from a report, or the cash is not money received from a customer. An email the company
+has turned off is not here (Bill, Q836).
 
 They are on that person's own contact, ``metadata.unsent_emails``: {model, id, ida, why, detail,
 dt}, one for each document, so a page reload or another computer shows the same list and an email

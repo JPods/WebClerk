@@ -1,5 +1,6 @@
-"""Document emails that do not go by themselves (Bill, 2026-12-20, Q442 and Q443): the company turned
-them off, or the cash is not money received from a customer. The person is told and can send each once."""
+"""Document emails that did not go (Bill, 2026-12-20, Q442 and Q443): the mail server failed, or the cash is not
+money received from a customer. The person is told and can send each once. One the company turned off is not
+kept, and nobody is told (Q836)."""
 import json
 import re
 import secrets
@@ -57,6 +58,21 @@ def _automatic(on):
 @pytest.fixture
 def turned_off(db):
     _automatic(False)
+
+
+@pytest.fixture
+def mail_server(monkeypatch):
+    """Out of reach until ``mail_server.up = True``."""
+    class Server:
+        up = False
+    real = outbound_mail.send
+
+    def send(**kw):
+        if not Server.up:
+            raise ConnectionRefusedError('no server')
+        return real(**kw)
+    monkeypatch.setattr(outbound_mail, 'send', send)
+    return Server
 
 
 def _client(person):
@@ -123,15 +139,36 @@ def test_no_other_switch_is_left():
     assert [n for n in dir(settings) if n.startswith('EMAIL_') and n.endswith('_ENABLED')] == []
 
 
-def test_turned_off_the_save_stands_and_the_person_is_told_and_can_send_once(turned_off, ann, buyer, customer):
+def test_turned_off_nothing_is_sent_kept_or_said(turned_off, ann, buyer, customer, invoice):
+    quote = _quote(customer, buyer)
+    assert _told(_release(ann, quote)) == {} and Quote.objects.get(pk=quote.pk).status == 'released'
+    for method in ('check', 'write-off'):       # money received, and cash that would have waited for the person
+        assert _told(_add(ann, invoice, amount='5', method=method)) == {}
+    assert mail.outbox == [] and _list(ann)['emails'] == []
+
+
+@pytest.mark.parametrize('off', ['quote', 'cash'])
+def test_only_the_kind_that_is_off_is_left_out(off, mail_server, ann, buyer, customer, invoice):
+    company = Setting.objects.get(purpose='wc:company_profile')
+    company.config = {**(company.config or {}), 'email': {'automatic': {off: False}}}
+    company.save()
+    _release(ann, _quote(customer, buyer))
+    _add(ann, invoice, amount='40', method='check')
+    assert [e['model'] for e in _list(ann)['emails']] == [{'quote': 'cash', 'cash': 'quote'}[off]]
+
+
+def test_a_failed_email_waits_and_the_person_is_told_and_can_send_once(mail_server, ann, buyer, customer):
     quote = _quote(customer, buyer)
     answer = _release(ann, quote)
-    assert mail.outbox == [] and _told(answer) == {'kept_to_send': 'Your company has automatic quote email turned off.'}
+    assert mail.outbox == [] and 'could not be sent' in _told(answer)['kept_to_send']
     (kept,) = _list(ann)['emails']
-    assert (kept['model'], kept['id'], kept['why'], kept['to']) == ('quote', quote.pk, 'company_off', [REAL])
+    assert (kept['model'], kept['id'], kept['why'], kept['to']) == ('quote', quote.pk, 'mail_failed', [REAL])
     assert kept['ida'] == str(quote.ida) and kept['subject'].startswith('Your Quote')
     assert REAL not in json.dumps(Contact.objects.get(pk=ann.pk).metadata)      # addresses are not stored
 
+    failed = _do(ann, 'send_email', {'model': 'quote', 'record_id': quote.pk}).json()['data']['result']
+    assert failed['sent'] is False and 'could not be sent' in failed['message'] and len(failed['emails']) == 1
+    mail_server.up = True
     version = Contact.objects.get(pk=ann.pk).version
     sent = _do(ann, 'send_email', {'model': 'quote', 'record_id': quote.pk}).json()['data']['result']
     assert sent['sent'] is True and sent['emails'] == []
@@ -150,7 +187,7 @@ def test_it_never_stops_mail_a_person_asked_for(turned_off, ann):
     assert [m.to for m in mail.outbox] == [['guest@customer.test'], [ann.email]]
 
 
-def test_many_saves_make_one_list(turned_off, ann, buyer, customer, monkeypatch):
+def test_many_saves_make_one_list(mail_server, ann, buyer, customer, monkeypatch):
     monkeypatch.setattr(unsent_emails, 'KEPT', 3)
     quotes = [_quote(customer, buyer) for _ in range(5)]
     for quote in quotes:
@@ -163,14 +200,14 @@ def test_many_saves_make_one_list(turned_off, ann, buyer, customer, monkeypatch)
     assert (cleared['emails'], cleared['older']) == ([], 0) and mail.outbox == []
 
 
-def test_a_document_is_listed_once(turned_off, ann, buyer, customer):
+def test_a_document_is_listed_once(mail_server, ann, buyer, customer):
     quote = _quote(customer, buyer)
     for status in ('released', 'draft', 'released'):
         assert _client(ann).put(f'/wcapi/quote/{quote.pk}/', {'status': status}, format='json').status_code == 200
     assert len(_list(ann)['emails']) == 1
 
 
-def test_the_list_is_ones_own(turned_off, ann, buyer, customer):
+def test_the_list_is_ones_own(mail_server, ann, buyer, customer):
     bob = Contact.objects.create(email='bob@staff.test', role='sales')
     _release(ann, _quote(customer, buyer))
     assert _list(bob)['emails'] == []
@@ -181,7 +218,7 @@ def test_the_list_is_ones_own(turned_off, ann, buyer, customer):
     assert len(_list(ann)['emails']) == 1
 
 
-def test_customers_agents_and_the_clock_are_not_told(turned_off, buyer, customer):
+def test_customers_agents_and_the_clock_are_not_told(mail_server, buyer, customer):
     from apps.core.services.door import Actor, acts
     run = acts(lambda actor, quote: notify_email.TransactionEmailService.notify(quote))
     for email, role in (('pat@customer.test', 'customer'), ('alice@1234.internal', 'agent')):
@@ -192,7 +229,7 @@ def test_customers_agents_and_the_clock_are_not_told(turned_off, buyer, customer
     assert mail.outbox == []
 
 
-def test_a_deleted_document_says_so(turned_off, ann, buyer, customer):
+def test_a_deleted_document_says_so(mail_server, ann, buyer, customer):
     quote = _quote(customer, buyer)
     _release(ann, quote)
     Quote.objects.filter(pk=quote.pk).delete()
@@ -201,21 +238,10 @@ def test_a_deleted_document_says_so(turned_off, ann, buyer, customer):
     assert sent['sent'] is False and 'deleted' in sent['message'] and mail.outbox == []
 
 
-def test_a_failed_email_is_kept_and_said(ann, buyer, customer, monkeypatch):
-    def refuse(**_kw):
-        raise ConnectionRefusedError('no server')
-    monkeypatch.setattr(outbound_mail, 'send', refuse)
-    quote = _quote(customer, buyer)
-    assert 'could not be sent' in _told(_release(ann, quote))['kept_to_send']
-    failed = _do(ann, 'send_email', {'model': 'quote', 'record_id': quote.pk}).json()['data']['result']
-    assert failed['sent'] is False and 'could not be sent' in failed['message'] and len(failed['emails']) == 1
-
-
-def test_on_demo_data_send_follows_the_demo_rule(demo_data, ann, buyer, customer):
-    demo_data.config = {**demo_data.config, 'email': {'automatic': {'quote': False}}}
-    demo_data.save()
+def test_on_demo_data_send_follows_the_demo_rule(demo_data, mail_server, ann, buyer, customer):
     quote = _quote(customer, buyer)
     _release(ann, quote)
+    mail_server.up = True
     press = lambda: _do(ann, 'send_email', {'model': 'quote', 'record_id': quote.pk})  # noqa: E731
     held = press()
     assert held.json()['data']['result']['sent'] is False and 'no_demo_address' in _told(held)
@@ -274,12 +300,14 @@ def test_empty_cash_says_nothing(buyer, customer):
     assert notify_email.TransactionEmailService.letter(Cash(customer=customer, contact_id=buyer.pk, amount=0)) is None
 
 
-def test_an_invoice_released_by_hand_is_governed_too(turned_off, ann, buyer, customer, chart_of_accounts):
+@pytest.mark.parametrize('on', [True, False])
+def test_an_invoice_released_by_hand_is_governed_too(on, mail_server, ann, buyer, customer, chart_of_accounts):
+    _automatic(on)
     invoice = Invoice.objects.create(customer=customer, contact_id=buyer.pk, status='open')
     invoice.status = Invoice.STATUS_RELEASED
     from apps.core.services.door import Actor, acts
     acts(lambda actor: invoice.save())(Actor(user=ann))
-    assert mail.outbox == [] and _list(ann)['emails'][0]['model'] == 'invoice'
+    assert mail.outbox == [] and [e['model'] for e in _list(ann)['emails']] == (['invoice'] if on else [])
 
 
 # ── Add Cash (Q447) ──────────────────────────────────────────────────
@@ -316,10 +344,6 @@ def test_add_cash_tells_the_person_about_a_write_off_and_a_refund(ann, invoice, 
     cash_id = _list(ann)['emails'][0]['id']
     assert _do(ann, 'send_email', {'model': 'cash', 'record_id': cash_id}).json()['data']['result']['sent']
     assert f'Credit memo: {memo.ida}' in mail.outbox[0].body and 'Invoice' not in mail.outbox[0].body
-
-
-def test_add_cash_obeys_the_company_switch(turned_off, ann, invoice):
-    assert 'turned off' in _told(_add(ann, invoice, amount='40', method='check'))['kept_to_send'] and mail.outbox == []
 
 
 def test_an_agent_a_seed_and_an_import_email_nobody_about_cash(ann, buyer, customer, invoice):

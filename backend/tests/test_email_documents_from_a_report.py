@@ -59,6 +59,10 @@ def _answer(response):
     return response.json()['data']
 
 
+def _waiting(person):
+    return [(e['model'], e['id'], e['why']) for e in (Contact.objects.get(pk=person.pk).metadata or {}).get('unsent_emails') or []]
+
+
 def _notes(document):
     document.refresh_from_db()
     return [c for c in (document.comments or {}).get('process', []) if c.get('source', '').endswith('~email_document')]
@@ -137,24 +141,29 @@ def test_no_mail_connection_is_said(ann, settings):
     invoice = _document()
     row, = _answer(_send(ann, invoice))['refused']
     assert row['code'] == 'not_sent' and 'Connection' in row['message'] and _notes(invoice) == []
+    assert _waiting(ann) == [('invoice', invoice.pk, 'mail_failed')]
 
 
-def test_a_mail_servers_refusal_shows_no_address(ann, monkeypatch, caplog):
+@pytest.mark.parametrize('model', MODELS)
+def test_a_failed_send_waits_on_the_senders_list_and_shows_no_address(model, ann, monkeypatch, caplog):
     from common import outbound_mail
 
     def refuse(**kw):
         raise ConnectionRefusedError(f'no such person {kw["to"][0]}')
     monkeypatch.setattr(outbound_mail, 'send', refuse)
-    invoice = _document()
+    document = _document(model)
     with caplog.at_level(logging.INFO):
-        row, = _answer(_send(ann, invoice))['refused']
+        row, = _answer(_send(ann, document, model=model))['refused']
     assert 'ConnectionRefusedError' in row['message'] and '@' not in row['message']
-    assert '@customer.test' not in caplog.text and _notes(invoice) == []
+    assert '@customer.test' not in caplog.text and _notes(document) == []
+    assert _waiting(ann) == [(model, document.pk, 'mail_failed')]
+    assert '@' not in json.dumps(Contact.objects.get(pk=ann.pk).metadata['unsent_emails'])
 
 
 def test_on_demo_data_it_goes_to_the_sender_and_the_note_says_so(demo_data, ann):
     invoice = _document()
     assert 'demo' in _answer(_send(ann, invoice))['refused'][0]['message'].lower() and _notes(invoice) == []
+    assert _waiting(ann) == []          # nothing was tried
     Contact.objects.filter(pk=ann.pk).update(prefs={'demo_email': 'ann@mine.test'})
     assert len(_answer(_send(ann, invoice))['sent']) == 1
     assert mail.outbox[0].recipients() == ['ann@mine.test'] and 'not the customer' in _notes(invoice)[0]['mgs']
@@ -162,7 +171,7 @@ def test_on_demo_data_it_goes_to_the_sender_and_the_note_says_so(demo_data, ann)
 
 def test_it_leaves_the_unsent_list(ann):
     invoice = _document()
-    waiting = {'model': 'invoice', 'id': invoice.pk, 'ida': invoice.ida, 'why': 'company_off', 'detail': '', 'dt': 1}
+    waiting = {'model': 'invoice', 'id': invoice.pk, 'ida': invoice.ida, 'why': 'mail_failed', 'detail': '', 'dt': 1}
     Contact.objects.filter(pk=ann.pk).update(metadata={'unsent_emails': [waiting, {**waiting, 'model': 'quote'}]})
     _send(ann, invoice)
     assert [e['model'] for e in Contact.objects.get(pk=ann.pk).metadata['unsent_emails']] == ['quote']

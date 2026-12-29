@@ -52,8 +52,8 @@ export default function AutomaticEmail({ company, mayEdit, onSaved }: {
       ) : <div key={model}>{model}, {WHEN[model]}: {sends ? "yes" : "no"}</div>))}
       <p>
         Each goes to the document's contact. Posting many old invoices with the invoice email on emails every one of
-        their customers. When an email is off, whoever saves the document is told and can send it then. These never stop
-        a password link, an invitation or a letter, which a person asks for.
+        their customers. When an email is off, nothing is sent and nobody is told; an invoice, order or quote can still be
+        emailed from its Email report. These never stop a password link, an invitation or a letter, which a person asks for.
       </p>
     </div>
   );

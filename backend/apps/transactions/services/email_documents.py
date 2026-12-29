@@ -64,23 +64,28 @@ def email_document(ctx) -> Dict[str, Any]:
     letter = service.letter(document)
     out: Dict[str, Any] = {'sent': False, 'message': ''}
     # After the commit, as every document email goes: a mail server is not waited for with the document locked.
-    transaction.on_commit(lambda: out.update(_send(ctx.actor.user_id, model, document.pk, letter)))
+    transaction.on_commit(lambda: out.update(_send(ctx.actor.user_id, document, letter)))
     return out
 
 
-def _send(person_id, model: str, pk: int, letter) -> Dict[str, Any]:
+def _send(person_id, document, letter) -> Dict[str, Any]:
     from apps.sync.services.connections import ConnectionUnavailable
     from apps.transactions.services import unsent_emails
+    from apps.transactions.services.notify_email import MAIL_FAILED
     from apps.transactions.services.notify_email import TransactionEmailService as service
+    model, pk = document._meta.model_name, document.pk
     try:
         outcome = service.send(letter)
+        sent, message, failed = outcome.sent, outcome.message, outcome.why == 'not_sent'
     except ConnectionUnavailable as e:
-        return {'sent': False, 'message': f'This WebClerk has no mail Connection it can use: {e}'}
+        sent, message, failed = False, f'This WebClerk has no mail Connection it can use: {e}', True
     except Exception as e:  # noqa: BLE001 — said to the person; a mail server's words may hold the address
         logger.error('[MAIL] %s %s: not sent, %s', model, pk, type(e).__name__)
-        return {'sent': False, 'message': f'The mail server did not take it ({type(e).__name__}).'}
-    if not outcome.sent:
-        return {'sent': False, 'message': outcome.message}
+        sent, message, failed = False, f'The mail server did not take it ({type(e).__name__}).', True
+    if failed:                  # it waits on the person's list, as an automatic one that failed does (Q836)
+        unsent_emails.keep(document, MAIL_FAILED, message)
+    if not sent:
+        return {'sent': False, 'message': message}
     _note(person_id, model, pk, letter.subject)
     if person_id:
         unsent_emails.no_longer_waiting(person_id, model, pk)

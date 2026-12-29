@@ -7,8 +7,9 @@ reads it. It governs these four and nothing else: a password link, an invitation
 sent from a report (email_documents.py) go because a person asked for them, and always go.
 
 An email that would have gone and did not is kept for the person who caused it, who can send it
-with one press (unsent_emails.py): the company has them off, or it is cash that is not money
-received from a customer (Bill, 2026-12-20, Q442 and Q443), or the mail server failed.
+with one press (unsent_emails.py): it is cash that is not money received from a customer (Bill,
+2026-12-20, Q443), or the mail server failed. While a company has a kind turned off, none of that
+kind is kept or told: nobody expected it (Bill, Q836). It can still be sent from its Email report.
 
 A record loaded from elsewhere (caused_by.an_import) emails nobody. Cash emails only for a person's
 own act or a card the gateway charged: never for an agent, a seed or a bank file (Q447).
@@ -40,7 +41,6 @@ from common import outbound_mail
 
 logger = logging.getLogger(__name__)
 
-COMPANY_OFF = 'company_off'
 NOT_FROM_CUSTOMER = 'not_from_customer'
 MAIL_FAILED = 'mail_failed'
 
@@ -257,18 +257,17 @@ class TransactionEmailService:
     @classmethod
     def notify(cls, record) -> bool:
         """After the save is committed: send this document's email, or keep it for the person who
-        caused it and tell them why. Nothing here may fail the save, which has already succeeded."""
+        caused it and tell them why; do neither while the company has this kind off. Nothing here may fail the save, which has already succeeded."""
         from apps.transactions.services import unsent_emails
         try:
             if record._meta.model_name == 'cash' and not cls._cash_is_news(record):
                 return False
+            if not automatic_email_on(record._meta.model_name):
+                return False
             letter = cls.letter(record)
             if letter is None:
                 return False
-            model = record._meta.model_name
-            off = f'Your company has automatic {model} email turned off.'
-            why, detail = ((NOT_FROM_CUSTOMER, letter.held) if letter.held else
-                           (COMPANY_OFF, off) if not automatic_email_on(model) else ('', ''))
+            why, detail = (NOT_FROM_CUSTOMER, letter.held) if letter.held else ('', '')
             if not why:
                 outcome = cls.send(letter)
                 if outcome.why != 'not_sent':       # gone, or the person was told why (demo data)

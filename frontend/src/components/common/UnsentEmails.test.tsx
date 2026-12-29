@@ -8,7 +8,7 @@ import { store } from '@/store';
 import { clearUser, setLoading, setUser, type User } from '@/store/slices/authSlice';
 import { UnsentEmailsButton, UnsentEmailsPanel } from './UnsentEmails';
 
-const email = (id: number) => ({ model: 'quote', id, ida: `${id}-qt`, why: 'company_off', detail: 'Turned off.', subject: `Quote ${id}`, to: ['real@customer.test'], dt: 1 });
+const email = (id: number) => ({ model: 'quote', id, ida: `${id}-qt`, why: 'mail_failed', detail: 'It failed.', subject: `Quote ${id}`, to: ['real@customer.test'], dt: 1 });
 const answer = (result: object) => ({ data: { data: { result } } }) as never;
 let list: ReturnType<typeof email>[];
 let older: number;
@@ -39,7 +39,7 @@ describe('UnsentEmails', () => {
 
   it('keeps one panel for many, says to whom and why, and sends one at a time', async () => {
     await show();
-    for (const id of [1, 2, 3]) { list = [email(id), ...list]; await told({ kept_to_send: 'Turned off.' }); }
+    for (const id of [1, 2, 3]) { list = [email(id), ...list]; await told({ kept_to_send: 'It failed.' }); }
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(screen.getByRole('heading').textContent).toBe('3 emails were not sent');
     expect(screen.getAllByText('To: real@customer.test')).toHaveLength(3);
