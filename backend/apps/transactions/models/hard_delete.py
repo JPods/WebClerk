@@ -9,7 +9,7 @@ deleted, or have values edited within our scope of work."
 No model has a deleted flag any more (Bill, 2026-09-22: soft delete removed everywhere), so what is
 left to guard is the posted record. Every transaction header, every line and every Cash:
   - refuses deletion once journalized (dt_journaled), reconciled (Cash) or received (a receipt
-    line with goods on the shelf, and its receipt: Bill, 2026-09-30); a receipt or a workorder that stands
+    line with goods on the shelf, and its receipt: Bill, 2026-09-30); a receipt, purchase or workorder that stands
     is told how it is reversed (services/reversal.py; Bill, Q834);
   - a line refuses to be added to, or deleted from, a journalized document.
 The delete guard is a pre_delete receiver, so it also stops queryset deletes and a header's
@@ -85,8 +85,8 @@ def refuse_posted_delete(sender, instance, **kwargs):
     if not isinstance(instance, HardDeleteOnly):
         return
     header = instance._header_for_guard()
-    if instance._meta.model_name in ('receipt', 'workorder'):
-        from apps.transactions.services import reversal
+    from apps.transactions.services import reversal
+    if instance._meta.model_name in reversal.KINDS:
         reversal.refuse(instance, 'delete')
     for record in (instance, header):
         why = _posted(record)

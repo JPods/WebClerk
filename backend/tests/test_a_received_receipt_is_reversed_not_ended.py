@@ -206,6 +206,57 @@ def test_the_workorder_for_a_received_receipt_waits_for_its_reversal(admin, thro
 
 
 @pytest.mark.parametrize('posted', [False, True])
+@pytest.mark.parametrize('how', ['purchase deleted', 'purchase unlinked', 'purchase moved', 'receipt unlinked', 'receipt moved'])
+def test_the_link_to_the_workorder_is_not_cut_while_goods_are_in(admin, how, posted):  # noqa: F811
+    """Each of these was allowed, and then the workorder for the received receipt could be canceled and deleted."""
+    item, line, receipt = _receipt(admin)
+    wo = WorkOrder.objects.create(status='planned')
+    cut, act = how.split()
+    if cut == 'receipt':
+        Receipt.objects.filter(pk=receipt.pk).update(parent_model='workorder', parent_id=wo.pk)
+        document = Receipt.objects.get(pk=receipt.pk)
+    else:
+        Purchase.objects.filter(pk=receipt.parent_id).update(parent_model='workorder', parent_id=wo.pk)
+        document = Purchase.objects.get(pk=receipt.parent_id)
+    if posted:
+        run_command(admin, 'journalize', 'receipt', receipt.pk, {})
+    away = {'unlinked': {'parent_model': '', 'parent_id': None}, 'moved': {'parent_id': wo.pk + 999}}
+    def do():  # noqa: E306
+        if act == 'deleted':
+            delete_record(admin, cut, document.pk)
+        else:
+            save_record(admin, {'id': document.pk, **away[act]}, model_key=cut)
+    with pytest.raises(Refused) as refused:
+        do()
+    assert (refused.value.status, refused.value.code) == (409, 'must_be_reversed')
+    assert 'set received to 0' in refused.value.message and ('unjournalize' in refused.value.message) == posted
+    document.refresh_from_db()
+    assert (document.parent_model, document.parent_id) == ('workorder', wo.pk)
+    _refusals(admin, wo)
+    if posted:
+        run_command(admin, 'unjournalize', 'receipt', receipt.pk, {'reason': 'back'})
+    if cut == 'purchase':                       # reversed, it may be cut
+        save_record(admin, {'id': receipt.pk, 'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': 0}}]}, model_key='receipt')
+        do()
+
+
+def test_a_purchase_whose_goods_are_in_is_not_ended_and_may_be_closed(admin):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    purchase = Purchase.objects.get(pk=receipt.parent_id)
+    Receipt.objects.filter(pk=receipt.pk).update(parent_model='', parent_id=None)       # its lines still say where they came from
+    ways = [lambda s=s: _status(admin, purchase, s) for s in (*ENDS, 'cancelled', 'voided', 'rejected')]
+    ways += [lambda: delete_record(admin, 'purchase', purchase.pk),
+             lambda: run_command(admin, 'close', 'purchase', purchase.pk, {'status': 'canceled', 'reason': 'x'})]
+    for way in ways:
+        with pytest.raises(Refused) as refused:
+            way()
+        assert refused.value.code == 'must_be_reversed' and f'on receipt {receipt.ida}' in refused.value.message
+    _status(admin, purchase, 'closed')
+    save_record(admin, {'id': purchase.pk, 'purpose': 'a note'}, model_key='purchase')
+    assert purchase.status == 'closed'
+
+
+@pytest.mark.parametrize('posted', [False, True])
 def test_a_workorder_whose_work_was_done_is_not_ended(admin, cart, posted):  # noqa: F811
     wo, line = _wo(cart['cart'], 10)
     _run('expand', wo, line_id=line.pk, depth=0)

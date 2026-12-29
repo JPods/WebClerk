@@ -207,6 +207,14 @@ class InvoiceBehaviour(DocumentBehaviour):
             ctx.messages.extend(follow_invoice(ctx.obj))
 
 
+class PurchaseBehaviour(DocumentBehaviour):
+    """A purchase whose goods came in keeps its parent, and is reversed and not ended (Q834)."""
+
+    def judge_stored(self, ctx: HookContext) -> None:
+        reversal.refuse_moved(ctx)
+        reversal.refuse_ended(ctx)
+
+
 class WorkOrderBehaviour(DocumentBehaviour):
     """A workorder whose work was done, or whose goods were received, is reversed and not ended (Q834)."""
 
@@ -372,6 +380,7 @@ class ReceiptBehaviour(LockableBehaviour):
         check_preview(ctx)
 
     def judge_stored(self, ctx: HookContext) -> None:
+        reversal.refuse_moved(ctx)
         reversal.refuse_ended(ctx)
 
 
@@ -462,9 +471,10 @@ LINE_DOCUMENTS = {'invoice_line': 'invoice_id', 'order_line': 'order_id', 'quote
 def register_documents() -> None:
     for key, fk in LINE_DOCUMENTS.items():
         register(key, LineBehaviour(fk))
-    for key in ('quote', 'purchase', 'requisition'):   # a requisition releases like a document (2026-11-06)
+    for key in ('quote', 'requisition'):   # a requisition releases like a document (2026-11-06)
         register(key, DocumentBehaviour())
     register('order', OrderBehaviour())
+    register('purchase', PurchaseBehaviour())
     register('workorder', WorkOrderBehaviour())
     register('invoice', InvoiceBehaviour())
     register('cash', CashBehaviour())
