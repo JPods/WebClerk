@@ -3,9 +3,13 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
 const data: Record<string, any[]> = {};
+const totals: Record<string, { all?: number; open?: number }> = {};
 let role = 'vendor';
 vi.mock('../../../api/wcapi', () => ({
-  getRecords: (m: string) => Promise.resolve({ results: data[m] || [] }),
+  getRecords: (m: string, params: any) => {
+    if (params?.open_documents && totals[m]?.open === undefined) return Promise.reject(new Error('refused'));
+    return Promise.resolve({ results: data[m] || [], total: params?.open_documents ? totals[m]?.open : totals[m]?.all });
+  },
   refusedFrom: (e: any) => ({ message: String(e) }),
 }));
 vi.mock('../../../api/auth', () => ({ logout: vi.fn() }));
@@ -20,7 +24,7 @@ import PortalDashboard from '../PortalDashboard';
 const card = (title: string) => screen.getByText(title).parentElement?.textContent;
 const row = (text: string) => screen.getAllByText(text)[0].closest('tr')?.textContent;
 
-beforeEach(() => { for (const k of Object.keys(data)) delete data[k]; });
+beforeEach(() => { for (const k of Object.keys(data)) delete data[k]; for (const k of Object.keys(totals)) delete totals[k]; });
 
 describe('PortalDashboard', () => {
   it('a manufacturer, who reads no quantities, is told of no level and no "All stocked"', async () => {
@@ -55,18 +59,29 @@ describe('PortalDashboard', () => {
     expect(row('1001-so')).toContain('$10.00');
   });
 
-  it('a blank status counts as open; a status that did not come, or a closed one, does not (Q828)', async () => {
-    const rows = [{ id: 1, status: 'open' }, { id: 2, status: '' }, { id: 3, status: null }, { id: 4 }, { id: 5, status: 'complete' }];
+  it('the open and total counts are the server\'s, not a count of the rows on the page (Q833)', async () => {
+    const rows = [{ id: 1, status: 'open' }, { id: 2, status: 'complete' }];
     role = 'rep';
     data.order = rows;
+    totals.order = { all: 31, open: 27 };
     const { unmount } = render(<PortalDashboard />);
     expect(await screen.findByText('Open Orders')).toBeTruthy();
-    expect(card('Open Orders')).toBe('Open Orders3');
+    expect(card('Open Orders')).toBe('Open Orders27');
+    expect(card('Total Orders')).toBe('Total Orders31');
     unmount();
     role = 'vendor';
     data.purchase = rows;
+    totals.purchase = { all: 2, open: 0 };
     render(<PortalDashboard />);
     expect(await screen.findByText('Open POs')).toBeTruthy();
-    expect(card('Open POs')).toBe('Open POs3');
+    expect(card('Open POs')).toBe('Open POs0');
+  });
+
+  it('a count the server refuses reads Not available, and the page still shows', async () => {
+    role = 'vendor';
+    data.purchase = [{ id: 2, ida: '1002-po' }];
+    render(<PortalDashboard />);
+    expect(await screen.findByText('1002-po')).toBeTruthy();
+    expect(card('Open POs')).toBe('Open POsNot available');
   });
 });

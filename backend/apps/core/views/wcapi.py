@@ -674,6 +674,7 @@ class WCAPIGetView(APIView):
         - Field comparisons: ?created_after=2025-01-01&amount__gte=100
         - Negation: ?status__ne=canceled
         - What a dashboard's planned or no-journal count counted: ?held_count=planned (held_counts.LIST_WORD)
+        - The open documents, as every figure counts them: ?open_documents=true (validate_status.OPEN_WORD)
         
         ``criteria`` is what the caller may choose rows by (field_projection.criteria_paths):
         a filter on anything else is refused by name (NotViewableError).
@@ -699,6 +700,7 @@ class WCAPIGetView(APIView):
         
         logger.info(f"[_parse_filters] model_key={model_key}, params={dict(params)}")
         from apps.core.services.dashboard.held_counts import DOCUMENTS, LIST_WORD
+        from apps.transactions.services.validate_status import OPEN_WORD
         
         def add(filter_key: str, filter_value: Any) -> None:
             filters[EXCLUDE + filter_key if negated else filter_key] = filter_value
@@ -714,7 +716,7 @@ class WCAPIGetView(APIView):
                 continue
             if key in reserved_keys:
                 continue
-            if key == LIST_WORD and not negated and ModelCls._meta.model_name in DOCUMENTS:
+            if key in (LIST_WORD, OPEN_WORD) and not negated and ModelCls._meta.model_name in DOCUMENTS:
                 if self._may_choose_by(model_key, ModelCls, 'status', criteria):     # as the count itself asks
                     add(key, value)
                 else:
@@ -1016,11 +1018,17 @@ class WCAPIGetView(APIView):
         One the database cannot apply is refused by name (RefusedFilterError), never skipped.
         """
         from apps.core.services.dashboard.held_counts import COUNTED, LIST_WORD, counted
+        from apps.transactions.services.validate_status import OPEN_WORD, open_documents
         for key, value in filters.items():
             if key == LIST_WORD:
                 if value not in COUNTED:
                     raise RefusedFilterError(model_key, key, value, ValueError(f'one of: {", ".join(COUNTED)}'))
                 qs = counted(qs, qs.model._meta.model_name, value)
+                continue
+            if key == OPEN_WORD:
+                if str(value).lower() != 'true':
+                    raise RefusedFilterError(model_key, key, value, ValueError('the only value is true'))
+                qs = qs.filter(open_documents(qs.model._meta.model_name))
                 continue
             path, leave_out = key, key.startswith(EXCLUDE)
             if leave_out:

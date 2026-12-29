@@ -226,7 +226,7 @@ function ReceiveTab() {
     setError(null);
     try {
       const data = await getRecords("purchase", {
-        status__in: "planned,ordered,partial",
+        open_documents: true,
         limit: 200,
         ordering: "-dt_created",
       });

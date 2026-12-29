@@ -44,9 +44,9 @@ interface PortalRecord {
 /* ── helpers ── */
 const fmt = (n?: number) => formatCurrency(given(n));
 
-/** Counted as open: status 'open', or blank, which is an ordinary open document (Q828). A status the server
- *  did not send (undefined) is not known to be blank. */
-const isOpen = (r: PortalRecord) => r.status !== undefined && ['', 'open'].includes((r.status ?? '').trim());
+/** How many of a model's documents are open: the server says which are (Q833). */
+const openCount = (model: 'order' | 'purchase'): Promise<number | undefined> =>
+  getRecords(model, { open_documents: true, limit: 1 }).then(r => given(r?.total), () => undefined);
 
 const statusColor = (s?: string | null) => {
   if (!s) return 'var(--color-gray-400)';
@@ -126,15 +126,20 @@ const SummaryCards: React.FC<{ cards: PortalCard[] }> = ({ cards }) => (
 const VendorDashboard: React.FC = () => {
   const [items, setItems] = useState<PortalRecord[]>([]);
   const [purchases, setPurchases] = useState<PortalRecord[]>([]);
+  const [purchaseTotal, setPurchaseTotal] = useState<number | undefined>();
+  const [openPurchases, setOpenPurchases] = useState<number | undefined>();
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     Promise.all([
       getRecords('item', { limit: 50, sort: 'ida' }),
       getRecords('purchase', { limit: 20, sort: '-dt_created' }),
-    ]).then(([i, p]) => {
+      openCount('purchase'),
+    ]).then(([i, p, open]) => {
       setItems(i?.results || []);
       setPurchases(p?.results || []);
+      setPurchaseTotal(given(p?.total));
+      setOpenPurchases(open);
     }).finally(() => setLoading(false));
   }, []);
 
@@ -155,8 +160,8 @@ const VendorDashboard: React.FC = () => {
         levelsKnown
           ? { title: 'Below Min', value: belowMin.length, subtitle: belowMin.length > 0 ? 'Needs replenishment' : 'All stocked' }
           : { title: 'Below Min', value: NOT_AVAILABLE },
-        { title: 'Open POs', value: purchases.filter(isOpen).length },
-        { title: 'Total POs', value: purchases.length },
+        { title: 'Open POs', value: openPurchases ?? NOT_AVAILABLE },
+        { title: 'Total POs', value: purchaseTotal ?? NOT_AVAILABLE },
       ]} />
       {belowMin.length > 0 && (
         <RecordList
@@ -196,6 +201,8 @@ const VendorDashboard: React.FC = () => {
 /* ── rep dashboard ── */
 const RepDashboard: React.FC = () => {
   const [orders, setOrders] = useState<PortalRecord[]>([]);
+  const [orderTotal, setOrderTotal] = useState<number | undefined>();
+  const [openOrders, setOpenOrders] = useState<number | undefined>();
   const [customers, setCustomers] = useState<PortalRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -203,15 +210,17 @@ const RepDashboard: React.FC = () => {
     Promise.all([
       getRecords('order', { limit: 20, sort: '-dt_created' }),
       getRecords('customer', { limit: 50, sort: 'company' }),
-    ]).then(([o, c]) => {
+      openCount('order'),
+    ]).then(([o, c, open]) => {
       setOrders(o?.results || []);
+      setOrderTotal(given(o?.total));
+      setOpenOrders(open);
       setCustomers(c?.results || []);
     }).finally(() => setLoading(false));
   }, []);
 
   if (loading) return <div className="wc-portal-loading">Loading...</div>;
 
-  const openOrders = orders.filter(isOpen);
   // Aggregate of server-provided envelope values — no server-side aggregate available
   const totalSales = sumGiven(orders.map(o => o.totals?.total));
 
@@ -219,9 +228,9 @@ const RepDashboard: React.FC = () => {
     <>
       <SummaryCards cards={[
         { title: 'My Customers', value: customers.length },
-        { title: 'Open Orders', value: openOrders.length },
+        { title: 'Open Orders', value: openOrders ?? NOT_AVAILABLE },
         { title: 'Total Sales', value: totalSales === undefined ? NOT_AVAILABLE : fmt(totalSales) },
-        { title: 'Total Orders', value: orders.length },
+        { title: 'Total Orders', value: orderTotal ?? NOT_AVAILABLE },
       ]} />
       <RecordList
         title="My Customers"

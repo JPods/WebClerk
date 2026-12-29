@@ -48,6 +48,10 @@ _CLOSED_ALSO = {'quote': frozenset({'converted', 'expired'}), 'order': frozenset
 _LOCKED = 'locked'
 
 
+#: The list's own word for them: /order?open_documents=true. A screen asks it, and holds no rule of its own (Bill, Q833).
+OPEN_WORD = 'open_documents'
+
+
 def closed_statuses(model_type: str) -> frozenset:
     """The special statuses that end a document of this kind."""
     return _CLOSED | _CLOSED_ALSO.get(model_type, frozenset())
