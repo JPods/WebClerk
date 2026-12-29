@@ -992,8 +992,7 @@ def journalize_workorder(workorder_id: int) -> dict:
     layer's fixed cost); scrap is Dr scrap / Cr inventory; a part not tracked (labor, a service) is
     Dr WIP / Cr labor applied at the cost its event carries; a part taken short (an open deficit) is
     Dr WIP (or scrap) / Cr inventory at the deficit's cost. Once the workorder is complete, what WIP
-    still holds for it is a variance (Dr/Cr inventory cost variance). A negative workorder (Bill, Q840) moved
-    everything the other way, so its movements and labor carry the other sign and post the mirror.
+    still holds for it is a variance (Dr/Cr inventory cost variance).
     Count: stock found is Dr inventory / Cr shrinkage, stock missing the reverse; an opening count
     credits opening-balance equity instead.
 
@@ -1056,7 +1055,6 @@ def journalize_workorder(workorder_id: int) -> dict:
             if event.get('id') in posted or line.line_type not in ('consume', 'scrap'):
                 continue
             labor = labor or _role('labor_applied', used_by)
-            # Its cost is signed: a negative workorder gives the labor back, and _pair turns the pair over.
             _pair(scrap if line.line_type == 'scrap' else wip, labor, event['cost'], event['id'])
     for deficit in Pending.objects.filter(purpose=DEFICIT_PURPOSE, dt_processed=0,
                                           changes__parent_model='workorderline',

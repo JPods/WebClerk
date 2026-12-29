@@ -198,7 +198,7 @@ JOURNALIZABLE_MODELS = {
 #: Bill, 2026-09-26: a journalized record is corrected by an amending document, so the fault
 #: stays glaring and can later be prevented. Unjournalizing stays possible, and loud.
 AMEND_COACHING = ("Correct it with an amending document: a return "
-                  "(negative) line or credit, an adjustment invoice, or a count/adjust workorder. "
+                  "(negative) line or credit, an adjustment invoice, or an inventory adjustment (a count workorder). "
                   "(Unjournalize is POST /wcapi/<model>/<id>/unjournalize/ with a reason, and it "
                   "is counted.)")
 

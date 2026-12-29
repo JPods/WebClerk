@@ -18,7 +18,7 @@ stands made inactive, which would hide it with its goods in (refuse_hidden).
 
 Reversing a receipt is three acts that exist: unapply what was paid on it, unjournalize it, set received to 0 on its
 lines. Then stock, what is owed and the GL are back, and nothing is left standing. A workorder is
-reversed by a negative workorder (Bill, Q840; services/workorder_bom.py).
+not reversed: its stock and values are corrected with an inventory adjustment (Bill, Q847).
 """
 from __future__ import annotations
 
@@ -102,12 +102,8 @@ def standing(document) -> Optional[str]:
     receipts = [r for r in _receipts_for(document) if standing(r)]
     if kind == 'workorder' and (posted or _moved_stock(document)):
         why = 'is journalized' if posted else 'has moved stock'
-        how = ('save a count workorder (Adjust Inventory) with an adjust line for each item that went in or out, and its '
-               'reason.' if document.is_count else
-               'make a negative workorder, as a credit memo reverses an invoice: a new workorder that names this one as '
-               f'its parent (parent_model workorder, parent_id {document.pk}), with a build line of the quantity to take '
-               'back as a negative. Expand it, complete it and journalize it.')
-        return f'{_name(document)} {why}, so it stays as the record of what was done. To reverse it, {how}'
+        return (f'{_name(document)} {why}, so it stays as the record of what was done. To correct its stock and '
+                f'values, make an inventory adjustment (a count workorder).')
     if receipts:
         named = ', '.join(r.ida or f'#{r.pk}' for r in receipts)
         return (f'{_name(document)} has goods received for it on receipt {named}. Reverse that first: {standing(receipts[0])} '

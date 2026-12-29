@@ -421,5 +421,5 @@ class JournalizedLockError(Refused, ValueError):
         super().__init__(409, 'journalized',
                          f"{label} is journalized: {', '.join(self.keys)} cannot change. "
                          f"Correct it with an amending document (a return line or credit, an adjustment "
-                         f"invoice, a count workorder); unjournalizing is a counted command with a reason. "
+                         f"invoice, an inventory adjustment (a count workorder)); unjournalizing is a counted command with a reason. "
                          f"Cash, comments and operational fields are not locked.", {'fields': self.keys})

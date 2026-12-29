@@ -3,8 +3,7 @@
  *
  * A correction is a count workorder: count lines (what was counted; the server records the book)
  * and adjust lines (a change, with its reason as a comments.process entry). A build is a production
- * workorder: one item per line, signed — build (+), consume (−), scrap (−), each turned when the build is
- * negative (it reverses a workorder; Bill, Q840) — expanded from the BOM
+ * workorder: one item per line, signed — build (+), consume (−), scrap (−) — expanded from the BOM
  * and completed all or nothing (Bill: one workorder per build). Every save goes through the door;
  * the server's line door and Pending applier move the stock.
  */
@@ -31,7 +30,7 @@ export type BuildLine = {
   ida_item?: string;
   description?: string;
   line_type: 'build' | 'consume' | 'scrap';
-  /** A build keeps its sign: + makes, − takes back what was made. The server signs a part and scrap from its build. */
+  /** Signed: + for build, − for consume and scrap. */
   quantity: number;
   unit_cost?: number;
 };

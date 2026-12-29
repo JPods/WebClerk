@@ -878,7 +878,7 @@ class JournalizedLineError(Refused, ValueError):
         super().__init__(409, 'journalized',
                          f"line {line_id} belongs to a journalized document: {', '.join(self.paths)} "
                          f"cannot change. Correct it with an amending document (a return line or credit, an "
-                         f"adjustment invoice, a count workorder); unjournalizing is a counted command with a "
+                         f"adjustment invoice, an inventory adjustment (a count workorder)); unjournalizing is a counted command with a "
                          f"reason. Comments, cash and operational fields are not locked.", {'fields': self.paths})
 
 

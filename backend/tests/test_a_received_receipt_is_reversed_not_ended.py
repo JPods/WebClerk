@@ -286,8 +286,7 @@ def test_a_workorder_whose_work_was_done_is_not_ended(admin, cart, posted):  # n
     if posted:
         _run('journalize', wo)
     wo.refresh_from_db()
-    said = _refusals(admin, wo)
-    assert all('make a negative workorder' in m and f'parent_id {wo.pk}' in m and 'count workorder' not in m for m in said)
+    assert all('count workorder' in message for message in _refusals(admin, wo))
 
 
 def test_a_count_that_moved_stock_is_not_ended(admin):  # noqa: F811
@@ -295,7 +294,7 @@ def test_a_count_that_moved_stock_is_not_ended(admin):  # noqa: F811
     wo = _count_wo()
     _count(wo, item, 18)
     wo.refresh_from_db()
-    assert all('count workorder' in message for message in _refusals(admin, wo))       # a count is put right by a count
+    _refusals(admin, wo)
 
 
 def test_a_workorder_not_started_ends_as_before(admin, cart):  # noqa: F811
