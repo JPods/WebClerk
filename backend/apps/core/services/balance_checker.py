@@ -29,6 +29,8 @@ shares the writer's bug and reports clean: that is how the AP sign error survive
   at 0.00 for weeks; their Pendings said 1,663.00). Every Cash is checked, with or without
   a customer or vendor. Then the org invariants and ledger echoes in
   ``compute_org_summary`` / ``compute_vendor_summary``.
+- **Every refund of a posted Cash is in the journal** (``check_refund_entries``): one recorded with no entry of its
+  own leaves the bank and the receivables wrong by the refund.
 - **Cash Pendings that say processed but not applied** (state still ``pending`` with
   ``dt_processed`` set): money the record promises and the books never count.
 - **Stored balances.** Each customer's and vendor's stored due, aging, unapplied cash, net and summary
@@ -267,12 +269,11 @@ def check_pendings(stuck_minutes=STUCK_MINUTES, item_id=None) -> tuple[list, dic
 
 
 def check_cash_available(org_id=None, cash_id=None) -> list:
-    """Every Cash: stored ``available`` == amount − Σ applied AR + Σ applied AP − refunds,
+    """Every Cash: stored ``available`` == amount − surcharge − Σ applied AR + Σ applied AP − refunds,
     and the Pendings never take it past zero (``cash.overspent``). The creation check under
     the cash row lock refuses an overspend; this warns when any path wrote one anyway —
     Rule 10: an applier never refuses, so the warning is the fail-safe (Bill, 2026-09-25)."""
-    from apps.transactions.services.cash.cash_pending import _applied, refunded
-    from apps.transactions.services.cash.cash_pending_receipt import _applied as _applied_ap
+    from apps.transactions.services.cash.cash_pending import available_by_journal, surcharge_in
     Cash = dj_apps.get_model('transactions', 'Cash')
     qs = Cash.objects.all()
     if org_id:
@@ -281,11 +282,9 @@ def check_cash_available(org_id=None, cash_id=None) -> list:
         qs = qs.filter(pk=cash_id)
     findings = []
     for cash in qs.order_by('pk'):
-        left = _d(cash.signed_amount) - _applied(cash_id=cash.pk) + _applied_ap(cash_id=cash.pk)
-        expect = (((-left if cash.is_paid_out else left) - refunded(cash))
-                  if cash.holds_money else Decimal('0'))
+        expect = available_by_journal(cash)
         have = _d(cash.available)
-        amount = _d(cash.amount)
+        amount = _d(cash.amount) - surcharge_in(cash)
         if expect < 0 and amount:
             findings.append(_finding(
                 'cash.overspent', 'cash', cash.pk,
@@ -298,6 +297,19 @@ def check_cash_available(org_id=None, cash_id=None) -> list:
                 f"cash {cash.pk} ({cash.ida}) shows {have} available; its Pendings say {expect}",
                 ida=cash.ida, field='available', have=have, expect=expect))
     return findings
+
+
+def check_refund_entries(org_id=None) -> list:
+    """Every posted Cash: each refund recorded on it has its journal entry (review of release/next-20261228, S1)."""
+    from apps.accounts.services.refund_entry import unposted_refunds
+    qs = dj_apps.get_model('transactions', 'Cash').objects.filter(metadata__has_key='refunds')
+    if org_id:
+        qs = qs.filter(Q(customer_id=org_id) | Q(vendor_id=org_id))
+    return [_finding('cash.refund_not_posted', 'cash', cash.pk,
+                     f"cash {cash.pk} ({cash.ida}) is journalized, and its refund of {_d(refund['amount_cents']) / 100:.2f} "
+                     f"has no journal entry. Unjournalize this cash and journalize it again: that posts the refund with it",
+                     ida=cash.ida)
+            for cash in qs.order_by('pk') for refund in unposted_refunds(cash)]
 
 
 def _applied_by(purpose: str, key: str, adjustment_kinds=()) -> tuple[dict, dict]:
@@ -550,7 +562,7 @@ def check_cash(org_id=None) -> tuple[list, dict]:
             qs = qs.filter(**{field: org_id})
         return set(qs.values_list(field, flat=True).distinct())
 
-    findings = (check_cash_available(org_id) + check_document_settlement(org_id)
+    findings = (check_cash_available(org_id) + check_refund_entries(org_id) + check_document_settlement(org_id)
                 + check_ledger_rows(org_id) + check_cash_row_orgs(org_id) + check_stored_balances(org_id))
     if not org_id:
         findings += check_orphan_applications()

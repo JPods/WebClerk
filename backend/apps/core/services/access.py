@@ -31,7 +31,7 @@ core.Contact), so there is one field: contact.role. 'user' is not a role: a
 contact whose role is 'user' has no access until given one. One of the installation's own
 agents (Alice, Andi, Athena; agent_logins) may act as another role for a read
 (header X-WC-Act-As) so agents can test what that role sees; it may
-never act as superuser, and every act-as is logged.
+never act as admin (Q818) or superuser, and every act-as is logged.
 """
 from __future__ import annotations
 
@@ -56,6 +56,10 @@ STAFF_ROLES = ('superuser', 'admin', 'accounting', 'sales', 'production',
 #: The staff who send the books out: the GL for a period, as a file for the accountant (the lead,
 #: 2026-11-27). Every staff role reached GET /wcapi/reports/gl-export/ before.
 ACCOUNTING_ROLES = ('superuser', 'admin', 'accounting')
+#: The staff who charge a card (Bill, 2026-12-28, Q813: "accounting and admin both; sales may charge but not refund";
+#: then "support cards also": support charges as sales does).
+#: A refund, and what a person records of a charge or refund with no clear answer, are ACCOUNTING_ROLES'.
+CARD_CHARGE_ROLES = (*ACCOUNTING_ROLES, 'sales', 'support')
 #: The company's own people (Bill, 2026-11-29: "accounts read everyone, edit only accounting,
 #: admin+" — "everyone" is the employees). Not rep or agent: a rep sells for us from outside, and
 #: an agent works through the roles it is given.
@@ -135,8 +139,8 @@ def act_as_role(user, meta: dict) -> Optional[str]:
     (agent_logins.agent_login). The role alone is not enough: a login with role agent and no mark
     read all an admin reads by naming the role in a header (review of fix/gates, must-fix 1).
 
-    Raises PermissionDenied when anyone else asks, or the role is unknown or
-    superuser — a refused act-as fails the request, it never falls back. The role is
+    Raises PermissionDenied when anyone else asks, or the role is unknown,
+    admin or superuser (Q818) — a refused act-as fails the request, it never falls back. The role is
     carried by the request's Actor (Actor.acting_as), never written onto the user
     object (Bill, 2026-09-23: the identity is per call, the login is a record).
     """
@@ -151,7 +155,9 @@ def act_as_role(user, meta: dict) -> Optional[str]:
     if not any(is_agent_login(user, key) for key in AGENTS):
         raise PermissionDenied("act-as is for this installation's own agents (Alice, Andi, Athena); this login "
                                'has the role agent and is none of them. Send the request without X-WC-Act-As.')
-    if wanted not in ROLES or wanted == 'superuser':
+    # Q818 (Bill, 2026-12-28): below admin only, for now; "They may want more if agents prove consistent".
+    # To lift it, take 'admin' out of this line.
+    if wanted not in ROLES or wanted in ('superuser', 'admin'):
         raise PermissionDenied(f'cannot act as {wanted!r}')
     # Reads only (security audit M7, Bill 2026-11-29): act-as shows an agent what a role sees.
     # It applied to writes, so an agent wrote as admin with only a console line to show for it.
@@ -496,11 +502,22 @@ STAFF_MESSAGE_ACCESS = {
 
 #: Commands a portal person may run; every other command is staff's.
 #: Each one checks for itself whose record it is.
-PORTAL_COMMANDS = frozenset({('cash', 'pay'), ('serial', 'assign'), ('serial', 'claim'),
+PORTAL_COMMANDS = frozenset({('cash', 'pay'), ('cash', 'charge_preview'), ('serial', 'assign'), ('serial', 'claim'),
                              ('action', 'comment')})
 #: Open support actions one portal contact may hold at a time (Bill, 2026-09-28).
 PORTAL_OPEN_ACTIONS = 3
 PORTAL_CLOSED_ACTION_STATUSES = ('complete', 'canceled')
+
+
+def cash_blocks() -> dict:
+    """What each employee role does with payment records (Bill, 2026-12-28, Q822: "production and warehouse, read
+    only"; "accounting, sales and support read and write payment records"). Charging and refunding a card are the
+    commands' own roles (CARD_CHARGE_ROLES, ACCOUNTING_ROLES)."""
+    def block(writes: bool) -> dict:
+        return {'view': ['@all'], 'edit': ['@all'] if writes else [], 'scope': {}, 'create': writes, 'delete': False,
+                'edit_scope': {}}
+    return {**{role: block(True) for role in ('accounting', 'sales', 'support')},
+            **{role: block(False) for role in ('production', 'warehouse')}}
 
 
 def package_blocks() -> dict:
@@ -544,6 +561,8 @@ def default_access(key: str) -> dict:
     roles = {'superuser': full, 'admin': dict(full), 'agent': agent}
     if key == 'package':
         roles = package_blocks()
+    if key == 'cash':
+        roles.update(cash_blocks())
     for own_rows, staff_roles, block in (('log', LOG_STAFF_ROLES, STAFF_LOG_ACCESS),
                                          ('ai_message', MESSAGE_STAFF_ROLES, STAFF_MESSAGE_ACCESS)):
         if key == own_rows:

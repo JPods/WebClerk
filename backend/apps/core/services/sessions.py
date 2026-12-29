@@ -39,22 +39,34 @@ def ended_since(contact_id, issued_at) -> bool:
     return BlacklistedToken.objects.filter(token__user_id=contact_id, blacklisted_at__gte=made).exists()
 
 
-def changed_by_another(contact, update_fields=None) -> str:
-    """'address', 'password' or 'address and password': what of the sign-in this save changes on a stored
-    login, when it is not the person's own save; '' for nothing. Asked before the save."""
+def changed_by_another(contact, update_fields=None):
+    """(what of the sign-in this save changes on a stored login, the address it had), when it is not the
+    person's own save; None for nothing. What is 'address', 'password' or both. Asked before the save."""
     if contact._state.adding or (update_fields is not None and not {'email', 'password'} & set(update_fields)):
-        return ''
+        return None
     from apps.core.services.door import acting_actor
     actor = acting_actor()
     if actor is not None and actor.user_id is not None and actor.user_id == contact.pk:
-        return ''
+        return None
     was = type(contact).objects.filter(pk=contact.pk).values_list('email', 'password').first()
     if was is None:
-        return ''
+        return None
     names = {'email', 'password'} if update_fields is None else set(update_fields)
     changed = []
     if 'email' in names and (was[0] or '').strip().lower() != (contact.email or '').strip().lower():
         changed.append('address')
     if 'password' in names and was[1] != contact.password:
         changed.append('password')
-    return ' and '.join(changed)
+    return (' and '.join(changed), was[0] or '') if changed else None
+
+
+def login_was_changed(contact, what: str, old_address: str) -> None:
+    """After that save: the login's sessions end, and when an admin moved the address the person is told at
+    the old one (Q812). Told after the commit, and only by the mail Connection when there is one."""
+    from django.db import transaction
+    from apps.core.services.door import acting_actor
+    from apps.core.services.invitation import has_login, tell_old_address
+    end_sessions(contact.pk, f'{what} changed by another')
+    actor = acting_actor()
+    if 'address' in what and old_address and has_login(contact) and actor is not None and actor.is_guarded:
+        transaction.on_commit(lambda: tell_old_address(contact.pk, old_address))

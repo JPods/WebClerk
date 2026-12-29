@@ -38,6 +38,8 @@ export const fetchGatewayConfig = async () => {
     /** Why cards cannot be taken, in the server's words; '' when they can. */
     why_not: string;
     currency: string;
+    /** Whether a card may carry a surcharge: the form then asks what it is before the pay. */
+    dual_pricing: { enabled: boolean };
   };
 };
 
@@ -45,27 +47,38 @@ export const fetchGatewayConfig = async () => {
  * Pay an invoice by card (Bill, 2026-09-26, plan §13a): save the Cash fully populated except
  * its money, for its id; then pay. The amount is held in metadata.payservice until the gateway
  * says yes, and only then moves into the Cash's amount and applies to the invoice.
- *   POST /wcapi/cash/              {}  (`new`: the empty Cash, config.is_new)
- *   PUT  /wcapi/cash/<id>/         {purpose: 'connection-payservice', invoice_id, method}
- *   POST /wcapi/cash/<id>/pay/     {amount, payment_method_token}
+ *   POST /wcapi/cash/                       {}  (`new`: the empty Cash, config.is_new)
+ *   PUT  /wcapi/cash/<id>/                  {purpose: 'connection-payservice', invoice_id, method}
+ *   POST /wcapi/cash/<id>/charge_preview/   {amount, payment_method_token}: the surcharge and the total; writes nothing
+ *   POST /wcapi/cash/<id>/pay/              {amount, payment_method_token, charged: the total the payer saw}
  * The gateway is called after the Cash is committed; a second pay of the same Cash is
  * refused, so a double-click cannot charge twice. A completed charge applies itself to
- * the invoice. `status` is the Cash's after the charge: completed, failed or processing.
+ * the invoice. `status` is the Cash's after the charge: complete, failed or processing.
  */
-export const processGatewayCash = async (
-  invoiceId: number,
-  amount: number,
-  paymentMethodToken: string,
-  method = 'card',
-) => {
+export const startCardCash = async (invoiceId: number): Promise<number> => {
   // `new` makes the Cash; its fields are the next save (Bill, 2026-09-26). No money yet.
   const saved: any = await createRecord(MODEL, {
-    purpose: 'connection-payservice', invoice_id: invoiceId, method,
+    purpose: 'connection-payservice', invoice_id: invoiceId, method: 'card',
   });
-  const cashId: number = saved?.id ?? saved?.record?.id;
+  return saved?.id ?? saved?.record?.id;
+};
+
+/** What a pay with this card would charge (Bill, 2026-12-28, Q793: shown before the charge). */
+export interface ChargePreview { amount: number; surcharge: number; charged: number; card_type: string; disclosure: string }
+
+export const previewCardCharge = async (cashId: number, amount: number, paymentMethodToken: string): Promise<ChargePreview> => {
+  const res = await apiClient.post(`/wcapi/cash/${cashId}/charge_preview/`, {
+    amount,
+    payment_method_token: paymentMethodToken,   // secret-guard:allow — a variable; the token exists only at runtime
+  });
+  return res.data.data.result;
+};
+
+export const payCardCash = async (cashId: number, amount: number, paymentMethodToken: string, charged?: number) => {
   const res = await apiClient.post(`/wcapi/cash/${cashId}/pay/`, {
     amount,
     payment_method_token: paymentMethodToken,   // secret-guard:allow — a variable; the token exists only at runtime
+    ...(charged !== undefined && { charged }),
   });
   // The record is what the payer's role views of the Cash; the processor's sentence is the
   // pay's own word (result.message), for a customer does not view gateway_response.
@@ -73,7 +86,6 @@ export const processGatewayCash = async (
   return {
     cash_id: cashId,
     status: record.status as string,
-    gateway_transaction_id: (record.gateway_transaction_id ?? '') as string,
     message: (res.data?.data?.result?.message ?? '') as string,
   };
 };

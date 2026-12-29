@@ -19,7 +19,8 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
-import { fetchGatewayConfig, processGatewayCash } from '../models/cash/services/cashApi';
+import { fetchGatewayConfig, payCardCash, previewCardCharge, startCardCash, type ChargePreview } from '../models/cash/services/cashApi';
+import { refusedFrom } from '@/api/wcapi';
 import { FaLock, FaSpinner } from 'react-icons/fa';
 import { formatCurrency } from '@/utils/stringUtils';
 
@@ -93,6 +94,10 @@ export default function SpreedlyCardForm({
   const [year, setYear] = useState('');
 
   const initRef = useRef(false);
+  const surcharges = useRef(false);                       // the company adds a surcharge to some cards
+  const cashRef = useRef<number | null>(null);            // the Cash made for this payment, until it is charged
+  // A surcharge waiting for the payer to see it and pay, or go back (Bill, 2026-12-28, Q793).
+  const [due, setDue] = useState<{ token: string; preview: ChargePreview } | null>(null);
 
   // Fetch gateway config
   useEffect(() => {
@@ -100,6 +105,7 @@ export default function SpreedlyCardForm({
       .then((config) => {
         setEnvKey(config.environment_key);
         setTestMode(config.test_mode);
+        surcharges.current = !!config.dual_pricing?.enabled;
         if (!config.environment_key) {
           setError(config.why_not);    // the server's words: which of the three things is missing, and what to do
         }
@@ -139,8 +145,7 @@ export default function SpreedlyCardForm({
         });
 
         S.on('paymentMethod', (token: unknown) => {
-          const t = token as string;
-          handleTokenReceived(t);
+          void onToken.current(token as string);
         });
       })
       .catch(() => {
@@ -154,33 +159,50 @@ export default function SpreedlyCardForm({
     };
   }, [envKey]);
 
-  // Handle token from Spreedly SDK
-  const handleTokenReceived = useCallback(async (paymentMethodToken: string) => {
+  const charge = useCallback(async (token: string, charged?: number) => {
+    setProcessing(true);
+    setError('');
     try {
-      const result = await processGatewayCash(invoiceId, amount, paymentMethodToken);
-      if (result.status === 'completed') {
-        dispatch(showToast({
-          message: `Payment of ${formatCurrency(amount)} processed successfully`,
-          type: 'success',
-        }));
+      const result = await payCardCash(cashRef.current!, amount, token, charged);
+      cashRef.current = null;                             // charged or declined: the next try is a new Cash
+      setDue(null);
+      if (result.status === 'complete') {
+        dispatch(showToast({ message: `Payment of ${formatCurrency(charged ?? amount)} processed successfully`, type: 'success' }));
         onSuccess?.(result.cash_id);
       } else if (result.status === 'failed') {
         setError(result.message || 'Payment was declined.');
       } else {
-        // pending — webhook will confirm
-        dispatch(showToast({
-          message: 'Payment submitted — awaiting confirmation',
-          type: 'info',
-        }));
-        onSuccess?.(result.cash_id);
+        // Its outcome is not known. The form stays, with the server's words: the card is not to be tried again.
+        setError(result.message || 'The outcome of this payment is not known. Do not pay again: ask us to look it up.');
       }
-    } catch (e: any) {
-      const msg = e?.response?.data?.message || e?.message || 'Payment processing failed';
-      setError(msg);
+    } catch (e) {
+      setDue(null);
+      setError(refusedFrom(e, 'Payment processing failed').message);
     } finally {
       setProcessing(false);
     }
-  }, [invoiceId, amount, dispatch, onSuccess]);
+  }, [amount, dispatch, onSuccess]);
+
+  // The card's token from the Spreedly SDK: what it would be charged is shown first when that is more than the amount.
+  const handleTokenReceived = useCallback(async (token: string) => {
+    try {
+      cashRef.current ??= await startCardCash(invoiceId);
+      if (surcharges.current) {
+        const preview = await previewCardCharge(cashRef.current, amount, token);
+        if (preview.surcharge > 0) {
+          setDue({ token, preview });
+          setProcessing(false);
+          return;
+        }
+      }
+      await charge(token);
+    } catch (e) {
+      setError(refusedFrom(e, 'Payment processing failed').message);
+      setProcessing(false);
+    }
+  }, [invoiceId, amount, charge]);
+  const onToken = useRef(handleTokenReceived);            // the SDK keeps the first handler it is given
+  onToken.current = handleTokenReceived;
 
   // Submit — triggers Spreedly tokenization
   const handleSubmit = useCallback(() => {
@@ -226,6 +248,22 @@ export default function SpreedlyCardForm({
       {testMode && (
         <div className="px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 rounded-lg">
           Test mode — no real charges. Use card 4111 1111 1111 1111.
+        </div>
+      )}
+
+      {due && (
+        <div data-wc="card-surcharge" className="space-y-2 px-3 py-3 rounded-lg border border-slate-300 dark:border-slate-600 text-sm">
+          {([['amount', due.preview.amount], ['surcharge', due.preview.surcharge], ['total', due.preview.charged]] as const).map(([name, value]) => (
+            <div key={name} className="flex justify-between"><span>{name}</span><span>{formatCurrency(value)}</span></div>
+          ))}
+          {due.preview.disclosure && <p className="text-xs text-slate-500">{due.preview.disclosure}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" disabled={processing} onClick={() => setDue(null)} className="px-4 py-2 rounded-lg">Back</button>
+            <button type="button" disabled={processing} onClick={() => charge(due.token, due.preview.charged)}
+              className="px-4 py-2 font-medium text-white bg-green-600 hover:bg-green-700 rounded-lg disabled:opacity-50">
+              Pay {formatCurrency(due.preview.charged)}
+            </button>
+          </div>
         </div>
       )}
 
@@ -315,7 +353,7 @@ export default function SpreedlyCardForm({
           )}
           <button
             onClick={handleSubmit}
-            disabled={!ready || processing || !fullName || !month || !year}
+            disabled={!ready || processing || !!due || !fullName || !month || !year}
             className="px-4 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
           >
             {processing ? (
@@ -326,7 +364,7 @@ export default function SpreedlyCardForm({
             ) : (
               <>
                 <FaLock size={12} />
-                Pay ${amount.toFixed(2)}
+                {surcharges.current ? 'Continue' : `Pay $${amount.toFixed(2)}`}
               </>
             )}
           </button>

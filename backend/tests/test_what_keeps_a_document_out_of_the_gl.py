@@ -180,6 +180,26 @@ def test_goods_that_moved_post_though_the_document_ended(admin, kind, status):
     assert _post(admin, kind, doc)['created'] == 2 and doc.dt_journaled and doc.status == status
 
 
+# ── a card outcome nobody knows is no block by its status ──
+
+def test_a_refund_with_no_answer_leaves_its_payment_postable(admin):
+    """The money came and stands; the refund posts when it is recorded (Q789, Q814)."""
+    cash = Cash.objects.create(type='cash-in', amount=25, method='card', gateway='spreedly', purpose='payment',
+                               gateway_transaction_id='t1', status='refund-unknown')
+    assert journal_blocks.blocked_by(cash, 'cash') == ''
+    assert _post(admin, 'cash', cash)['created'] == 2 and cash.dt_journaled and cash.status == 'refund-unknown'
+
+
+def test_a_charge_with_no_answer_posts_nothing_for_it_holds_no_money(admin):
+    """No block by its status, as refund-unknown: a payment in flight has no amount to post, and is not stamped."""
+    cash = Cash.objects.create(type='cash-in', amount=0, method='card', gateway='spreedly', purpose='connection-payservice',
+                               status='charge-unknown', metadata={'payservice': {'charge': '25'}})
+    assert journal_blocks.blocked_by(cash, 'cash') == ''
+    out = run_command(admin, 'journalize', 'cash', cash.pk, {})
+    cash.refresh_from_db()
+    assert (out['created'], out['status']) == (0, 'skipped_payservice') and not cash.dt_journaled and not GlJournal.objects.filter(source_model='cash', source_id=cash.pk).exists()
+
+
 # ── a sign-off is waited for, and let go by a person (Bill, Q827) ──
 
 def test_the_report_counts_what_awaits_signoff_by_its_own_number(admin):
@@ -332,7 +352,7 @@ def test_each_shipped_list_holds_no_journal(name):
 
 
 def test_an_installed_list_gains_it_once_and_keeps_its_own(admin):
-    migration = import_module('apps.transactions.migrations.0089_no_journal_is_a_status')
+    migration = import_module('apps.transactions.migrations.0092_no_journal_is_a_status')
     from django.apps import apps
     theirs = [{'label': 'Ours', 'value': 'ours'}, {'label': 'Let go', 'value': 'released'}]
     Setting.objects.filter(purpose='wc:model', parent_model__in=('invoice', 'cash')).delete()

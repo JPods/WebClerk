@@ -1,5 +1,6 @@
-"""Commands on an invoice's money: POST /wcapi/invoice/<id>/apply_balance/, and beside it add_cash, unapply
-and transfer_credit. They are the only way a person applies, moves or takes back a payment (L2b-006).
+"""Commands on an invoice's money: POST /wcapi/invoice/<id>/apply_balance/, and beside it add_cash
+and transfer_credit. They, and unapply (unapply_commands.py), are the only way a person applies, moves or takes back a
+payment (L2b-006).
 
 Bill, 2026-09-26: applying a customer's money to an invoice is ordinary commerce, "nothing
 special. Any company should be able to quickly do the same with any customer." One
@@ -285,28 +286,6 @@ def _money_answer(doc) -> Dict[str, Any]:
     return {k: (doc.totals or {}).get(k) for k in ('received', 'paid', 'balance', 'cash_state')}
 
 
-def unapply(ctx) -> Dict[str, Any]:
-    """POST /wcapi/<invoice|receipt>/<id>/unapply/ {pending_id, reason}: one application of this document
-    undone by a reversing record that names the person; one that still waited is closed."""
-    from apps.core.models.pending import Pending
-    from apps.transactions.services.cash import cash_door
-    from apps.transactions.services.cash.cash_pending import unapply_cash_application
-    doc = ctx.obj
-    purpose = cash_door.AP if ctx.model_key == 'receipt' else cash_door.AR
-    asked = str(ctx.data.get('pending_id') or '')
-    pending = Pending.objects.filter(pk=int(asked), purpose=purpose, **{
-        f'changes__{cash_door._target_key(purpose)}': doc.pk}).first() if asked.isdigit() else None
-    if pending is None:
-        raise Refused(404, 'not_found', f'{ctx.model_key.title()} {doc.pk} has no such application. Name one of its '
-                      f'own: {{"pending_id": n}}.', {'pending_id': ctx.data.get('pending_id')})
-    try:
-        out = unapply_cash_application(pending.pk, ctx.data.get('reason') or '', acted_by=ctx.actor.user_id)
-    except (ValueError, cash_door.CashDoorError) as e:
-        raise Refused(409, 'unapply_refused', f'Nothing was unapplied: {e}', {'pending_id': pending.pk})
-    return {'pending_id': pending.pk, 'state': out['state'], 'reversal_id': out['reversal_id'],
-            'amount': out.get('amount', 0), **_money_answer(doc)}
-
-
 def transfer_credit(ctx) -> Dict[str, Any]:
     """POST /wcapi/invoice/<credit memo id>/transfer_credit/ {invoice_id, amount, reason}: the memo's credit used
     on another invoice of the same customer, one the caller could change by a save."""
@@ -335,10 +314,6 @@ def register() -> None:
         register_command(model_key, 'apply_balance', apply_balance, says=('rule',), shows=money,
                          holds={'applied': application}, writes=('cash',),
                          posts=(*PARTY_POSTS, 'gl_journal', 'alice_observation', 'purchase'))
-        # Accounting's and an admin's, as before (whether every role that may apply may undo is Bill's, Q576).
-        register_command(model_key, 'unapply', unapply, says=('pending_id', 'reversal_id', 'state'),
-                         shows={**money, 'amount': 'totals.balance'}, writes=('cash',), roles=access.ACCOUNTING_ROLES,
-                         posts=(*PARTY_POSTS, 'gl_journal', 'alice_observation', 'purchase', 'pending'))
     register_command('invoice', 'transfer_credit', transfer_credit, says=('cash_id', 'applications'),
                      shows={**money, 'amount': 'totals.balance'}, makes=('cash',),
                      roles=access.ACCOUNTING_ROLES, posts=(*PARTY_POSTS, 'pending', 'setting'))

@@ -150,6 +150,9 @@ class ContactBehaviour(ModelBehaviour):
         if not ctx.is_update:
             return
         from apps.core.services.door import Refused
+        if 'email' in ctx.changed and not (ctx.obj.email or '').strip():
+            from apps.communications.signals import refuse_the_last_way_in
+            refuse_the_last_way_in(ctx.obj)
         self._old_links_die(ctx)
         self._other_addresses_are_shown(ctx)
         for role in CONTACT_ROLES:
@@ -177,8 +180,8 @@ class ContactBehaviour(ModelBehaviour):
 
     @staticmethod
     def _other_addresses_are_shown(ctx: HookContext) -> None:
-        """A contact raised to admin or superuser keeps the Email records it had, and any of them
-        becomes the login if the first is deleted. Whoever promotes is shown them (review of
+        """A contact raised to admin or superuser keeps the Email records it had. None of them becomes
+        the login by itself (Q812), but an admin may choose one. Whoever promotes is shown them (review of
         changes A to D, finding 2): an address added while the contact was an ordinary
         employee was not judged as an admin's."""
         from apps.core.views.save_view import login_authority
@@ -192,9 +195,8 @@ class ContactBehaviour(ModelBehaviour):
         if others:
             ctx.messages.append(
                 f"This contact is now {'a superuser' if login_authority(obj) == 'superuser' else 'an admin'} "
-                f"and has {len(others)} other email address(es): {', '.join(others)}. If the login "
-                f"address is ever deleted, the oldest of these becomes the login. Delete any that "
-                f"is not theirs.")
+                f"and has {len(others)} other email address(es): {', '.join(others)}. None of them "
+                f"signs this contact in unless it is chosen as the login address. Delete any that is not theirs.")
 
     def before_delete(self, ctx: HookContext) -> None:
         """The last superuser is deleted by nobody, and a superuser's contact by a superuser only

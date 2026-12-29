@@ -140,6 +140,17 @@ def test_another_address_moves_as_a_record_and_the_login_stays(admin):
     assert out['not_carried'] == [{'id': loser.pk, 'fields': ['email']}]
 
 
+def test_a_login_left_without_an_address_takes_none_from_a_merge(admin):
+    """Its other Email record is not its sign-in address (Q812), so it has none and would take the loser's."""
+    winner = _login('one@example.com')
+    Email.objects.create(contact=winner, email='spare@example.com')
+    Email.objects.get(email='one@example.com').delete()
+    winner.refresh_from_db()
+    assert not winner.email
+    loser = Contact.objects.create(name_first='Pat', email='two@example.com')
+    assert 'has none and would take the address' in _refused(admin, 'contact', winner, loser).message
+
+
 # ── The answer, and the list ──────────────────────────────────────────
 
 def test_the_answer_names_what_each_loser_had_and_the_winner_has_not(admin):

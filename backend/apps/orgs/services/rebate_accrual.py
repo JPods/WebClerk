@@ -157,22 +157,16 @@ def accrue_manufacturer_rebate(
     # Create GL entries
     gl_entries_created = 0
     from apps.accounts.services.chart import role_account
+    from apps.accounts.services.gl_posting import post
     receivable = role_account('other_receivables', used_by=f'rebate accrual for manufacturer {manufacturer_id}')
     income = role_account('other_income', used_by=f'rebate accrual for manufacturer {manufacturer_id}')
     for purchase, rebate in earned:
         # Debit Rebate Receivable (asset), credit Rebate Income; a purchase credited back is the reverse.
         debit, credit = (receivable, income) if rebate > 0 else (income, receivable)
-        for account, side in ((debit, 'debit'), (credit, 'credit')):
-            GlJournal.objects.create(
-                account=account,
-                source='rebate',
-                type='accrual',
-                source_id=manufacturer_id,
-                source_model='orgbase',
-                event_id=_event(purchase),
-                **{side: float(abs(rebate))},
-            )
-            gl_entries_created += 1
+        gl_entries_created += len(post([
+            dict(account=account, source='rebate', type='accrual', source_id=manufacturer_id, source_model='orgbase',
+                 event_id=_event(purchase), **{side: float(abs(rebate))})
+            for account, side in ((debit, 'debit'), (credit, 'credit'))]))
 
     return {
         'manufacturer_id': manufacturer_id,

@@ -39,7 +39,7 @@ def _set(admin, cash, **values):  # noqa: F811
 
 def _unapply(admin, cash, invoice):  # noqa: F811
     pending = Pending.objects.filter(changes__cash_id=cash.pk).order_by('pk').first()
-    run_command(admin, 'unapply', 'invoice', invoice.pk, {'pending_id': pending.pk, 'reason': 'wrong invoice'})
+    run_command(admin, 'unapply', 'invoice', invoice.pk, {'application': pending.pk, 'reason': 'wrong invoice'})
     cash.refresh_from_db()
 
 

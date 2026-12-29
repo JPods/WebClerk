@@ -60,7 +60,9 @@ def test_the_rule_is_one_function():
     # users will assign everyone admin"), and nobody from outside the company but the person
     for who in (boss, admin, sales, _person('warehouse'), _person('support'), _person('accounting')):
         assert login_address_denial(who, customer) == ''
-        assert login_address_denial(who, _person('production')) == ''
+    for who in (sales, _person('warehouse')):          # one of our own, invited or not: an admin's (Q812)
+        assert 'ask an admin' in login_address_denial(who, _person('production'))
+    assert login_address_denial(admin, _person('production')) == ''
     # an agent's login, marked or not, is an admin's to change, and not its own
     for who in (sales, customer, agent, None):
         assert "agent's login" in login_address_denial(who, agent)
@@ -68,7 +70,7 @@ def test_the_rule_is_one_function():
     for role in ('customer', 'buyer', 'vendor', 'manufacturer', 'assignee', 'rep', 'agent', 'user'):
         outsider = _person(role)
         assert 'staff' in login_address_denial(outsider, customer), role
-        assert 'staff' in login_address_denial(outsider, sales), role
+        assert 'ask an admin' in login_address_denial(outsider, sales), role
         assert (login_address_denial(outsider, outsider) == '') == (role != 'agent'), role          # their own
 
 
@@ -268,7 +270,7 @@ def test_staff_correct_an_address_typed_on_the_contact_by_both_roads(shipped_rol
     """Q659, re-review change D: sales got 404 on the email card (the record was hidden at level 0)
     and 403 on the contact's own email, so only an admin could correct a customer's address."""
     client = _as(_person(staff))
-    for role in ('customer', 'vendor', 'warehouse'):
+    for role in ('customer', 'vendor'):
         person, record = _typed_on_the_contact(role)
         by_card = client.put(f'/wcapi/email/{record.pk}/', {'email': f'card-{uuid.uuid4().hex[:8]}@example.com'}, format='json')
         assert by_card.status_code == 200, (role, by_card.content)
@@ -333,10 +335,10 @@ def test_whoever_promotes_a_contact_is_shown_its_other_addresses(shipped_roles):
     planted = Email.objects.filter(contact_id=clerk.pk).exclude(pk=Contact.objects.get(pk=clerk.pk).email_id).get().email
     promoted = _as(_person('admin')).put(f'/wcapi/contact/{clerk.pk}/', {'role': 'admin'}, format='json')
     assert promoted.status_code == 200, promoted.content
-    assert planted in str(promoted.content) and 'becomes the login' in str(promoted.content)
+    assert planted in str(promoted.content) and 'other email address' in str(promoted.content)
     # nothing to show, nothing said
     plain = _person('sales', security_level=1)
-    assert 'becomes the login' not in str(_as(_person('admin')).put(f'/wcapi/contact/{plain.pk}/', {'role': 'admin'},
+    assert 'other email address' not in str(_as(_person('admin')).put(f'/wcapi/contact/{plain.pk}/', {'role': 'admin'},
                                                                    format='json').content)
 
 

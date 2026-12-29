@@ -447,7 +447,7 @@ class Cash(HardDeleteOnly, BaseModel):
                           + ' Or choose another category.', {'category': self.category})
 
     #: Statuses in which a card Cash has not (yet) received money.
-    UNSETTLED_GATEWAY_STATUSES = (None, '', 'pending', 'processing')
+    UNSETTLED_GATEWAY_STATUSES = (None, '', 'pending', 'processing', 'charge-unknown')
 
     @property
     def holds_money(self) -> bool:
@@ -476,7 +476,8 @@ class Cash(HardDeleteOnly, BaseModel):
             # New cash — inserted, or saved empty by `new` and now filled with money (a
             # payservice Cash keeps 0 until the gateway succeeds: it holds none till then)
             if not self.available and self.holds_money:
-                self.available = self.amount
+                from apps.transactions.services.cash.cash_pending import surcharge_in
+                self.available = self.amount - surcharge_in(self) if self.fee_amount else self.amount
             # New cash: tendered defaults to amount if not set
             if not self.tendered:
                 self.tendered = self.amount

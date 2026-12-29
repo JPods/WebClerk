@@ -49,31 +49,54 @@ def contact_saving(contact_id, *, made: bool = False):
         _saving.made.discard(contact_id)
 
 
-def _refresh(contact_id, *, login: bool = False) -> None:
+def _refresh(contact_id, *, login: bool = False, given: str = '') -> bool:
     """Save the contact after one of its communication records changed.
 
     Bill, 2026-10-16: saving a phone, address, domain or email saves its contact too — a
     real save (version, dt_modified), so every reader of the contact sees the change, and
     the form shows it. When the record is an Email, the login moves first, so the
     contact's own sync finds the edited record instead of recreating the old address.
+
+    A login with no address (Q812) takes only ``given``, the address this save has just put on it:
+    whoever gave it was asked by refuse_login_move. True when the login is left with none, which the
+    last way in as a superuser or an admin never is: whoever's verb is running is refused, and the door's
+    transaction takes the write back (save_view.last_sign_in_denial).
     """
     if not contact_id:
-        return
+        return False
     from apps.core.models import Contact
     contact = Contact.objects.filter(pk=contact_id).first()
     if contact is None:
-        return
+        return False
     if contact_id in (getattr(_saving, 'ids', None) or ()):
         contact.rebuild_communication_cache()
-        return
+        return False
     fields = ['dt_modified']
+    lost = False
     if login:
+        from apps.core.views.save_view import keeps_its_address
+        kept = keeps_its_address(contact)
         contact.rebuild_communication_cache()        # a first Email becomes the primary
         address = (contact.primary_communication('email').get('email') or None)
+        if kept and not contact.email:
+            address = given or None
+        lost = bool(kept and contact.email and not address)
+        if lost:
+            refuse_the_last_way_in(contact)
         if (address or '').lower() != (contact.email or '').lower():
             contact.email = address
             fields.append('email')
     contact.save(update_fields=fields)               # Contact.save rebuilds the cache
+    return lost
+
+
+def refuse_the_last_way_in(contact) -> None:
+    """Asked of every verb, whoever runs it. Nobody acting (our own commands and tasks) is not judged."""
+    from apps.core.services.door import Refused, acting_actor
+    from apps.core.views.save_view import last_sign_in_denial
+    why = last_sign_in_denial(contact) if acting_actor() is not None else ''
+    if why:
+        raise Refused(409, 'last_sign_in_address', why, {'field': 'email', 'contact_id': contact.pk})
 
 
 def login_contacts_moved(instance, *, deleting: bool = False) -> list:
@@ -82,9 +105,7 @@ def login_contacts_moved(instance, *, deleting: bool = False) -> list:
     login of. A contact mid-save is left out: its own save made this write and was judged there.
 
     On a superuser's, an admin's or an agent's contact every record counts, the login or not: an address
-    added or retyped there becomes the login the day the first one is deleted (the pointer
-    moves to the lowest remaining id), so it asks the rule the day it is written (re-review of
-    fix/w9, change A)."""
+    added or retyped there asks the rule the day it is written (re-review of fix/w9, change A)."""
     from apps.core.models import Contact
     from apps.core.services.agent_logins import is_agents_login
     from apps.core.views.save_view import login_authority
@@ -128,6 +149,13 @@ def _remember_contact(sender, instance, **kwargs):
     instance._cache_old_contact_id = (
         sender.objects.filter(pk=instance.pk).values_list('contact_id', flat=True).first()
         if instance.pk else None)
+
+
+def _remember_address(sender, instance, **kwargs):
+    """Whether this save puts an address on a contact: a new one, retyped, or brought from elsewhere."""
+    stored = sender.objects.filter(pk=instance.pk).values_list('contact_id', 'email').first() if instance.pk else None
+    instance._given = stored is None or (stored[0], (stored[1] or '').strip().lower()) != (
+        instance.contact_id, (instance.email or '').strip().lower())
 
 
 def _mark_giver(sender, instance, update_fields=None, **kwargs):
@@ -214,9 +242,10 @@ def _after_save(sender, instance, **kwargs):
         instance._mark_unwritten = False
     old = getattr(instance, '_cache_old_contact_id', None)
     _refresh(instance.contact_id,
-             login=email and bool(instance.contact_id) and _is_login(instance.contact_id, instance.pk))
-    if old and old != instance.contact_id:
-        _refresh(old, login=email)
+             login=email and bool(instance.contact_id) and _is_login(instance.contact_id, instance.pk),
+             given=(instance.email or '') if email and instance._given else '')
+    if old and old != instance.contact_id and _refresh(old, login=email):
+        instance._left_without_address = old
 
 
 def _remember_login(sender, instance, **kwargs):
@@ -226,7 +255,8 @@ def _remember_login(sender, instance, **kwargs):
 
 
 def _after_delete(sender, instance, **kwargs):
-    _refresh(instance.contact_id, login=getattr(instance, '_was_login', False))
+    if _refresh(instance.contact_id, login=getattr(instance, '_was_login', False)):
+        instance._left_without_address = instance.contact_id
 
 
 def register_communication_signals() -> None:
@@ -235,6 +265,7 @@ def register_communication_signals() -> None:
         uid = f'comm-cache-{model.__name__}'
         pre_save.connect(_remember_contact, sender=model, dispatch_uid=f'{uid}-pre')
         if model is Email:
+            pre_save.connect(_remember_address, sender=model, dispatch_uid=f'{uid}-given')
             pre_save.connect(_guard_login, sender=model, dispatch_uid=f'{uid}-login')
             pre_save.connect(_mark_giver, sender=model, dispatch_uid=f'{uid}-giver')
             pre_delete.connect(_remember_login, sender=model, dispatch_uid=f'{uid}-was-login')

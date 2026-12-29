@@ -381,7 +381,8 @@ def test_a_vendor_statement_holds_only_what_the_role_views_and_the_rows_it_shows
     _grant('vendor', 'accounting', {'view': ['id'] + rr._printed_paths('vendor', prints['vendor']), 'edit': [], 'scope': {}})
     _grant('receipt', 'accounting', {'view': ['id'] + rr._printed_paths('receipt', prints['receipt']), 'edit': [],
                                      'scope': {'id__in': [shown.pk]}})
-    with pytest.raises(rr.ReportRefused) as refused:          # no block on cash: none of its fields are viewed
+    _grant('cash', 'accounting', {'view': [], 'edit': [], 'scope': {}})     # a new installation's reads it (Q822)
+    with pytest.raises(rr.ReportRefused) as refused:
         rr.render_report('Vendor Statement', 'vendor', seller.pk, fmt='html', actor=actor)
     assert refused.value.model_name == 'cash'
     _grant('cash', 'accounting', {'view': ['id'] + rr._printed_paths('cash', prints['cash']), 'edit': [], 'scope': {}})

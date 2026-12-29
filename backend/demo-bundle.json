@@ -16846,180 +16846,34 @@
       "config": {
         "access": {
           "roles": {
-            "rep": {
-              "edit": [],
-              "view": [
-                "id",
-                "uuid",
-                "ida",
-                "dt_created",
-                "dt_modified",
-                "version",
-                "is_active",
-                "security_level",
-                "dt_approved",
-                "times_used",
-                "dt_last_used",
-                "purpose",
-                "status",
-                "config",
-                "is_deleted",
-                "is_archived",
-                "prefs",
-                "actions",
-                "comments",
-                "health_rating",
-                "type",
-                "parent_id",
-                "parent_model",
-                "invoice",
-                "purchase",
-                "contact_id",
-                "customer",
-                "vendor",
-                "amount",
-                "available",
-                "tendered",
-                "change",
-                "dt_cash",
-                "method",
-                "terms",
-                "category",
-                "reference_number",
-                "notes",
-                "gateway",
-                "gateway_transaction_id",
-                "gateway_payment_intent_id",
-                "gateway_response",
-                "dt_processed",
-                "reconciled",
-                "dt_reconciliation",
-                "fee_amount",
-                "refs",
-                "metadata"
-              ],
-              "create": false,
-              "delete": false
-            },
             "admin": {
               "edit": [
-                "is_active",
-                "dt_approved",
-                "times_used",
-                "dt_last_used",
-                "purpose",
-                "status",
-                "config",
-                "prefs",
-                "actions",
-                "comments",
-                "type",
-                "parent_id",
-                "parent_model",
-                "invoice",
-                "purchase",
-                "contact_id",
-                "customer",
-                "vendor",
-                "amount",
-                "available",
-                "tendered",
-                "change",
-                "dt_cash",
-                "method",
-                "terms",
-                "category",
-                "reference_number",
-                "notes",
-                "gateway",
-                "gateway_transaction_id",
-                "gateway_payment_intent_id",
-                "gateway_response",
-                "dt_processed",
-                "reconciled",
-                "dt_reconciliation",
-                "fee_amount",
-                "refs",
-                "metadata"
+                "@all"
               ],
-              "view": "*",
+              "view": [
+                "@all"
+              ],
+              "scope": {},
               "create": true,
-              "delete": true
+              "delete": true,
+              "edit_scope": {}
             },
-            "vendor": {
+            "agent": {
               "edit": [],
               "view": [
-                "id",
-                "ida",
-                "dt_created",
-                "status"
+                "@all"
               ],
+              "scope": {},
               "create": false,
-              "delete": false
-            },
-            "manager": {
-              "edit": [
-                "is_active",
-                "dt_approved",
-                "times_used",
-                "dt_last_used",
-                "purpose",
-                "status",
-                "config",
-                "type",
-                "parent_id",
-                "parent_model",
-                "invoice",
-                "purchase",
-                "contact_id",
-                "customer",
-                "vendor",
-                "amount",
-                "available",
-                "tendered",
-                "change",
-                "dt_cash",
-                "method",
-                "terms",
-                "category",
-                "reference_number",
-                "notes",
-                "gateway",
-                "gateway_transaction_id",
-                "gateway_payment_intent_id",
-                "dt_processed",
-                "reconciled",
-                "dt_reconciliation",
-                "fee_amount"
-              ],
-              "view": "*",
-              "create": true,
-              "delete": true
-            },
-            "customer": {
-              "view": [
-                "id",
-                "ida",
-                "amount",
-                "method",
-                "status",
-                "purpose",
-                "invoice_id",
-                "dt_cash",
-                "dt_created"
-              ],
-              "edit": [
-                "purpose",
-                "invoice_id",
-                "method"
-              ],
-              "scope": {
-                "customer_id__in": "$user.org_ids.customer"
-              },
-              "create": true,
-              "delete": false
+              "delete": false,
+              "edit_scope": {}
             },
             "buyer": {
+              "edit": [
+                "purpose",
+                "invoice_id",
+                "method"
+              ],
               "view": [
                 "id",
                 "ida",
@@ -17031,16 +16885,46 @@
                 "dt_cash",
                 "dt_created"
               ],
+              "scope": {
+                "customer_id__in": "$user.org_ids.customer"
+              },
+              "create": true,
+              "delete": false
+            },
+            "customer": {
               "edit": [
                 "purpose",
                 "invoice_id",
                 "method"
+              ],
+              "view": [
+                "id",
+                "ida",
+                "amount",
+                "method",
+                "status",
+                "purpose",
+                "invoice_id",
+                "dt_cash",
+                "dt_created"
               ],
               "scope": {
                 "customer_id__in": "$user.org_ids.customer"
               },
               "create": true,
               "delete": false
+            },
+            "superuser": {
+              "edit": [
+                "@all"
+              ],
+              "view": [
+                "@all"
+              ],
+              "scope": {},
+              "create": true,
+              "delete": true,
+              "edit_scope": {}
             },
             "accounting": {
               "view": [
@@ -17070,11 +16954,9 @@
               "view": [
                 "@all"
               ],
-              "edit": [
-                "@all"
-              ],
+              "edit": [],
               "scope": {},
-              "create": true,
+              "create": false,
               "delete": false,
               "edit_scope": {}
             },
@@ -17082,11 +16964,9 @@
               "view": [
                 "@all"
               ],
-              "edit": [
-                "@all"
-              ],
+              "edit": [],
               "scope": {},
-              "create": true,
+              "create": false,
               "delete": false,
               "edit_scope": {}
             },
@@ -17131,6 +17011,181 @@
             "customer": {
               "contact_id": "$user.contact_id"
             }
+          },
+          "sets": {
+            "all": [
+              "actions.extra",
+              "actions.kind",
+              "actions.required",
+              "actions.status",
+              "actions.what",
+              "actions.when",
+              "actions.who",
+              "amount",
+              "available",
+              "category",
+              "change",
+              "comments.partner.key",
+              "comments.partner.mgs",
+              "comments.partner.source",
+              "comments.partner.time",
+              "comments.partner.user",
+              "comments.partner.user_id",
+              "comments.process.key",
+              "comments.process.mgs",
+              "comments.process.source",
+              "comments.process.time",
+              "comments.process.user",
+              "comments.process.user_id",
+              "comments.public.key",
+              "comments.public.mgs",
+              "comments.public.source",
+              "comments.public.time",
+              "comments.public.user",
+              "comments.public.user_id",
+              "company.attention",
+              "company.contact_id",
+              "company.custom",
+              "company.domain",
+              "company.email",
+              "company.full_address",
+              "company.id",
+              "company.ida",
+              "company.is_individual",
+              "company.name",
+              "company.phone",
+              "config.is_new",
+              "contact_id",
+              "customer",
+              "customer_id",
+              "dt_approved",
+              "dt_cash",
+              "dt_created",
+              "dt_last_used",
+              "dt_modified",
+              "dt_processed",
+              "dt_reconciliation",
+              "fee_amount",
+              "gateway",
+              "gateway_payment_intent_id",
+              "gateway_response",
+              "gateway_transaction_id",
+              "health_rating",
+              "id",
+              "ida",
+              "invoice",
+              "invoice_id",
+              "is_active",
+              "is_archived",
+              "metadata.access.edit",
+              "metadata.access.view",
+              "metadata.audit_trail.action",
+              "metadata.audit_trail.details",
+              "metadata.audit_trail.dt",
+              "metadata.audit_trail.user_id",
+              "metadata.documents",
+              "metadata.erosions",
+              "metadata.explanation",
+              "metadata.flags.keywords_pending",
+              "metadata.flags.schema_rev",
+              "metadata.flow",
+              "metadata.fx.amount",
+              "metadata.fx.captured_rate",
+              "metadata.fx.currency",
+              "metadata.fx.current_rate",
+              "metadata.fx.direction",
+              "metadata.fx.invoice_id",
+              "metadata.gateway_metadata",
+              "metadata.gl_accounts.dt_posted",
+              "metadata.gl_accounts.event",
+              "metadata.gl_accounts.journal_count",
+              "metadata.gl_accounts.posted",
+              "metadata.gl_accounts.postings",
+              "metadata.health.accuracy",
+              "metadata.health.completeness",
+              "metadata.health.consistency",
+              "metadata.health.freshness",
+              "metadata.health.rating",
+              "metadata.history.accessed.contact_id",
+              "metadata.history.accessed.dt",
+              "metadata.history.created.contact_id",
+              "metadata.history.created.dt",
+              "metadata.history.modified.contact_id",
+              "metadata.history.modified.dt",
+              "metadata.history.synced.contact_id",
+              "metadata.history.synced.dt",
+              "metadata.history.verified.contact_id",
+              "metadata.history.verified.dt",
+              "metadata.images.hr",
+              "metadata.images.md",
+              "metadata.images.source",
+              "metadata.images.tn",
+              "metadata.import_data.dt_delete_on",
+              "metadata.import_data.dt_imported",
+              "metadata.import_data.original",
+              "metadata.import_data.risk",
+              "metadata.import_data.source",
+              "metadata.import_data.status",
+              "metadata.priority",
+              "metadata.processing_fees",
+              "metadata.publish",
+              "metadata.reconciliation.batch_id",
+              "metadata.reconciliation.notes",
+              "metadata.reconciliation.statement_date",
+              "metadata.resources",
+              "metadata.security",
+              "metadata.small_stings",
+              "metadata.source",
+              "metadata.temp",
+              "metadata.version",
+              "metadata.versioning.changed_fields",
+              "metadata.versioning.size_activity",
+              "method",
+              "parent_id",
+              "parent_model",
+              "prefs.pinned",
+              "prefs.search.dt_saved",
+              "prefs.search.filters",
+              "prefs.search.keyword",
+              "prefs.search.limit",
+              "prefs.search.model_name",
+              "prefs.search.name",
+              "prefs.search.ordering",
+              "prefs.search.relative_period",
+              "prefs.search.search_fields",
+              "prefs.tags",
+              "purchase",
+              "purchase_id",
+              "purpose",
+              "receipt",
+              "receipt_id",
+              "reconciled",
+              "reference_number",
+              "refs.demo_source",
+              "refs.links.contact",
+              "refs.links.contact_id",
+              "refs.links.customer_id",
+              "refs.links.invoice_ids",
+              "refs.links.item",
+              "refs.links.order_ids",
+              "refs.links.receipt_ids",
+              "refs.links.vendor_id",
+              "refs.source.id",
+              "refs.source.order_line_id",
+              "refs.source.purchase_line_id",
+              "refs.source.quote_line_id",
+              "refs.source.type",
+              "security_level",
+              "status",
+              "tendered",
+              "terms",
+              "times_used",
+              "type",
+              "uuid",
+              "vendor",
+              "vendor_id",
+              "version"
+            ]
           }
         },
         "layout": {
@@ -18133,6 +18188,14 @@
             {
               "label": "partially-refunded",
               "value": "partially-refunded"
+            },
+            {
+              "label": "refund-unknown",
+              "value": "refund-unknown"
+            },
+            {
+              "label": "charge-unknown",
+              "value": "charge-unknown"
             },
             {
               "label": "no-journal",
@@ -409422,6 +409485,14 @@
                 {
                   "label": "Partially Refunded",
                   "value": "partially-refunded"
+                },
+                {
+                  "label": "Refund Unknown",
+                  "value": "refund-unknown"
+                },
+                {
+                  "label": "Charge Unknown",
+                  "value": "charge-unknown"
                 }
               ]
             },

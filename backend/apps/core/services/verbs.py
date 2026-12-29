@@ -69,7 +69,15 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'save': _save,
     'delete': _delete,
     'pay': _command('pay'),
+    'charge_preview': _command('charge_preview'),   # cash~charge_preview: the surcharge and total, before the pay; writes nothing
     'refund': _command('refund'),
+    'refund_preview': _command('refund_preview'),   # cash~refund_preview: what is left, and an amount's parts in proportion; writes nothing (Q819)
+    'settle_refund': _command('settle_refund'),     # cash~settle_refund: what the processor shows of an unanswered refund (Q789)
+    'settle_charge': _command('settle_charge'),     # cash~settle_charge: the same of an unanswered card charge
+    'applied': _command('applied'),                 # cash|invoice|receipt~applied: what may be unapplied; writes nothing
+    'unapply': _command('unapply'),                 # cash|invoice|receipt~unapply: one application taken back, with a reason (Q787)
+    'journal_entry': _command('journal_entry'),     # gl_account~journal_entry: a balanced manual entry (accounts/services/manual_entry.py)
+    'reverse_entry': _command('reverse_entry'),     # gl_journal~reverse_entry: its exact opposite, linked to it (Q788)
     'receive': _command('receive'),
     # to_<model>: the one way a document is made from a document (Bill, 2026-11-29), each pair a
     # row in the registry (transactions/services/convert/convert.py PAIRS): quote~to_order,
@@ -92,7 +100,6 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'apply_balance': _command('apply_balance'),
     'add_cash': _command('add_cash'),
     'populate_commission': _command('populate_commission'),   # quote|order|invoice~populate_commission: from its customer's reps
-    'unapply': _command('unapply'),             # invoice|receipt~unapply: one application undone, by a reversing record
     'acknowledge_credit': _command('acknowledge_credit'),   # quote|order|invoice~acknowledge_credit: over the limit, and a person says go on
     'transfer_credit': _command('transfer_credit'),   # invoice~transfer_credit: a credit memo's credit used on another invoice
     # Import on one route (plan §17.13): Alice's pre-import, the approvals, the import.
@@ -469,8 +476,8 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
-                             'journalize', 'unjournalize', 'force_balance'})
+NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'charge_preview', 'refund_preview', 'applied', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
+                             'journalize', 'unjournalize', 'force_balance', 'reverse_entry'})
 
 
 def _process_note(ctx, result) -> None:
@@ -504,7 +511,7 @@ def _command_record(actor: Actor, verb: str, model_key: str, record_id, admitted
         from apps.core.services.role_filter import edit_refusal, get_user_filter_config
         if not (get_user_filter_config(actor, model_key) or {}).get('edit'):
             raise Refused(403, 'edit_not_permitted',
-                          f'Your role may not change {model_key} records.', model_key)
+                          f'Your role may not change {model_key} records. Ask someone whose role does.', model_key)
         # The edit scope holds for a command as for a save: wide visibility, narrow edit.
         refusal = edit_refusal(actor, model_key, model_cls(pk=record_id), verb)
         if refusal:

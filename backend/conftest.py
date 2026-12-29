@@ -113,6 +113,8 @@ def _ensure_company_profile():
     config.setdefault("sequences", copy.deepcopy(DEFAULT_SEQUENCES))
     # Receivables need a default Term: an invoice without terms must still get a due date.
     config.setdefault("receivables", {"default_term": "N30"})
+    # As every package ships it: a card is charged only in the currency the amounts are kept in (Q791).
+    config.setdefault("exchange_rates", {"base_currency": "USD", "rates": {}})
     Term.objects.get_or_create(ida="N30", defaults={"name": "N30", "description": "Net 30 Days", "days_due": 30, "is_active": True})
     Term.objects.get_or_create(ida="DOR", defaults={"name": "DOR", "description": "Due on Receipt", "days_due": 0, "is_active": True})
     company.config = config

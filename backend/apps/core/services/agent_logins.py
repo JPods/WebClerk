@@ -102,8 +102,8 @@ def change_denial(user, contact) -> str:
 
     An agent's login (is_agents_login: the role, marked or not) is the installation's own, and the
     role is given what no other staff role has. So an admin or a superuser changes it, by their own role, and
-    nobody else: not staff, who may move any other person's address (Q659, Q668), and not a login
-    from outside. The agent's own login keeps its own preferences; its address, password, role
+    nobody else: not staff, not a login from outside, and not the agent, where a person may change
+    their own (Q812). The agent's own login keeps its own preferences; its address, password, role
     and level are asked of save_view.login_address_denial and _contact_account_denial."""
     if not is_agents_login(contact):
         return ''

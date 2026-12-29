@@ -42,6 +42,8 @@ class FakeGateway:
     """Spreedly as the tests need it: a charge token per purchase, and what it says later."""
 
     signing_key = SIGNING_KEY
+    currency = 'USD'
+    card_kind = 'CREDIT'                           # bin_metadata.card_type, as Spreedly writes it; None: not known
     is_signed = SpreedlyService.is_signed          # the real check
     webhook_on = True                              # off as shipped: test_the_webhook_is_off_as_shipped
 
@@ -55,7 +57,7 @@ class FakeGateway:
         self.purchases.append((token, amount_cents, order_id))
         self.states[txn_token] = 'succeeded' if self.succeeds else 'failed'
         self.orders[txn_token] = order_id
-        return {'transaction': {'token': txn_token, 'succeeded': self.succeeds,
+        return {'transaction': {'token': txn_token, 'succeeded': self.succeeds, 'state': self.states[txn_token],
                                 'gateway_transaction_id': f'gw-{txn_token}',
                                 'message': 'ok' if self.succeeds else 'declined',
                                 'payment_method': {'last_four_digits': '4242'}}}
@@ -63,6 +65,9 @@ class FakeGateway:
     def refund(self, txn_token, amount_cents=None, *, full=True):
         self.refunds.append((txn_token, amount_cents, full))
         return {'transaction': {'token': f'refund-{len(self.refunds)}', 'succeeded': True}}
+
+    def get_payment_method(self, token):
+        return {'payment_method': {'token': token, 'bin_metadata': {'card_type': self.card_kind}}}
 
     def show_transaction(self, txn_token):
         return {'transaction': {'token': txn_token, 'state': self.states.get(txn_token, ''),
@@ -264,7 +269,7 @@ def _spreedly(monkeypatch, says):
         answer._content = json.dumps(body).encode()
         return answer
     monkeypatch.setattr(sg.requests, 'request', request)
-    monkeypatch.setattr(cash_commands, '_gateway', lambda: sg.SpreedlyService('env', 'zz-secret', 'zz-gateway'))
+    monkeypatch.setattr(cash_commands, '_gateway', lambda: sg.SpreedlyService('env', 'zz-secret', 'zz-gateway', currency='USD'))
     return calls
 
 
@@ -292,10 +297,11 @@ def test_a_refund_with_no_answer_is_unknown_not_failed(
     assert calls == ['void'], 'a void that may have been done is not followed by a credit'
     assert _audited(cash) == ['refund_requested', 'refund_unknown']
     said = cash.comments['process'][-1]['mgs']
-    assert 'unknown' in said and 'with the processor before you refund it again' in said and 'txn-1' in said
+    assert 'unknown' in said and 'Settle refund' in said and 'txn-1' in said
     assert answer['message'] == said and 'zz-' not in said
     # Nothing is adjusted by a guess.
-    assert cash.status == 'complete' and not cash.metadata.get('refunds') and _balance(invoice) == Decimal('0')
+    assert cash.status == 'refund-unknown' and not cash.metadata.get('refunds') and _balance(invoice) == Decimal('0')
+    assert cash.amount == Decimal('100.00') and cash.holds_money
 
 
 def test_a_refund_the_gateway_refuses_is_failed_and_the_person_is_told(
@@ -624,7 +630,7 @@ def test_a_gateway_that_cannot_be_reached_leaves_no_key_on_the_cash(
         invoice, monkeypatch, django_capture_on_commit_callbacks):
     import requests
     from apps.transactions.services.cash import spreedly_gateway as sg
-    monkeypatch.setattr(cash_commands, '_gateway', lambda: sg.SpreedlyService('env', 'zz-secret', 'zz-gateway'))
+    monkeypatch.setattr(cash_commands, '_gateway', lambda: sg.SpreedlyService('env', 'zz-secret', 'zz-gateway', currency='USD'))
 
     def request(method, url, **kw):
         raise requests.ConnectionError(f'Max retries exceeded with url: {url}')
@@ -789,21 +795,22 @@ def test_the_owner_and_an_admin_turn_it_on_and_nobody_else(client, django_user_m
 
 def test_a_charge_with_no_answer_says_how_to_find_it_and_the_invoice_is_paid_by_hand(
         client, django_user_model, invoice, gateway, django_capture_on_commit_callbacks):
-    """With the webhook off nothing settles it, and no command does: the Cash stays at processing and holds no
-    money. A person who found the charge at the processor records it as a Cash of its own."""
+    """With the webhook off nothing settles it by itself: the Cash says charge-unknown and holds no money.
+    A person records what the processor shows with cash~settle_charge (test_a_card_charge_is_settled_by_a_person); a save
+    settles nothing, and the invoice may still be paid another way."""
     def silent(*a, **k):
         raise TimeoutError('no answer')
     gateway.purchase = silent
     cash = _payservice_cash(invoice)
     _pay(cash, django_capture_on_commit_callbacks)
     cash.refresh_from_db()
-    assert cash.status == 'processing' and not cash.amount and _balance(invoice) == Decimal('100')
+    assert cash.status == 'charge-unknown' and not cash.amount and _balance(invoice) == Decimal('100')
     assert f'wc3-{cash.pk}' in str(cash.comments['process'])
     sign_in(client, django_user_model.objects.create_user(email='zz@wc.test', password='x', username='', role='accounting'))
     for body in ({'status': 'complete'}, {'status': 'failed'}, {'amount': '100.00'}):
         client.put(f'/wcapi/cash/{cash.pk}/', body, content_type='application/json')
         cash.refresh_from_db()
-        assert cash.status == 'processing' and not cash.amount, body
+        assert cash.status == 'charge-unknown' and not cash.amount, body
     by_hand = save_record(Actor.system(), {'model_name': 'cash', 'customer_id': invoice.customer_id, 'amount': '100.00',
                                            'method': 'card', 'gateway': 'manual'}).obj
     from apps.transactions.services.cash.cash_pending import apply_cash_to_invoice

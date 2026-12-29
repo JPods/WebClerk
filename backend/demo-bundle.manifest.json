@@ -1,13 +1,13 @@
 {
  "package": "demo-baseline",
  "what": "SAMPLE DATA: an invented company, its people, items and transactions, for training. Not real.",
- "version": 27,
- "commit": "b984c4b09b01136bb2ea922a6d7a0e1afe45c365",
- "dt_packed": "2026-12-28T23:00:53Z",
+ "version": 28,
+ "commit": "a492b19e4707df404177692851d7d5725f6e7047",
+ "dt_packed": "2026-12-29T06:05:47Z",
  "files": {
   "demo-bundle.json": {
-   "sha256": "f8a7f56c89b560a732ec2085cdc578f5e65acd104c23bfe7de41b5e7006c3d31",
-   "bytes": 11640373
+   "sha256": "b5422f684c8d6feeaafa694958a075b809d16d2eb956bc418cb7072b11f2a3a5",
+   "bytes": 11643695
   }
  },
  "counts": {

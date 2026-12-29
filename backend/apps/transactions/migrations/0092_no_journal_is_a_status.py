@@ -40,7 +40,7 @@ def add(apps, schema_editor):
 
 class Migration(migrations.Migration):
 
-    dependencies = [('transactions', '0088_void_is_one_word'),
+    dependencies = [('transactions', '0091_production_and_warehouse_read_cash'),
                     ('core', '0101_profile_drops_auto_send')]
 
     operations = [migrations.RunPython(add, migrations.RunPython.noop)]

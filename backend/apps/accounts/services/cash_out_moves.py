@@ -115,14 +115,14 @@ def check_move(cash, doc, amount) -> None:
 
 
 def _post(cash, doc, event: str, plan, taken_off: bool, **dated) -> list:
+    from apps.accounts.services.gl_posting import post
     from apps.accounts.services.journalize import journal_ida
-    GlJournal = dj_apps.get_model('accounts', 'GlJournal')
     debit, credit, move = plan
-    return [GlJournal.objects.create(
+    return post([dict(
         ida=journal_ida('CJ', cash.ida), account=account, source='automation', type='general', source_id=cash.pk,
         source_model='cash', event_id=event, **dated,
         note=f"{'Taken off' if taken_off else 'Applied to'} {doc._meta.model_name} {doc.ida}"[:255], **side)
-        for account, side in ((debit, {'debit': float(move)}), (credit, {'credit': float(move)}))]
+        for account, side in ((debit, {'debit': float(move)}), (credit, {'credit': float(move)}))])
 
 
 def move_for_application(pending, cash, doc) -> None:

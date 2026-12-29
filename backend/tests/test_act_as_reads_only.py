@@ -46,7 +46,7 @@ def test_an_agent_does_not_write_as_another_role(method):
     client = _agent()
     path = '/wcapi/contact/' if method == 'post' else f'/wcapi/contact/{target.pk}/'
     response = getattr(client, method)(path, {'name_first': 'X', 'version': target.version}, format='json',
-                                       HTTP_X_WC_ACT_AS='admin')
+                                       HTTP_X_WC_ACT_AS='sales')
     assert response.status_code == 403, response.content
     assert 'act-as is for reading' in str(response.content)
     target.refresh_from_db()
