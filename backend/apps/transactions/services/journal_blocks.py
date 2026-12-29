@@ -28,6 +28,9 @@ SIGNOFF_REQUEST = 'signoff-request'
 PLANNED = 'planned'
 #: Every kind of document that is journalized.
 KINDS = ('invoice', 'cash', 'receipt', 'workorder')
+#: The documents of those kinds that posting acts on, as lookups: what the Journalize reports list and what every
+#: summary counts. One in the GL already, or not active, waits for nothing.
+UNPOSTED = {'dt_journaled': 0, 'is_active': True}
 
 #: What lets a document go: the shipped list of every kind but a workorder has 'released'. Which status a held
 #: workorder goes to is asked of Bill (Q832); until then none is named.

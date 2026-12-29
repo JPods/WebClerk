@@ -1,12 +1,16 @@
 """Every summary of documents says how many are planned and how many are no-journal, zero included, each with a link
 to its list (Bill, Q823, 2026-12-28: "We need to report "planned" and "no-journal" counts in consoles summaries")."""
+import json
+
 import pytest
 
+from apps.core.models import Setting
 from apps.core.services.door import Actor
-from apps.transactions.models import Invoice
+from apps.transactions.models import Cash, Invoice
+from apps.transactions.services import journal_blocks
 from tests.test_period_close import _profile
 from tests.test_statement_prints import receivables_settings  # noqa: F401  (autouse)
-from tests.test_what_keeps_a_document_out_of_the_gl import _document, admin  # noqa: F401
+from tests.test_what_keeps_a_document_out_of_the_gl import BACKEND, _document, admin  # noqa: F401
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 
@@ -42,6 +46,52 @@ def test_a_kind_with_none_says_zero_and_each_link_lists_what_was_counted(admin, 
         body = login.get(f'/wcapi/{model}/?{query}&limit=50', HTTP_HOST='localhost').json()
         listed = body.get('results') if 'results' in body else body['data']['results']
         assert len(listed) == count['count'], count
+
+
+@pytest.mark.parametrize('kind', journal_blocks.KINDS)
+def test_a_summary_and_the_journalize_report_count_the_same(admin, login, kind):
+    """One in the GL already, or not active, waits for nothing."""
+    from apps.accounts.services.journalize_report import unposted
+    from apps.core.services.dashboard.held_counts import held_counts
+    for status in ('planned', 'no-journal'):
+        _document(kind, status)
+        for gone in ({'dt_journaled': 1_790_000_000_000}, {'is_active': False}):
+            doc = _document(kind, status)
+            type(doc).objects.filter(pk=doc.pk).update(**gone)
+    counts, report = held_counts(admin, [kind]), unposted(kind)
+    assert _said(counts) == {(kind, 'planned'): 1, (kind, 'no-journal'): 1}
+    assert report['planned']['count'] == 1 and [h['count'] for h in report['held']] == [1]
+    for count in counts:
+        body = login.get(f"/wcapi{count['link'].replace('?', '/?')}", HTTP_HOST='localhost').json()
+        assert len(body.get('results') if 'results' in body else body['data']['results']) == 1, count
+
+
+def test_a_link_asks_nothing_the_list_would_refuse(django_user_model):
+    """The shipped cash roles do not view dt_journaled: the count still leaves posted cash out, and the link opens."""
+    from rest_framework.test import APIClient
+    from apps.core.services import definition
+    from apps.core.services.dashboard.held_counts import held_counts
+    [shipped] = [s for s in json.loads((BACKEND / 'init-bundle.json').read_text())['settings']
+                 if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'cash']
+    Setting.objects.filter(purpose='wc:model', parent_model='cash').delete()
+    row = Setting(name=shipped['name'], purpose='wc:model', parent_model='cash', scope='system', config=shipped['config'])
+    row._setting_create_authorized = True
+    row.save()
+    definition.clear()
+    user = django_user_model.objects.create_user(email='books@example.com', password=None, name_first='Bo', name_last='Oks', username='')
+    type(user).objects.filter(pk=user.pk).update(role='accounting', security_level=9)
+    user.refresh_from_db()
+    _document('cash', 'planned')
+    Cash.objects.filter(pk=_document('cash', 'planned').pk).update(dt_journaled=1_790_000_000_000)
+    Cash.objects.update(security_level=1)
+    try:
+        planned, _ = held_counts(Actor(user=user, kind='user', source='command'), ['cash'])
+        api = APIClient()
+        api.force_authenticate(user)
+        opened = api.get(f"/wcapi{planned['link'].replace('?', '/?')}", HTTP_HOST='localhost')
+    finally:
+        definition.clear()
+    assert planned['count'] == 1 and opened.status_code == 200, opened.content
 
 
 def test_it_counts_only_what_the_role_sees(admin, django_user_model):

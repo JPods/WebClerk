@@ -81,7 +81,8 @@ COMPLETES_NOTE = 'completes with no GL entry'
 
 def unposted_query(model_key: str, begin: Optional[int] = None, end: Optional[int] = None):
     """The model's records not in the GL, oldest first, made between ``begin`` and ``end`` (inclusive)."""
-    qs = _model(model_key).objects.filter(dt_journaled=0, is_active=True)
+    from apps.transactions.services.journal_blocks import UNPOSTED
+    qs = _model(model_key).objects.filter(**UNPOSTED)
     if begin is not None:
         qs = qs.filter(dt_created__gte=int(begin))
     if end is not None:
