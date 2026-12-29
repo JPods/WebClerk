@@ -513,6 +513,18 @@ class Original:
         return [l for l in self.lines if l.line_type == 'build' and line_item_id(l) == item_id
                 and not _bom(l).get('parent_line_id') and _done(l) > 0]
 
+    def items(self) -> List:
+        """The items it made, in the order of its lines."""
+        from apps.products.models import Item
+        from apps.transactions.models.base_line_model import line_item_id
+        made = dict.fromkeys(line_item_id(l) for l in self.lines if l.line_type == 'build' and not _bom(l).get('parent_line_id') and _done(l) > 0)
+        held = Item.objects.in_bulk(made)
+        return [held[pk] for pk in made if pk in held]
+
+    def left(self, item_id: int) -> Decimal:
+        """How many of an item it made that no negative workorder took back yet."""
+        return sum((_event_qty(e) for e in self._events('build', item_id, tops=True)), Decimal('0'))
+
     def share(self, item_id: int, units: Decimal) -> List:
         """[(line, quantity)]: what ``units`` of the item are of each line under it, signed as the line moved. Counted from
         all that was taken back before to all that is after, at four places, so the parts of every reversal of a build add

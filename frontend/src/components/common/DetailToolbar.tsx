@@ -131,6 +131,13 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
       // Merge any static params
       if (config.params) Object.assign(params, config.params);
 
+      // What only the person knows, such as how many: no answer, nothing is run.
+      for (const [param, asked] of Object.entries((config.ask || {}) as Record<string, string>)) {
+        const said = window.prompt(asked)?.trim();
+        if (!said) return;
+        params[param] = said;
+      }
+
       try {
         const result = await manageAction(config.action as string, params);
         const resData = result?.data?.data ?? result?.data ?? result;

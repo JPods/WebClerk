@@ -4,7 +4,7 @@
   "dt_exported": "2026-09-16T21:38:05.250085+00:00",
   "currencies_count": 10,
   "settings_count": 99,
-  "reports_count": 119,
+  "reports_count": 121,
   "currencies": [
     {
       "uuid": "785db897-c767-4a06-b4e2-697276946c01",
@@ -127856,6 +127856,222 @@
         "params": {
           "model": "quote"
         },
+        "params_from_record": {
+          "ids": "id"
+        }
+      },
+      "metadata": {
+        "flow": {},
+        "temp": [],
+        "flags": {
+          "schema_rev": 1,
+          "keywords_pending": false
+        },
+        "access": {
+          "edit": [],
+          "view": []
+        },
+        "health": {
+          "rating": 0,
+          "accuracy": 0,
+          "freshness": 0,
+          "consistency": 0,
+          "completeness": 0
+        },
+        "images": {
+          "hr": false,
+          "md": false,
+          "tn": false,
+          "source": ""
+        },
+        "source": {},
+        "history": {
+          "synced": {
+            "dt": 0,
+            "contact_id": 0
+          },
+          "created": {
+            "dt": 1798550000000,
+            "contact_id": 0
+          },
+          "accessed": {
+            "dt": 1798550000000,
+            "contact_id": 0
+          },
+          "modified": {
+            "dt": 1798550000000,
+            "contact_id": 0
+          },
+          "verified": {
+            "dt": 0,
+            "contact_id": 0
+          }
+        },
+        "publish": "",
+        "version": "1.0",
+        "erosions": [],
+        "priority": "",
+        "security": "",
+        "documents": [],
+        "resources": {
+          "required": {},
+          "allocated": {}
+        },
+        "versioning": {},
+        "audit_trail": [],
+        "explanation": "",
+        "import_data": null,
+        "userdefined": {},
+        "foundational": true,
+        "small_stings": []
+      },
+      "prefs": {
+        "tags": [],
+        "pinned": false,
+        "search": [],
+        "userdefined": {}
+      },
+      "refs": {
+        "tags": [],
+        "links": {
+          "item": [],
+          "contact": []
+        },
+        "source": null,
+        "parents": [],
+        "keywords": [],
+        "categories": [],
+        "depends_on": {},
+        "related_ids": []
+      },
+      "editor_type": "plain",
+      "content": ""
+    },
+    {
+      "uuid": "585ee0f9-6d30-508d-9782-5519e0258605",
+      "ida": "RPT-ITEM-RETURN-BOM",
+      "name": "Return to Bill of Materials",
+      "description": "Makes an open negative workorder for each selected item: the units out of stock, the parts of its bill of materials back.",
+      "target_model": "item",
+      "record_id": "",
+      "output_type": "json",
+      "category": "function",
+      "role_required": "",
+      "sort_order": 40,
+      "explanation": "You say how many of each. The workorder names no original, so its part lines are only a start: correct them to what really came back, then complete it. Nothing moves before that. More than is on hand is not taken back. An item with no bill of materials, or none on hand, is not made, and the answer says why.",
+      "paths": {},
+      "config": {
+        "action": "return_to_bom",
+        "ask": {
+          "quantity": "Make an open negative workorder for this item, with the parts of its bill of materials. Nothing moves until you check and complete it. How many go back?"
+        },
+        "params_from_record": {
+          "ids": "id"
+        }
+      },
+      "metadata": {
+        "flow": {},
+        "temp": [],
+        "flags": {
+          "schema_rev": 1,
+          "keywords_pending": false
+        },
+        "access": {
+          "edit": [],
+          "view": []
+        },
+        "health": {
+          "rating": 0,
+          "accuracy": 0,
+          "freshness": 0,
+          "consistency": 0,
+          "completeness": 0
+        },
+        "images": {
+          "hr": false,
+          "md": false,
+          "tn": false,
+          "source": ""
+        },
+        "source": {},
+        "history": {
+          "synced": {
+            "dt": 0,
+            "contact_id": 0
+          },
+          "created": {
+            "dt": 1798550000000,
+            "contact_id": 0
+          },
+          "accessed": {
+            "dt": 1798550000000,
+            "contact_id": 0
+          },
+          "modified": {
+            "dt": 1798550000000,
+            "contact_id": 0
+          },
+          "verified": {
+            "dt": 0,
+            "contact_id": 0
+          }
+        },
+        "publish": "",
+        "version": "1.0",
+        "erosions": [],
+        "priority": "",
+        "security": "",
+        "documents": [],
+        "resources": {
+          "required": {},
+          "allocated": {}
+        },
+        "versioning": {},
+        "audit_trail": [],
+        "explanation": "",
+        "import_data": null,
+        "userdefined": {},
+        "foundational": true,
+        "small_stings": []
+      },
+      "prefs": {
+        "tags": [],
+        "pinned": false,
+        "search": [],
+        "userdefined": {}
+      },
+      "refs": {
+        "tags": [],
+        "links": {
+          "item": [],
+          "contact": []
+        },
+        "source": null,
+        "parents": [],
+        "keywords": [],
+        "categories": [],
+        "depends_on": {},
+        "related_ids": []
+      },
+      "editor_type": "plain",
+      "content": ""
+    },
+    {
+      "uuid": "bcb56867-62aa-5fdc-b089-a33ad154b3a3",
+      "ida": "RPT-WORKORDER-REVERSE",
+      "name": "Reverse Workorder",
+      "description": "Makes an open negative workorder for each selected workorder that was completed, with the parts it consumed.",
+      "target_model": "workorder",
+      "record_id": "",
+      "output_type": "json",
+      "category": "function",
+      "role_required": "",
+      "sort_order": 40,
+      "explanation": "Takes back what the workorder made and is not yet reversed. The new workorder names it as its parent, so its parts are what that one used, in proportion. Check it, then complete it: nothing moves before that. More than is on hand is not taken back. A count, one never completed and one already reversed are not made, and the answer says why.",
+      "paths": {},
+      "config": {
+        "action": "reverse_workorder",
+        "confirm": "Make an open negative workorder that reverses this one? Nothing moves until you check and complete it.",
         "params_from_record": {
           "ids": "id"
         }

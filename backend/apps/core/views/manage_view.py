@@ -44,6 +44,9 @@ Actions:
     send_email                     — fill a letter's tokens from one record, as the sender reads it, and send it (Q627)
     get_available_templates        — list available templates
     email_documents                — email each of these invoices, orders or quotes to its contact (model, ids); the answer is per document (Q835)
+  Reversal reports (negative workorders, left open; Bill, Q843, Q846):
+    return_to_bom                  — take a quantity of each of these items back to its bill of materials (ids, quantity)
+    reverse_workorder              — reverse what is left of each of these completed workorders (ids)
   Financial Reports (operational finance):
     get_aged_payables              — vendor aging by bucket (mirrors aged receivables)
     get_cash_forecast              — projected cash inflows/outflows from operational data + budget entries
@@ -909,6 +912,8 @@ _ACTION_DISPATCH = {
     # ── Letter / Email Template ──
     "send_email": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['send_email']).send_email(_acting_actor(p), p['template_id'], p['record_model'], p['record_id'], p.get('to_email'), p.get('contact_id')),
     "email_documents": lambda p: __import__('apps.transactions.services.email_documents', fromlist=['email_selected']).email_selected(_acting_actor(p), p['model'], p['ids']),
+    "return_to_bom": lambda p: __import__('apps.transactions.services.reversal_reports', fromlist=['return_to_bom']).return_to_bom(_acting_actor(p), p['ids'], p.get('quantity')),
+    "reverse_workorder": lambda p: __import__('apps.transactions.services.reversal_reports', fromlist=['reverse_workorder']).reverse_workorder(_acting_actor(p), p['ids']),
     "get_available_templates": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['get_available_templates']).get_available_templates(p.get('model_name')),
     # ── Clone / Duplicate ──
     "clone_record": lambda p: _door_command(p, 'clone', p['model_name'], p['record_id'],
@@ -1120,6 +1125,10 @@ CARRIER_SPEND_ACTIONS = frozenset({"create_carrier_shipment", "cancel_carrier_sh
 #: Email to a document's contact, or a letter to one person (ruling 5): employees.
 EMAIL_ACTIONS = frozenset({"send_email", "email_documents"})
 
+#: Negative workorders made open for a person to finish (Bill, Q843, Q846): employees, and the save door asks
+#: whether the role makes workorders.
+REVERSAL_REPORT_ACTIONS = frozenset({"return_to_bom", "reverse_workorder"})
+
 #: Answering and grading support questions, and Alice's observations (rulings 6, 7): employees
 #: plus agent.
 SUPPORT_WORK_ACTIONS = frozenset({
@@ -1165,6 +1174,7 @@ _ACTION_GROUPS = (
     (OPERATIONS_WRITE_ACTIONS, OPERATIONS_ROLES, 'is operations work'),
     (CARRIER_SPEND_ACTIONS, CARRIER_ROLES, 'buys or voids postage'),
     (EMAIL_ACTIONS, EMPLOYEE_ROLES, 'sends email for the company'),
+    (REVERSAL_REPORT_ACTIONS, EMPLOYEE_ROLES, 'makes workorders'),
     (SUPPORT_WORK_ACTIONS, OPERATIONS_ROLES, 'is support work'),
     (HELP_SEND_ACTIONS, EMPLOYEE_ROLES, 'sends a question to WCHQ'),
     (AGENT_INBOX_ACTIONS, EMPLOYEE_ROLES, "reads the agents' messages"),
