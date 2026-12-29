@@ -154,6 +154,7 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
           dispatch(showToast({ message: msg, type: resData?.error || resData?.refused?.length ? 'error' : 'success' }));
         }
         onWorkflowComplete?.(resData);
+        if (!isEditing) onWorkflowRefresh?.();      // what the action wrote on the record, such as that it was emailed
       } catch (e: any) {
         dispatch(showToast({ message: `${report.name} failed: ${e.message || e}`, type: 'error' }));
       }

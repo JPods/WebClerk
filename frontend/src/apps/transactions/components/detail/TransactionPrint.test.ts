@@ -91,3 +91,14 @@ it('prints figures that add up to the total: other, and the price after a discou
   expect(html).not.toContain('finance charge');
   expect(renderPrintHtml(quote, { name: 'Us' }, {}, 'quote', null, '')).not.toContain('disc price');
 });
+
+describe('the public comments print as lines', () => {
+  it('when, who and what, escaped, and nothing when there are none', () => {
+    const entry = (mgs: string) => ({ time: 'Dec 29, 2026, 09:12 AM CST', user: 'Ann', mgs });
+    const html = renderPrintHtml({ ...quote, comments: { public: [entry('Emailed: Your Quote, to Real Buyer'), entry('<b>')] } }, {}, {}, 'quote', null, '');
+    expect(html).toContain('Dec 29, 2026, 09:12 AM CST — Ann: Emailed: Your Quote, to Real Buyer<br>');
+    expect(html).toContain('Ann: &lt;b&gt;');
+    expect(html).not.toContain('[object Object]');
+    expect(renderPrintHtml({ ...quote, comments: { public: [] } }, {}, {}, 'quote', null, '')).not.toContain('Notes:');
+  });
+});

@@ -11,6 +11,10 @@ with one press (unsent_emails.py): it is cash that is not money received from a 
 2026-12-20, Q443), or the mail server failed. While a company has a kind turned off, none of that
 kind is kept or told: nobody expected it (Bill, Q836). It can still be sent from its Email report.
 
+Every document email that is sent, by itself, from an Email report or from the unsent list, goes through
+``send``, which adds one line to the document's comments.public: when, the subject and to whom (Bill,
+2026-12-29). That line is the one record of it; comments.process has none.
+
 A record loaded from elsewhere (caused_by.an_import) emails nobody. Cash emails only for a person's
 own act or a card the gateway charged: never for an agent, a seed or a bank file (Q447).
 
@@ -21,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -84,9 +89,17 @@ class Letter:
     template: str
     subject: str
     to: List[str]
+    #: The document or cash it is about, whose comments.public says it was sent.
+    record: Any
     context: Dict[str, Any] = field(default_factory=dict)
     #: Why it never goes by itself; '' when it does.
     held: str = ''
+
+
+def to_whom(contact: Contact) -> str:
+    """Who the line in comments.public says an email went to: a name, never an address. The customer reads
+    that line and it prints on the document."""
+    return Contact.names_joined(contact.name_first, contact.name_last) or contact.company or f'contact {contact.ida or contact.pk}'
 
 
 class TransactionEmailService:
@@ -154,7 +167,7 @@ class TransactionEmailService:
         if made is None:
             return None
         template, subject, extra, held = made
-        return Letter(template, subject, to, held=held, context={
+        return Letter(template, subject, to, record, held=held, context={
             kind: record, 'contact': Contact.objects.get(id=record.contact_id),
             'company_name': settings.COMPANY_NAME, **extra})
 
@@ -245,14 +258,39 @@ class TransactionEmailService:
     @staticmethod
     def send(letter: Letter) -> outbound_mail.Outcome:
         """Write the email and hand it to the one way out. On demo data it goes to the person who
-        caused it and to no one else; that is outbound_mail.send's. A failure raises."""
+        caused it and to no one else; that is outbound_mail.send's. A failure raises. One that was sent is
+        written on its document."""
         html = render_to_string(f'transactions/emails/{letter.template}.html', letter.context)
         # The plain text version: what the body says, without the style sheet
         words = unescape(strip_tags(re.sub(r'(?is)<head>.*?</head>', '', html)))
         text = '\n'.join(line for line in (x.strip() for x in words.splitlines()) if line)
         admin = settings.EMAIL_ADMIN_RECIPIENT if settings.EMAIL_BCC_ADMIN else ''
-        return outbound_mail.send(subject=letter.subject, text=text, html=html, to=letter.to,
-                                  bcc=[admin] if admin and admin not in letter.to else [])
+        outcome = outbound_mail.send(subject=letter.subject, text=text, html=html, to=letter.to,
+                                     bcc=[admin] if admin and admin not in letter.to else [])
+        if outcome.sent:
+            TransactionEmailService._say_sent(letter)
+        return outcome
+
+    @staticmethod
+    def _say_sent(letter: Letter) -> None:
+        """One line in the document's comments.public, stamped with who and when. Written without a save, as a
+        command's note is: a posted document takes it, and an open form stays current. The email has gone, so
+        a line that cannot be written is logged and never reported as an email that failed."""
+        from apps.core.services.comment_stamp import append_comment
+        Model, pk = type(letter.record), letter.record.pk
+        whom = (to_whom(letter.context['contact']) if outbound_mail.mode() == outbound_mail.REAL
+                else "the sender's own demo address, not the customer")
+        try:
+            with transaction.atomic():
+                document = Model.objects.select_for_update(of=('self',)).filter(pk=pk).first()
+                if document is None:            # deleted since: nothing is left to write on
+                    return
+                append_comment(document, 'public', f'Emailed: {letter.subject}, to {whom}', user=caused_by.person_id(),
+                               source='email', data={'dt': int(time.time() * 1000)})
+                Model.objects.filter(pk=pk).update(comments=document.comments)
+        except Exception as e:  # noqa: BLE001 — see above
+            logger.error('%s %s was emailed, and its comments.public does not say so: %s', Model._meta.model_name, pk,
+                         type(e).__name__, exc_info=True)
 
     @classmethod
     def notify(cls, record) -> bool:

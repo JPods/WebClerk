@@ -2,6 +2,7 @@
 (Bill, Q835: "make the automatic email from invoices a setting.company.config option set to false")."""
 import importlib
 import json
+import time
 
 import pytest
 from django.core import mail
@@ -108,6 +109,69 @@ def test_each_switch_governs_only_its_own_email(on, ann, django_capture_on_commi
         with django_capture_on_commit_callbacks(execute=True):
             _made(model)
     assert [m.to for m in mail.outbox] == [[f'{on}@customer.test']]
+
+
+# ── an email that was sent is one line in the document's public comments ──
+
+def _public(record):
+    record.refresh_from_db()
+    assert not [c for c in record.comments.get('process', []) if 'mail' in c['mgs'].lower()]     # one record, not two
+    return record.comments.get('public', [])
+
+
+def _automatic(on):
+    company = Setting.objects.get(purpose='wc:company_profile')
+    company.config = {**(company.config or {}), 'email': {'automatic': dict.fromkeys(AutomaticEmail.model_fields, on)}}
+    company.save()
+
+
+@pytest.mark.parametrize('model', AutomaticEmail.model_fields)
+def test_an_automatic_email_is_written_in_the_public_comments(model, ann, django_capture_on_commit_callbacks):
+    _automatic(True)
+    before = int(time.time() * 1000)
+    with django_capture_on_commit_callbacks(execute=True):
+        document = _made(model)
+    line, = _public(document)
+    assert line['mgs'] == f'Emailed: {mail.outbox[0].subject}, to Real Buyer' and '@' not in json.dumps(line)
+    assert line['time'] and before <= line['data']['dt'] <= int(time.time() * 1000)
+
+
+@pytest.mark.parametrize('model', AutomaticEmail.model_fields)
+@pytest.mark.parametrize('why', ['off', 'failed', 'took none'])
+def test_an_email_that_did_not_go_is_not_written(why, model, ann, monkeypatch, django_capture_on_commit_callbacks):
+    from django.core.mail import EmailMultiAlternatives
+
+    def send(_message, *_a, **_kw):
+        if why == 'failed':
+            raise ConnectionRefusedError('no server')
+        return 0
+    monkeypatch.setattr(EmailMultiAlternatives, 'send', send)
+    _automatic(why != 'off')
+    with django_capture_on_commit_callbacks(execute=True):
+        document = _made(model)
+    assert _public(document) == []
+
+
+def test_a_contact_with_no_name_is_not_called_by_their_address():
+    from apps.transactions.services.notify_email import to_whom
+    nameless = Contact.objects.create(email='nameless@customer.test')
+    assert to_whom(nameless) and '@' not in to_whom(nameless)
+    assert to_whom(Contact(email='a@customer.test', company='Acme')) == 'Acme'
+
+
+def test_a_line_that_cannot_be_written_does_not_call_the_email_unsent(ann, monkeypatch, django_capture_on_commit_callbacks):
+    from apps.core.services import comment_stamp
+    from apps.transactions.services import unsent_emails
+
+    def broken(*_a, **_kw):
+        raise RuntimeError('no')
+    monkeypatch.setattr(comment_stamp, 'append_comment', broken)
+    kept = []
+    monkeypatch.setattr(unsent_emails, 'keep', lambda *a: kept.append(a))
+    _automatic(True)
+    with django_capture_on_commit_callbacks(execute=True):
+        _made('quote')
+    assert len(mail.outbox) == 1 and kept == []
 
 
 def test_a_model_with_no_switch_has_no_automatic_email():

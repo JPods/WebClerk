@@ -66,7 +66,7 @@ def _waiting(person):
 
 def _notes(document):
     document.refresh_from_db()
-    return [c for c in (document.comments or {}).get('process', []) if c.get('source', '').endswith('~email_document')]
+    return [c for c in (document.comments or {}).get('public', []) if c.get('source') == 'email']
 
 
 @pytest.mark.parametrize('model', MODELS)
@@ -77,8 +77,10 @@ def test_a_selection_is_sent_and_noted_on_each(model, ann):
     assert sorted(m.to[0] for m in mail.outbox) == sorted(Contact.objects.get(pk=d.contact_id).email for d in documents)
     for document in documents:
         note, = _notes(document)
-        assert note['user_id'] == ann.pk and document.ida in note['mgs'] and note['data']['dt'] > 0
-        assert '@' not in note['mgs']
+        assert note['user_id'] == ann.pk and note['time'] and note['data']['dt'] > 0
+        subject, = [m.subject for m in mail.outbox if document.ida in m.subject]
+        assert note['mgs'] == f'Emailed: {subject}, to Real Buyer'
+        assert not document.comments.get('process')         # one record of it, not two
     assert '@' not in json.dumps(answer)
 
 

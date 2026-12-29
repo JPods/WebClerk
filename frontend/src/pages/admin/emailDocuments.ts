@@ -29,7 +29,7 @@ export async function emailDocuments(model: string, ids: number[]): Promise<Emai
       const left = ids.length - at;
       return { ...all, stopped: status
         ? `Stopped: ${why} ${left} not emailed.`
-        : `Stopped: no answer came (${why}). Of the last ${left}, up to ${part.length} may have been emailed; each one's process comments say.` };
+        : `Stopped: no answer came (${why}). Of the last ${left}, up to ${part.length} may have been emailed; each one's public comments say.` };
     }
   }
   return { ...all, stopped: '' };

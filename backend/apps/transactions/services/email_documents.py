@@ -11,12 +11,11 @@ The letter and the way out are the automatic email's (notify_email.py): the same
 mail Connection, and on demo data the sender's own address only. The company's switches for automatic email do not
 stop it. A purchase has no email of its own, so it is not here.
 
-What was sent is on the document, in comments.process: who, when and the subject, never an address.
+What was sent is on the document, in comments.public, as for every document email (notify_email.py).
 """
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any, Dict, List
 
 from django.db import transaction
@@ -86,25 +85,9 @@ def _send(person_id, document, letter) -> Dict[str, Any]:
         unsent_emails.keep(document, MAIL_FAILED, message)
     if not sent:
         return {'sent': False, 'message': message}
-    _note(person_id, model, pk, letter.subject)
     if person_id:
         unsent_emails.no_longer_waiting(person_id, model, pk)
     return {'sent': True, 'message': ''}
-
-
-def _note(person_id, model: str, pk: int, subject: str) -> None:
-    from django.apps import apps
-    from apps.core.services.comment_stamp import append_comment
-    from common import outbound_mail
-    Model = apps.get_model('transactions', model)
-    text = f'Emailed: {subject}'
-    if outbound_mail.mode() != outbound_mail.REAL:
-        text += ' (not live data: to the sender\'s own demo address, not the customer)'
-    with transaction.atomic():
-        document = Model.objects.select_for_update().get(pk=pk)
-        append_comment(document, 'process', text, user=person_id, source=f'{model}~email_document',
-                       data={'dt': int(time.time() * 1000)})
-        Model.objects.filter(pk=pk).update(comments=document.comments)
 
 
 def email_selected(actor, model: str, ids) -> Dict[str, Any]:

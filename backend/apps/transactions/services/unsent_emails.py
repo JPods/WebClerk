@@ -172,7 +172,8 @@ def register() -> None:
     from apps.core.services.verbs import Holds
     # The caller's own list (the command refuses any other contact): what they caused and why it waits.
     letters = Holds('contact', says=('model', 'id', 'ida', 'why', 'detail', 'dt', 'to', 'subject'))
-    for verb, base in (('unsent_emails', unsent_emails), ('send_email', send_email), ('dismiss_email', dismiss_email)):
+    for verb, base, posts in (('unsent_emails', unsent_emails, ()), ('dismiss_email', dismiss_email, ()),
+                              ('send_email', send_email, MODELS)):       # the sent line in its comments.public
         # one's own contact, which an employee may not edit; the command refuses any other
-        register_command('contact', verb, base, says=('older', 'sent', 'message'), holds={'emails': letters},
+        register_command('contact', verb, base, says=('older', 'sent', 'message'), holds={'emails': letters}, posts=posts,
                          admit=lambda actor: actor.kind in ('user', 'staff') and bool(actor.user_id))

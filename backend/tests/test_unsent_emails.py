@@ -107,6 +107,11 @@ def _list(person):
     return answer.json()['data']['result']
 
 
+def _sent_lines(record):
+    record.refresh_from_db()
+    return [c['mgs'] for c in (record.comments or {}).get('public', []) if c.get('source') == 'email']
+
+
 # ── the company's switch ─────────────────────────────────────────────
 
 def test_it_starts_on_and_the_company_turns_it_off(ann, buyer, customer):
@@ -168,13 +173,15 @@ def test_a_failed_email_waits_and_the_person_is_told_and_can_send_once(mail_serv
 
     failed = _do(ann, 'send_email', {'model': 'quote', 'record_id': quote.pk}).json()['data']['result']
     assert failed['sent'] is False and 'could not be sent' in failed['message'] and len(failed['emails']) == 1
+    assert _sent_lines(quote) == []
     mail_server.up = True
     version = Contact.objects.get(pk=ann.pk).version
     sent = _do(ann, 'send_email', {'model': 'quote', 'record_id': quote.pk}).json()['data']['result']
     assert sent['sent'] is True and sent['emails'] == []
     assert [m.to for m in mail.outbox] == [[REAL]] and 'Two benches' in mail.outbox[0].body
+    assert _sent_lines(quote) == [f'Emailed: {mail.outbox[0].subject}, to Real Buyer']
     again = _do(ann, 'send_email', {'model': 'quote', 'record_id': quote.pk})
-    assert again.status_code == 409 and len(mail.outbox) == 1
+    assert again.status_code == 409 and len(mail.outbox) == 1 and len(_sent_lines(quote)) == 1
     assert Contact.objects.get(pk=ann.pk).version == version           # their own open form stays current
 
 
@@ -283,8 +290,10 @@ def test_other_cash_waits_for_the_person_and_tells_the_truth(kind, says, never, 
     assert mail.outbox == [] and 'kept_to_send' in _told(answer)
     (kept,) = _list(ann)['emails']
     assert kept['why'] == 'not_from_customer' and kept['to'] == [REAL]
+    assert _sent_lines(cash) == []
     assert _do(ann, 'send_email', {'model': 'cash', 'record_id': cash.pk}).json()['data']['result']['sent'] is True
     (sent,) = mail.outbox
+    assert _sent_lines(cash) == [f'Emailed: {sent.subject}, to Real Buyer']
     for word in says:
         assert word in f'{sent.subject}\n{sent.body}', word
     body = f'{sent.subject}\n{sent.body}\n{sent.alternatives[0][0]}'.lower().replace('no money was paid or received', '')
