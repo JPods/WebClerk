@@ -15,7 +15,8 @@ a refusal takes the whole save back. workorder~close asks refuse, and so does th
 receipt that has ended receives nothing (refuse_ended) and is not journalized (journal_blocks). The balance checker lists the documents that ended this way before the rule (ended_but_standing).
 
 Reversing a receipt is three acts that exist: unapply what was paid on it, unjournalize it, set received to 0 on its
-lines. Then stock, what is owed and the GL are back, and nothing is left standing. No command reverses a workorder.
+lines. Then stock, what is owed and the GL are back, and nothing is left standing. A workorder is
+reversed by a negative workorder (Bill, Q840; services/workorder_bom.py).
 """
 from __future__ import annotations
 
@@ -95,8 +96,12 @@ def standing(document) -> Optional[str]:
     receipts = [r for r in _receipts_for(document) if standing(r)]
     if kind == 'workorder' and (posted or _moved_stock(document)):
         why = 'is journalized' if posted else 'has moved stock'
-        return (f'{_name(document)} {why}, so it stays as the record of what was done. To reverse the goods, save a count '
-                f'workorder (Adjust Inventory) with an adjust line for each item that went in or out, and its reason.')
+        how = ('save a count workorder (Adjust Inventory) with an adjust line for each item that went in or out, and its '
+               'reason.' if document.is_count else
+               'make a negative workorder, as a credit memo reverses an invoice: a new workorder that names this one as '
+               f'its parent (parent_model workorder, parent_id {document.pk}), with a build line of the quantity to take '
+               'back as a negative. Expand it, complete it and journalize it.')
+        return f'{_name(document)} {why}, so it stays as the record of what was done. To reverse it, {how}'
     if receipts:
         named = ', '.join(r.ida or f'#{r.pk}' for r in receipts)
         return (f'{_name(document)} has goods received for it on receipt {named}. Reverse that first: {standing(receipts[0])} '

@@ -1,0 +1,269 @@
+"""Bill, Q840: "a journalized workorder is frozen. Users will have to reverse it by issuing a negative workorder similar
+to a credit memo (negative invoice)." A build line of − runs the build the other way through the same Complete and the
+same journal: what was made leaves, its parts and labor come back, and the two together leave nothing.
+
+The build: 10 Bike, each 2 Wheel + 1 Seat + 0.5 h Labor.
+  Wheels in stock: 12 at 8.00, then 28 at 9.00 (oldest first). Seats: 20 at 5.00. Labor 20.00 an hour.
+  20 wheels = 12 x 8 + 8 x 9 = 168; 10 seats = 50; 5 h = 100. Together 318, so a Bike is 31.80.
+  GL: inventory +318 - 168 - 50 = +100, labor applied -100, WIP 0.
+"""
+from collections import defaultdict
+from decimal import Decimal
+
+import pytest
+
+from apps.accounts.models import GlJournal
+from apps.core.models import Pending
+from apps.core.services.balance_checker import check_balances
+from apps.core.services.delete import delete_record
+from apps.core.services.door import Refused
+from apps.core.services.save import save_record
+from apps.core.services.verbs import run_command
+from apps.products.services.inventory.inventory_layers import create_layer, stock_values
+from apps.transactions.models import WorkOrder, WorkOrderLine
+from tests.test_what_keeps_a_document_out_of_the_gl import admin  # noqa: F401
+from tests.test_workorder_build import _bom, _item, _q, _run, _wo
+
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
+INVENTORY, LABOR, WIP = '1200-inventory', '2160-labor_applied', '1210-work_in_process'
+SCRAP, VARIANCE = '5300-scrap_shrinkage', '5310-inventory_cost_variance'
+
+
+def _more(item, qty, cost):
+    from apps.products.models import Warehouse
+    create_layer(item.pk, Warehouse.objects.order_by('id').first().pk, Decimal(qty), Decimal(cost), reason='test stock')
+    Pending.objects.create(model_name='item', record_id=str(item.pk), purpose='inventory-opening', changes={'on_hand': float(qty)})
+
+
+@pytest.fixture
+def bike():
+    from apps.products.models import Warehouse
+    Warehouse.objects.create(code='WH1', name='Main')
+    items = {'bike': _item('Bike'), 'wheel': _item('Wheel', stock='12', cost='8'), 'seat': _item('Seat', stock='20', cost='5'),
+             'labor': _item('Labor', cost='20', not_tracked=True)}
+    _more(items['wheel'], '28', '9')
+    _bom(items['bike'], items['wheel'], '2')
+    _bom(items['bike'], items['seat'], '1')
+    _bom(items['bike'], items['labor'], '0.5')
+    return items
+
+
+def _done(wo, line, depth=1, post=True):
+    _run('expand', wo, line_id=line.pk, depth=depth)
+    out = _run('complete', wo)
+    if post:
+        _run('journalize', wo)
+    wo.refresh_from_db()
+    return out
+
+
+def _built(item, qty=10, **how):
+    wo, line = _wo(item, qty)
+    _done(wo, line, **how)
+    return wo
+
+
+def _negative(item, qty, of=None):
+    wo, line = _wo(item, qty)
+    if of is not None:
+        WorkOrder.objects.filter(pk=wo.pk).update(parent_model='workorder', parent_id=of.pk)
+        wo.refresh_from_db()
+    return wo, line
+
+
+def _stock(items):
+    """{name: (on hand, value of its layers, on workorders)}"""
+    values = stock_values([i.pk for i in items.values()])
+    return {name: (_q(i), float(values.get(i.pk, 0)), _q(i, 'on_wo')) for name, i in items.items() if name != 'labor'}
+
+
+def _gl(*workorders):
+    net = defaultdict(float)
+    for r in GlJournal.objects.filter(source_id__in=[w.pk for w in workorders], source_model='workorder'):
+        net[r.account] += float(r.debit or 0) - float(r.credit or 0)
+    return {a: round(v, 2) for a, v in net.items() if round(v, 2)}
+
+
+def _clean():
+    result = check_balances()
+    assert result['balanced'] and not result['findings'], result['findings']
+
+
+def _refused(verb, wo, code, **payload):
+    before = Pending.objects.count()
+    with pytest.raises(Refused) as refused:
+        _run(verb, wo, **payload)
+    assert refused.value.code == code and Pending.objects.count() == before
+    return refused.value
+
+
+START = {'bike': (0, 0, 0), 'wheel': (40, 12 * 8 + 28 * 9, 0), 'seat': (20, 100, 0)}
+
+
+def test_a_build_and_its_negative_leave_nothing(bike):
+    assert _stock(bike) == START
+    wo = _built(bike['bike'])
+    assert _stock(bike) == {'bike': (10, 318, 0), 'wheel': (20, 20 * 9, 0), 'seat': (10, 50, 0)}
+    assert _gl(wo) == {INVENTORY: 100, LABOR: -100}
+    back, line = _negative(bike['bike'], -10, of=wo)
+    assert _q(bike['bike'], 'on_wo') == -10                              # a plan to take 10 back
+    _done(back, line)
+    lines = sorted((l.line_type, l.item_fk_id, l.quantity['active'], l.quantity['remaining']) for l in back.lines.all())
+    assert lines == sorted([('build', bike['bike'].pk, -10, 0), ('consume', bike['wheel'].pk, 20, 0),
+                            ('consume', bike['seat'].pk, 10, 0), ('consume', bike['labor'].pk, 5, 0)])
+    assert _gl(back) == {INVENTORY: -100, LABOR: 100}                    # the mirror, and no variance
+    assert _stock(bike) == START and _gl(wo, back) == {} and back.dt_journaled
+    # every move has its Pending: the build line and the two parts of each workorder, applied
+    moves = Pending.objects.filter(config__source_type='workorder', changes__has_key='on_hand')
+    assert moves.count() == 6 and not moves.filter(dt_processed=0).exists()
+    _clean()
+
+
+def test_part_of_it_and_then_the_rest(bike):
+    """-4: 4 x 31.80 = 127.20 of bikes out; the last 8 wheels taken come back first, 8 x 9 = 72, with 4 seats (20) and
+    2 h (40): 132. The 4.80 between is the average the bike was carried at, and goes to variance until the rest is back.
+    -6: 190.80 out; 12 x 8 + 30 + 60 = 186 back, and the 4.80 is gone."""
+    wo = _built(bike['bike'])
+    first, line = _negative(bike['bike'], -4, of=wo)
+    _done(first, line)
+    assert _stock(bike) == {'bike': (6, pytest.approx(190.8), 0), 'wheel': (28, 28 * 9, 0), 'seat': (14, 70, 0)}
+    assert _gl(first) == {INVENTORY: -35.2, LABOR: 40, VARIANCE: -4.8}   # -127.20 + 72 + 20
+    _clean()
+    rest, line = _negative(bike['bike'], -6, of=wo)
+    _done(rest, line)
+    assert _gl(rest) == {INVENTORY: -64.8, LABOR: 60, VARIANCE: 4.8}     # -190.80 + 96 + 30
+    assert _stock(bike) == START and _gl(wo, first, rest) == {}
+    _clean()
+    more, line = _negative(bike['bike'], -1, of=wo)
+    _run('expand', more, line_id=line.pk, depth=1)
+    assert 'made 0 of BIKE that are not yet taken back' in _refused('complete', more, 'more_than_made').message
+
+
+def test_a_full_bom_with_scrap_is_taken_apart(bike):
+    """A Trike of 1 Bike-frame sub-assembly: Trike = 1 Hub; Hub = 3 Wheel (scrap 0.1) + 1 Seat. Build 4."""
+    hub, trike = _item('Hub'), _item('Trike')
+    _bom(trike, hub, '1')
+    _bom(hub, bike['wheel'], '3', scrap='0.1')
+    _bom(hub, bike['seat'], '1')
+    items = {**bike, 'hub': hub, 'trike': trike}
+    wo = _built(trike, 4, depth=0)
+    # wheels 12 x 8 = 96 into the hubs, 1.2 at 9 = 10.80 scrapped; seats 20. A trike is 116 / 4 = 29.
+    assert _gl(wo) == {INVENTORY: -10.8, SCRAP: 10.8}
+    assert _stock(items)['trike'] == (4, 116, 0) and _stock(items)['hub'] == (0, 0, 0)
+    back, line = _negative(trike, -4, of=wo)
+    _done(back, line, depth=0)
+    assert _stock(items) == {**START, 'hub': (0, 0, 0), 'trike': (0, 0, 0)} and _gl(wo, back) == {}
+    _clean()
+
+
+def test_what_is_not_on_hand_cannot_be_taken_back(bike):
+    wo = _built(bike['bike'])
+    used, line = _wo(_item('Tandem'), 1)                                 # 3 bikes used in another build
+    WorkOrderLine.objects.create(workorder=used, line_type='consume', item={'item_id': bike['bike'].pk},
+                                 item_fk_id=bike['bike'].pk, quantity={'active': 3})
+    _run('complete', used)
+    back, line = _negative(bike['bike'], -10, of=wo)
+    _run('expand', back, line_id=line.pk, depth=1)
+    held = _stock(bike)
+    refused = _refused('complete', back, 'made_units_gone')
+    assert 'takes back 10 and 7 are on hand, 3 short' in refused.message and refused.details['short'] == 3
+    assert _stock(bike) == held
+    seven, line = _negative(bike['bike'], -7, of=wo)
+    _done(seven, line)
+    assert _q(bike['bike']) == 0
+
+
+def test_naming_none_it_goes_at_current_costs(bike):
+    """Bikes leave by their own layers (318); the parts come back at their average now: the 20 wheels left are all at 9,
+    so 20 x 9 = 180, seats 50, labor 100: 330. The 12 between goes to variance."""
+    wo = _built(bike['bike'])
+    back, line = _negative(bike['bike'], -10)
+    assert _done(back, line)['messages'] == []
+    assert _gl(back) == {INVENTORY: -88, LABOR: 100, VARIANCE: -12}
+    assert _stock(bike) == {'bike': (0, 0, 0), 'wheel': (40, 40 * 9, 0), 'seat': (20, 100, 0)}
+    _clean()
+
+
+def test_a_part_with_no_average_comes_back_at_its_standard_and_says_so(bike):
+    _built(bike['bike'])
+    _built(bike['bike'])                                                 # no wheel or seat is left
+    back, line = _negative(bike['bike'], -1)
+    said = _done(back, line)['messages']
+    assert len(said) == 2 and all('has no average cost' in m and 'standard cost' in m for m in said)
+    assert _stock(bike)['wheel'] == (2, 16, 0)
+    _clean()
+
+
+def test_what_it_names_must_have_made_it(bike):
+    other = _built(bike['seat'], 1, post=False)
+    back, line = _negative(bike['bike'], -1, of=other)
+    assert 'did not make BIKE' in _refused('expand', back, 'reverses_nothing', line_id=line.pk).message
+    wo = _built(bike['bike'], 1)
+    bare, line = _negative(bike['bike'], -1, of=wo)
+    assert 'Expand its build line first' in _refused('complete', bare, 'parts_missing').message
+
+
+def test_a_build_that_ran_short_is_not_reversed_by_name(bike):
+    """25 bikes want 50 wheels and 25 seats; 40 and 20 are there. What never came from a layer has none to go back to."""
+    wo = _built(bike['bike'], 25)
+    back, line = _negative(bike['bike'], -5, of=wo)
+    _run('expand', back, line_id=line.pk, depth=1)
+    held = _stock(bike)
+    assert 'Receive the missing goods first' in _refused('complete', back, 'original_was_short').message
+    assert _stock(bike) == held
+
+
+# ── frozen ──
+
+@pytest.fixture
+def posted(bike):
+    return _built(bike['bike'])
+
+
+def test_a_journalized_workorder_is_frozen(admin, bike, posted):  # noqa: F811
+    held, rows = _stock(bike), GlJournal.objects.count()
+    part = posted.lines.get(item_fk_id=bike['seat'].pk)
+    lines = {'a quantity': {'id': part.pk, '_dirty': True, 'quantity': {**part.quantity, 'active': -9}},
+             'a cost': {'id': part.pk, '_dirty': True, 'cost': {'unit': 99}},
+             'a line taken off': {'id': part.pk, '_delete': True},
+             'a line added': {'id': -1, 'line_type': 'consume', 'item': {'item_id': bike['seat'].pk}, 'quantity': {'active': 1}}}
+    ways = {name: (lambda line=line: save_record(admin, {'id': posted.pk, 'lines': [line]}, model_key='workorder'))
+            for name, line in lines.items()}
+    ways |= {s: (lambda s=s: save_record(admin, {'id': posted.pk, 'status': s}, model_key='workorder')) for s in ('void', 'canceled', 'delete')}
+    ways['close'] = lambda: run_command(admin, 'close', 'workorder', posted.pk, {'status': 'canceled', 'reason': 'not wanted'})
+    ways['deleted'] = lambda: delete_record(admin, 'workorder', posted.pk)
+    ways['expand'] = lambda: _run('expand', posted, line_id=posted.lines.get(line_type='build').pk, depth=1)
+    for name, way in ways.items():
+        with pytest.raises((Refused, ValueError)) as refused:
+            way()
+        if name in ('void', 'canceled', 'delete', 'close', 'deleted'):
+            assert refused.value.code == 'must_be_reversed' and 'make a negative workorder' in refused.value.message, name
+    assert _stock(bike) == held and GlJournal.objects.count() == rows and posted.lines.count() == 4
+
+
+# ── the owner: "users will do what they choose" ──
+
+def test_the_values_can_still_be_set_by_hand(admin, bike, posted):  # noqa: F811
+    from apps.accounts.models import GlAccount
+    from tests.test_stock_count_workorder import _count_wo
+    account = GlAccount.objects.order_by('pk').first()
+    def entry(other):
+        run_command(admin, 'journal_entry', 'gl_account', account.pk, {'memo': 'zz moved by hand', 'lines': [
+            {'account': SCRAP, 'debit': 18}, {'account': other, 'credit': 18}]})
+    with pytest.raises(Refused) as refused:                              # as before: the inventory account follows the stock
+        entry(INVENTORY)
+    assert refused.value.code == 'control_account'
+    entry(VARIANCE)
+    row = GlJournal.objects.get(account=SCRAP, debit=18)
+    run_command(admin, 'reverse_entry', 'gl_journal', row.pk, {'reason': 'zz typed twice'})
+    assert GlJournal.objects.filter(reversal_of=row.pk).count() == 1
+    count = _count_wo()                                                  # 2 bikes found, in at 0, then given their cost
+    line = WorkOrderLine.objects.create(workorder=count, line_type='count', item={'item_id': bike['bike'].pk},
+                                        item_fk_id=bike['bike'].pk, quantity={'active': 12}, cost={'unit': 31.8})
+    from apps.products.models import InventoryLayer
+    layer = InventoryLayer.objects.get(parent_model='workorderline', parent_id=line.pk)
+    InventoryLayer.objects.filter(pk=layer.pk).update(cost={**layer.cost, 'landed': 0, 'unit_po': 0})
+    run_command(admin, 'value_found', 'item', bike['bike'].pk, {'unit_cost': 30})
+    assert _stock(bike)['bike'] == (12, pytest.approx(318 + 60), 0)
+    posted.refresh_from_db()
+    assert posted.dt_journaled and _gl(posted) == {INVENTORY: 100, LABOR: -100}
