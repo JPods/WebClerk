@@ -176,7 +176,7 @@ def test_a_deferred_invoice_posts_from_its_needed_date(admin):
 @pytest.mark.parametrize('status', ['void', 'canceled', 'delete'])
 @pytest.mark.parametrize('kind', ['receipt', 'workorder'])
 def test_goods_that_moved_post_though_the_document_ended(admin, kind, status):
-    """As before Q823, and its status stays. Whether they should is asked of Bill (Q834)."""
+    """One ended before Q834, which can no longer be done: it posts what moved, and its status stays."""
     doc = _document(kind, status)
     assert _post(admin, kind, doc)['created'] == 2 and doc.dt_journaled and doc.status == status
 

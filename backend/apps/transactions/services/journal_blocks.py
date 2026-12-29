@@ -46,8 +46,8 @@ BLOCKS: Dict[str, Dict[str, Any]] = {
                       'to_post': 'when it is signed off, {release}'},
     LOCKED: {'kinds': ('invoice', 'receipt'), 'why': 'a person locked it by hand',
              'to_post': 'unlock it first (an admin or superuser can)'},
-    # Not a receipt or a workorder, for these three: goods that came in or were used have moved, and it posts them
-    # as it did before Q823. Whether it should is asked of Bill (Q834).
+    # Not a receipt or a workorder, for these three. One whose goods moved can no longer be ended (reversal.py; Bill,
+    # Q834); one that was ended before that rule posts what moved, and the balance checker lists it.
     'void': {'kinds': ('invoice', 'cash'), 'why': 'it no longer stands', 'to_post': 'if it does stand, {release}'},
     'delete': {'kinds': ('invoice', 'cash'), 'why': 'it is marked to be deleted',
                'to_post': 'if it is to be kept, {release}'},

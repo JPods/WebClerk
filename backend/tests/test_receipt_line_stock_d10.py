@@ -122,7 +122,7 @@ def test_a_received_line_and_its_receipt_cannot_be_deleted():
     item, line, _ = _received(qty=7, ordered=10)
     with pytest.raises(JournalizedDeleteRefused, match='count workorder'):
         line.delete()
-    with pytest.raises(JournalizedDeleteRefused, match='count workorder'):
+    with pytest.raises(Refused, match='set received to 0 on each line'):      # how it is reversed (Q834)
         line.receipt.delete()
     assert _stock(item) == (7, 7, 3)
 

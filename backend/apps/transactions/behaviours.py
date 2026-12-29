@@ -19,6 +19,7 @@ from typing import Any, Dict, List
 
 from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
+from apps.transactions.services import reversal
 from apps.transactions.services.party_fill import take_company_blocks, take_party, take_party_from, take_exchange_rate
 from apps.transactions.services.reprice import reprice_lines
 from apps.transactions.services.browser_totals import check_preview
@@ -206,6 +207,14 @@ class InvoiceBehaviour(DocumentBehaviour):
             ctx.messages.extend(follow_invoice(ctx.obj))
 
 
+class WorkOrderBehaviour(DocumentBehaviour):
+    """A workorder whose work was done, or whose goods were received, is reversed and not ended (Q834)."""
+
+    def before_save(self, ctx: HookContext) -> None:
+        super().before_save(ctx)
+        reversal.refuse_status(ctx)
+
+
 class CashBehaviour(ModelBehaviour):
     """A Cash names only a document its writer can see — the old cash/process/ loaded any
     invoice by id, so anyone signed in could charge anyone's. A connection-payservice Cash is
@@ -345,12 +354,14 @@ class ReceiptBehaviour(LockableBehaviour):
     accepted and Alice is told (Bill, 2026-09-27, "accept and flag"). So a receipt carries no
     transfer check; after the save, each purchase line received past its active is flagged.
     It takes its vendor's terms and bill-to like every document (party_fill), and one locked by
-    hand refuses what an invoice's lock stops (LockableBehaviour)."""
+    hand refuses what an invoice's lock stops (LockableBehaviour). One whose goods came in, or that is
+    posted, is reversed and not ended (Q834, services/reversal.py)."""
     MADE_IN_NEEDS = ('customer', 'vendor')
 
     SIGNALS = {'_totals_preview': dict, '_party_from': dict}
 
     def before_save(self, ctx: HookContext) -> None:
+        reversal.refuse_status(ctx)
         take_party(ctx)
         take_party_from(ctx)
 
@@ -449,9 +460,10 @@ LINE_DOCUMENTS = {'invoice_line': 'invoice_id', 'order_line': 'order_id', 'quote
 def register_documents() -> None:
     for key, fk in LINE_DOCUMENTS.items():
         register(key, LineBehaviour(fk))
-    for key in ('quote', 'purchase', 'workorder', 'requisition'):   # a requisition releases like a document (2026-11-06)
+    for key in ('quote', 'purchase', 'requisition'):   # a requisition releases like a document (2026-11-06)
         register(key, DocumentBehaviour())
     register('order', OrderBehaviour())
+    register('workorder', WorkOrderBehaviour())
     register('invoice', InvoiceBehaviour())
     register('cash', CashBehaviour())
     register('statement_line', StatementLineBehaviour())

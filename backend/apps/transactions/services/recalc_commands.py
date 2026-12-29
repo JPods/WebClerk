@@ -83,6 +83,9 @@ def close(ctx) -> Dict[str, Any]:
     reason = (data.get('reason') or '').strip()
     if not reason:
         raise Refused(400, 'reason_required', f'Say why the {model_key} closes: "reason".')
+    if model_key == 'workorder' and status in GONE:
+        from apps.transactions.services import reversal
+        reversal.refuse(ctx.obj, status)
     if model_key == 'order':
         # Bill, 2026-11-30: canceling an order "can only be done if there are no journalized
         # invoices for that order. In which case the invoices would have to first be canceled,

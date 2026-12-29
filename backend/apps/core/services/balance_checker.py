@@ -50,6 +50,9 @@ shares the writer's bug and reports clean: that is how the AP sign error survive
   the scrub that already runs, so a person sets the cost or leaves a true 0. It is data to
   fix and not an imbalance: such a finding does not make ``balanced`` false (ADVISORY).
 
+- **Receipts and workorders that ended and still stand** (``check_ended_documents``): void, canceled or marked
+  delete, though their goods moved or they are posted. They can no longer be ended so (Bill, Q834); these are from
+  before, for a person to reverse. Advice: the books hold what moved.
 - **Packages** (``check_packages``): each names an order and an invoice that are there, and no order
   line has more in its packages than was ordered. A missing invoice is advice, and so is more in packages
   unless more was invoiced than ordered too.
@@ -622,7 +625,17 @@ def check_gl_inventory() -> tuple[list, dict]:
 COST_LINE_DOCUMENTS = ('purchase', 'order', 'quote', 'workorder')
 #: Checks that list data for the users to fix and are no imbalance of the books. A ledger-sync left
 #: open says only that a refresh was not confirmed; a figure that is wrong is its own finding.
-ADVISORY = frozenset({'line_cost_zero', 'package.invoice_missing', 'package.more_than_ordered', 'pending.ledger_sync'})
+ADVISORY = frozenset({'document.ended_but_standing', 'line_cost_zero', 'package.invoice_missing', 'package.more_than_ordered', 'pending.ledger_sync'})
+
+
+def check_ended_documents() -> tuple[list, dict]:
+    """Receipts and workorders at void, canceled or delete whose goods or entries stand (services/reversal.py)."""
+    from apps.transactions.services.reversal import ended_but_standing
+    findings = [_finding('document.ended_but_standing', row._meta.model_name, row.pk,
+                         f"{row._meta.model_name} {row.ida or row.pk} is {row.status}, but it still stands. Set its status back "
+                         f"to released first. {why}", ida=row.ida, field='status')
+                for row, why in ended_but_standing()]
+    return findings, {'found': len(findings)}
 
 
 def check_line_costs(item_id=None) -> tuple[list, dict]:
@@ -710,6 +723,10 @@ def check_balances(scope=('inventory', 'cash', 'pending', 'gl', 'packages'), ite
         f, c = check_inventory(item_id)
         findings += f
         checked['inventory'] = c
+        if not item_id:
+            f, c = check_ended_documents()
+            findings += f
+            checked['ended_documents'] = c
         f, c = check_line_costs(item_id)
         findings += f
         checked['line_costs'] = c

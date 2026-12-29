@@ -1,0 +1,203 @@
+"""Bill, Q834: "I do not think we should allow a posted receipt or the workorder for that receipt to be deleted, voided or
+canceled. They must be reversed." The refusal names the way back, and the way back is run here to the end: stock, what is
+owed and the GL at nothing."""
+from collections import defaultdict
+
+import pytest
+
+from apps.accounts.models import GlJournal, Ledger
+from apps.core.services.balance_checker import check_balances
+from apps.core.services.delete import delete_record
+from apps.core.services.door import Actor, Refused
+from apps.core.services.save import save_record
+from apps.core.services.verbs import run_command
+from apps.transactions.models import Purchase, Receipt, ReceiptLine, WorkOrder
+from tests.test_receipt_line_stock_d10 import _received, _stock
+from tests.test_stock_count_workorder import _count, _count_wo
+from tests.test_stock_layers_follow_sales import _stocked
+from tests.test_what_keeps_a_document_out_of_the_gl import _document, admin  # noqa: F401
+from tests.test_workorder_build import _run, _wo, cart  # noqa: F401
+
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
+ENDS = ('void', 'canceled', 'delete', ' Void ')
+
+
+def _receipt(admin):  # noqa: F811
+    """5 received at 10.00 on a purchase of 5, through the door."""
+    item, line, _ = _received(qty=5, ordered=5)
+    save_record(admin, {'id': line.receipt_id, 'lines': [{'id': line.pk, '_dirty': True, 'cost': {'unit': 10}}]}, model_key='receipt')
+    return item, line, Receipt.objects.get(pk=line.receipt_id)
+
+
+def _status(actor, document, status, **more):
+    save_record(actor, {'id': document.pk, 'status': status, **more}, model_key=document._meta.model_name)
+    document.refresh_from_db()
+
+
+def _refusals(actor, document):
+    """What each way of ending it answers; nothing of it may change."""
+    kind, was, said = document._meta.model_name, document.status, []
+    ways = [lambda s=s: _status(actor, document, s) for s in ENDS] + [lambda: delete_record(actor, kind, document.pk)]
+    if kind == 'workorder':
+        ways.append(lambda: run_command(actor, 'close', kind, document.pk, {'status': 'canceled', 'reason': 'not wanted'}))
+    for way in ways:
+        with pytest.raises(Refused) as refused:
+            way()
+        assert (refused.value.status, refused.value.code) == (409, 'must_be_reversed')
+        said.append(refused.value.message)
+    document.refresh_from_db()
+    assert document.status == was
+    return said
+
+
+def _gl():
+    net = defaultdict(float)
+    for row in GlJournal.objects.all():
+        net[row.account] += float(row.debit or 0) - float(row.credit or 0)
+    return {account: round(value, 2) for account, value in net.items() if round(value, 2)}
+
+
+def _owed(vendor):
+    vendor.refresh_from_db()
+    return vendor.financial['vendor']['balances']['due']
+
+
+@pytest.mark.parametrize('posted', [False, True])
+def test_a_received_receipt_is_not_ended_and_is_told_how_it_is_reversed(admin, posted):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    if posted:
+        run_command(admin, 'journalize', 'receipt', receipt.pk, {})
+        receipt.refresh_from_db()
+    for message in _refusals(admin, receipt):
+        assert 'set received to 0 on each line' in message
+        assert ('unjournalize it, with a reason' in message) == posted and 'unapply' not in message
+    assert _stock(item) == (5, 5, 0) and _owed(receipt.vendor) == 50
+
+
+def test_the_way_back_leaves_no_stock_no_debt_and_no_entry(admin):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    run_command(admin, 'journalize', 'receipt', receipt.pk, {})
+    assert (_stock(item), _owed(receipt.vendor)) == ((5, 5, 0), 50)
+    assert _gl() == {'1200-inventory': 50, '2000-accounts_payable': -50}
+    run_command(admin, 'unjournalize', 'receipt', receipt.pk, {'reason': 'never arrived'})
+    assert 'unjournalize' not in _refusals(admin, Receipt.objects.get(pk=receipt.pk))[0]       # one step fewer to name
+    save_record(admin, {'id': receipt.pk, 'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': 0}}]}, model_key='receipt')
+    line.refresh_from_db()
+    assert _stock(item) == (0, 0, 5) and float(line.inventory_layer.remaining_qty()) == 0        # the 5 are on order again
+    assert _owed(receipt.vendor) == 0 and not Ledger.objects.filter(value_available__gt=0).exists() and _gl() == {}
+    receipt.refresh_from_db()
+    _status(admin, receipt, 'canceled')
+    result = check_balances()
+    assert receipt.status == 'canceled' and result['balanced'] and not result['findings'], result['findings']
+    delete_record(admin, 'receipt', receipt.pk)
+    assert not Receipt.objects.exists() and _stock(item) == (0, 0, 5) and check_balances()['balanced']
+
+
+def test_the_lines_and_the_status_may_go_in_one_save(admin):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    _status(admin, receipt, 'canceled', lines=[{'id': line.pk, '_dirty': True, 'quantity': {'active': 0}}])
+    assert receipt.status == 'canceled' and _stock(item) == (0, 0, 5) and _owed(receipt.vendor) == 0
+
+
+def test_a_paid_receipt_says_to_take_the_payment_off_first(admin):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    run_command(admin, 'add_cash', 'receipt', receipt.pk, {'amount': 50, 'method': 'check'})
+    receipt.refresh_from_db()
+    assert receipt.totals['paid'] == 50
+    message = _refusals(admin, receipt)[0]
+    assert message.index('unapply') < message.index('set received to 0')
+    [application] = run_command(admin, 'applied', 'receipt', receipt.pk, {})['applications']
+    run_command(admin, 'unapply', 'receipt', receipt.pk, {'application': application['application'], 'reason': 'goes back'})
+    save_record(admin, {'id': receipt.pk, 'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': 0}}]}, model_key='receipt')
+    _status(admin, receipt, 'void')
+    receipt.vendor.refresh_from_db()
+    assert receipt.status == 'void' and _stock(item) == (0, 0, 5) and check_balances()['balanced']
+
+
+def test_a_receipt_that_received_nothing_ends_as_before(admin):  # noqa: F811
+    item, line, _ = _received(qty=5, ordered=10)
+    empty = Receipt.objects.create(vendor_id=line.receipt.vendor_id, terms='N30', parent_model='purchase', parent_id=line.receipt.parent_id)
+    ReceiptLine.objects.create(receipt=empty, item=line.item, quantity={'active': 0, 'staged': 5}, warehouse_id=line.warehouse_id)
+    for status in ('void', 'canceled', 'delete'):
+        _status(admin, empty, status)
+        assert empty.status == status
+    delete_record(admin, 'receipt', empty.pk)
+    assert not Receipt.objects.filter(pk=empty.pk).exists()
+
+
+def test_a_receipt_is_not_made_at_an_ended_status_with_goods(admin):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    with pytest.raises(Refused) as refused:
+        save_record(Actor.system(), {'vendor_id': receipt.vendor_id, 'terms': 'N30', 'status': 'canceled', 'lines': [
+            {'item': line.item, 'quantity': {'active': 5, 'staged': 5}, 'cost': {'unit': 10}, 'warehouse_id': line.warehouse_id}]},
+            model_key='receipt')
+    assert refused.value.code == 'must_be_reversed' and Receipt.objects.count() == 1
+
+
+# ── the workorder ──
+
+@pytest.mark.parametrize('through', ['workorder', 'purchase'])
+def test_the_workorder_for_a_received_receipt_waits_for_its_reversal(admin, through):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    wo = WorkOrder.objects.create(status='planned')
+    if through == 'workorder':
+        Receipt.objects.filter(pk=receipt.pk).update(parent_model='workorder', parent_id=wo.pk)
+    else:
+        Purchase.objects.filter(pk=receipt.parent_id).update(parent_model='workorder', parent_id=wo.pk)
+    for message in _refusals(admin, wo):
+        assert f'on receipt {receipt.ida}' in message and 'set received to 0' in message
+    if through == 'purchase':
+        save_record(admin, {'id': receipt.pk, 'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': 0}}]}, model_key='receipt')
+        _status(admin, wo, 'canceled')
+        assert wo.status == 'canceled'
+
+
+@pytest.mark.parametrize('posted', [False, True])
+def test_a_workorder_whose_work_was_done_is_not_ended(admin, cart, posted):  # noqa: F811
+    wo, line = _wo(cart['cart'], 10)
+    _run('expand', wo, line_id=line.pk, depth=0)
+    _run('complete', wo)
+    if posted:
+        _run('journalize', wo)
+    wo.refresh_from_db()
+    assert all('count workorder' in message for message in _refusals(admin, wo))
+
+
+def test_a_count_that_moved_stock_is_not_ended(admin):  # noqa: F811
+    item, _ = _stocked()
+    wo = _count_wo()
+    _count(wo, item, 18)
+    wo.refresh_from_db()
+    _refusals(admin, wo)
+
+
+def test_a_workorder_not_started_ends_as_before(admin, cart):  # noqa: F811
+    for end in (lambda wo: _status(admin, wo, 'canceled'),
+                lambda wo: run_command(admin, 'close', 'workorder', wo.pk, {'status': 'canceled', 'reason': 'not wanted'})):
+        wo, _ = _wo(cart['cart'], 10)
+        end(wo)
+        wo.refresh_from_db()
+        assert wo.status == 'canceled'
+    delete_record(admin, 'workorder', wo.pk)
+    assert not WorkOrder.objects.filter(pk=wo.pk).exists()
+
+
+# ── what ended before the rule ──
+
+@pytest.mark.parametrize('status', ['void', 'canceled', 'delete'])
+def test_the_balance_check_lists_what_ended_with_its_goods_in(admin, status):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    wo, empty = _document('workorder', status), Receipt.objects.create(status=status)
+    assert not [f for f in check_balances()['findings'] if f['model'] == 'receipt']
+    run_command(admin, 'journalize', 'receipt', receipt.pk, {})
+    Receipt.objects.filter(pk=receipt.pk).update(status=status)
+    result = check_balances()
+    found = {(f['model'], f['record_id']): f['message'] for f in result['findings'] if f['check'] == 'document.ended_but_standing'}
+    assert set(found) == {('receipt', receipt.pk), ('workorder', wo.pk)} and (empty.pk, 'receipt') not in found
+    assert result['balanced']                                                   # advice: the books hold what moved
+    assert 'back to released first' in found[('receipt', receipt.pk)]
+    _status(admin, receipt, 'released')                                         # and that way is open
+    run_command(admin, 'unjournalize', 'receipt', receipt.pk, {'reason': 'ended by mistake'})
+    save_record(admin, {'id': receipt.pk, 'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': 0}}]}, model_key='receipt')
+    _status(admin, receipt, status)
+    assert not [f for f in check_balances()['findings'] if f['model'] == 'receipt'] and _gl() == {}
