@@ -631,10 +631,12 @@ ADVISORY = frozenset({'document.ended_but_standing', 'line_cost_zero', 'package.
 def check_ended_documents() -> tuple[list, dict]:
     """Receipts, purchases and workorders that have ended whose goods or entries stand (services/reversal.py)."""
     from apps.transactions.services.reversal import ended_but_standing
+    from apps.transactions.services.validate_status import NEGATING, word
     findings = [_finding('document.ended_but_standing', row._meta.model_name, row.pk,
-                         f"{row._meta.model_name} {row.ida or row.pk} is {row.status}, but it still stands. Set its status back "
-                         f"to released first. {why}", ida=row.ida, field='status')
-                for row, why in ended_but_standing()]
+                         f"{row._meta.model_name} {row.ida or row.pk} {said}, but it still stands. Set {back} first. {why}", ida=row.ida, field=field)
+                for row, why in ended_but_standing()
+                for said, back, field in [(f'is {row.status}', 'its status back to released', 'status') if word(row.status) in NEGATING
+                                          else ('is not active', 'it active again', 'is_active')]]
     return findings, {'found': len(findings)}
 
 

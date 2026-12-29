@@ -64,3 +64,30 @@ def test_a_link_on_a_line_too(client, buyer, value):
         answer = client.patch(f'/wcapi/order/{order.pk}/', {'lines': [{'id': line.pk, '_dirty': True, link: value}]}, format='json')
         assert answer.status_code == 400 and 'is not the id of a record' in str(answer.json()), (link, answer.content)
     assert links
+
+
+@pytest.mark.parametrize('value, said', [(1.5, 'is not the id of a record'), ('1.5', 'is not the id of a record'), ('1e3', 'is not the id of a record'),
+                                         ('\u0663', 'is not the id of a record'), ('\u00b2', 'is not the id of a record'),
+                                         (99999999999999999999, 'is not the id of a record'), ('9' * 5000, 'is not the id of a record'),
+                                         (987654321, 'there is no'), ('987654321', 'there is no'), ({'id': 987654321}, 'there is no')])
+@pytest.mark.parametrize('where', ['customer_id', 'customer', 'line'])
+def test_an_id_of_no_record_is_refused_and_was_a_500(client, buyer, where, value, said):
+    order = _of('order', buyer)
+    line = OrderLine.objects.create(order=order, item={'description': 'x'}, quantity={'active': 1})
+    sent = {'lines': [{'id': line.pk, '_dirty': True, 'item_fk_id': value}]} if where == 'line' else {where: value}
+    answer = client.patch(f'/wcapi/order/{order.pk}/', sent, format='json')
+    assert answer.status_code == 400 and said in str(answer.json()), answer.content[:300]
+
+
+def test_a_whole_number_with_a_point_is_its_id(client, buyer):
+    order, other = _of('order', buyer), Customer.objects.create(company='D')
+    assert client.patch(f'/wcapi/order/{order.pk}/', {'customer_id': float(other.pk)}, format='json').status_code == 200
+    order.refresh_from_db()
+    assert order.customer_id == other.pk
+
+
+@pytest.mark.parametrize('value', [['void'], {'value': 'void', 'x': 1}])
+def test_a_list_is_no_text(client, buyer, value):
+    order = _of('order', buyer)
+    answer = client.patch(f'/wcapi/order/{order.pk}/', {'status': value}, format='json')
+    assert answer.status_code == 400 and 'holds text, not' in str(answer.json()), answer.content[:300]

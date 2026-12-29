@@ -151,7 +151,7 @@ class _LeaveAsItIs(Exception):
 def _line_value(line_obj, attname: str, value):
     """The value as the line's column holds it, read as a header's is (save_field_assignment): its size,
     no file in a text field, a number for a number. Raises ValueError in words for the person."""
-    from apps.core.services.save_field_assignment import NUMERIC_FIELD_NAMES, _check_binary_content, check_field_size, column_value
+    from apps.core.services.save_field_assignment import NUMERIC_FIELD_NAMES, _check_binary_content, check_field_size, column_value, record_id
     from common.models import save_field_cap
     line_model = type(line_obj)
     field = line_model._meta.get_field(attname)
@@ -173,9 +173,7 @@ def _line_value(line_obj, attname: str, value):
         return value
     if field.is_relation:
         value = value.get('id') if isinstance(value, dict) else value      # {id, ida, name}, as it is served
-        if not str(value).strip().isdigit() or int(value) < 1:          # no record is 0, and the database refuses it
-            raise ValueError(f'{str(value)[:40]!r} is not the id of a record')
-        return int(value)
+        return record_id(value, field, getattr(line_obj, attname, None))
     return column_value(value, line_model, attname)
 
 

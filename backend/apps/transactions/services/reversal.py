@@ -13,7 +13,8 @@ What may not be said of one is validate_status.NEGATING, the words that say it d
 archived (COMPLETING) says it finished, and is allowed: it still stands. The save door asks refuse_ended last, when the lines of the
 save are stored, in its transaction (judge_stored), so what is judged is what is stored and never what the payload says of a line;
 a refusal takes the whole save back. workorder~close asks refuse, and so does the delete guard (models/hard_delete). A
-receipt that has ended receives nothing (refuse_ended) and is not journalized (journal_blocks). The balance checker lists the documents that ended this way before the rule (ended_but_standing).
+receipt that has ended receives nothing (refuse_ended) and is not journalized (journal_blocks). The balance checker lists the documents that ended this way before the rule (ended_but_standing). Nor is one that
+stands made inactive, which would hide it with its goods in (refuse_hidden).
 
 Reversing a receipt is three acts that exist: unapply what was paid on it, unjournalize it, set received to 0 on its
 lines. Then stock, what is owed and the GL are back, and nothing is left standing. A workorder is
@@ -137,6 +138,15 @@ def before(ctx) -> None:
     ctx.received_before, ctx.received_for = _received(ctx.obj), _received_for(ctx.obj)
 
 
+def refuse_hidden(ctx) -> None:
+    """One that stands stays active: made inactive it leaves the lists and answers no command, with its goods still in."""
+    if ctx.obj.is_active or (ctx.is_update and not ctx.was.get('is_active', True)):
+        return
+    why = standing(ctx.obj)
+    if why:
+        raise Refused(409, 'must_be_reversed', f'Not made inactive. {why}', {'is_active': False})
+
+
 def refuse_ended(ctx) -> None:
     """After the lines are stored: a receipt, purchase or workorder that stands is not ended, and a receipt that has ended receives
     nothing. One that ended with its goods in before this rule can still be saved, and its goods taken out."""
@@ -231,10 +241,10 @@ def refuse_line(line, was: Dict, now: Optional[Dict]) -> None:
 
 
 def ended_but_standing() -> list:
-    """The receipts, purchases and workorders that have ended and still stand. A rejected Small-Sting is not one: its
-    rejection reversed it."""
+    """The receipts, purchases and workorders that have ended, or were made inactive, and still stand. A rejected
+    Small-Sting is not one: its rejection reversed it."""
     from apps.transactions.models import Purchase, Receipt, WorkOrder
-    gone = Q(status__iregex=r'^\s*(' + '|'.join(sorted(NEGATING)) + r')\s*$')
+    gone = Q(status__iregex=r'^\s*(' + '|'.join(sorted(NEGATING)) + r')\s*$') | Q(is_active=False)
     rows = [*Receipt.objects.filter(gone).exclude(source_type=Receipt.SOURCE_SMALL_STING).order_by('pk'),
             *Purchase.objects.filter(gone).order_by('pk'), *WorkOrder.objects.filter(gone).order_by('pk')]
     return [(row, why) for row in rows if (why := standing(row))]

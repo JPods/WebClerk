@@ -427,6 +427,28 @@ def test_a_receipt_line_with_goods_stays_on_its_purchase_line(admin):  # noqa: F
     _refusals(admin, wo)
 
 
+# ── made inactive ──
+
+@pytest.mark.parametrize('kind', ['receipt', 'purchase', 'workorder'])
+def test_one_that_stands_is_not_made_inactive(admin, kind):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    purchase, wo = Purchase.objects.get(pk=receipt.parent_id), WorkOrder.objects.create(status='planned')
+    Purchase.objects.filter(pk=purchase.pk).update(parent_model='workorder', parent_id=wo.pk)
+    document = {'receipt': receipt, 'purchase': purchase, 'workorder': wo}[kind]
+    with pytest.raises(Refused) as refused:
+        save_record(admin, {'id': document.pk, 'is_active': False}, model_key=kind)
+    assert (refused.value.status, refused.value.code) == (409, 'must_be_reversed') and 'Not made inactive' in refused.value.message
+    document.refresh_from_db()
+    assert document.is_active and _stock(item)[0] == 5
+    type(document).objects.filter(pk=document.pk).update(is_active=False)       # as before the rule
+    [found] = [f for f in check_balances()['findings'] if f['check'] == 'document.ended_but_standing']
+    assert (found['model'], found['record_id'], found['field']) == (kind, document.pk, 'is_active')
+    assert 'is not active, but it still stands. Set it active again first.' in found['message']
+    save_record(admin, {'id': document.pk, 'is_active': True}, model_key=kind)  # the way it names
+    _receive(admin, line, 0)
+    save_record(admin, {'id': document.pk, 'is_active': False}, model_key=kind)
+
+
 # ── what ended before the rule ──
 
 @pytest.mark.parametrize('status', ['void', 'canceled', 'delete'])
