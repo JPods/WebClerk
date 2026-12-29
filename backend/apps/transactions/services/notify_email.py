@@ -98,8 +98,12 @@ class Letter:
 
 def to_whom(contact: Contact) -> str:
     """Who the line in comments.public says an email went to: a name, never an address. The customer reads
-    that line and it prints on the document."""
-    return Contact.names_joined(contact.name_first, contact.name_last) or contact.company or f'contact {contact.ida or contact.pk}'
+    that line and it prints on the document. A name or a company that is itself an address is no name."""
+    from apps.core.services.comment_stamp import holds_address
+    for name in (Contact.names_joined(contact.name_first, contact.name_last), contact.company):
+        if name and not holds_address(name):
+            return name
+    return "the customer's contact on file"
 
 
 class TransactionEmailService:
@@ -276,7 +280,7 @@ class TransactionEmailService:
         """One line in the document's comments.public, stamped with who and when. Written without a save, as a
         command's note is: a posted document takes it, and an open form stays current. The email has gone, so
         a line that cannot be written is logged and never reported as an email that failed."""
-        from apps.core.services.comment_stamp import append_comment
+        from apps.core.services.comment_stamp import append_comment, without_addresses
         Model, pk = type(letter.record), letter.record.pk
         whom = (to_whom(letter.context['contact']) if outbound_mail.mode() == outbound_mail.REAL
                 else "the sender's own demo address, not the customer")
@@ -285,7 +289,7 @@ class TransactionEmailService:
                 document = Model.objects.select_for_update(of=('self',)).filter(pk=pk).first()
                 if document is None:            # deleted since: nothing is left to write on
                     return
-                append_comment(document, 'public', f'Emailed: {letter.subject}, to {whom}', user=caused_by.person_id(),
+                append_comment(document, 'public', f'Emailed: {without_addresses(letter.subject)}, to {whom}', user=caused_by.person_id(),
                                source='email', data={'dt': int(time.time() * 1000)})
                 Model.objects.filter(pk=pk).update(comments=document.comments)
         except Exception as e:  # noqa: BLE001 — see above

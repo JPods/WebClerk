@@ -223,3 +223,44 @@ def test_the_migration_removes_them_as_shipped_and_leaves_a_companys_own():
     before = set(Report.objects.exclude(config__template__in=retired.SHIPPED).values_list('pk', flat=True))
     retired.forward(apps, None)
     assert set(Report.objects.values_list('pk', flat=True)) == before | {named.pk, changed.pk}
+
+
+# ── no address where the customer reads ──
+
+def test_a_staff_member_with_no_name_is_their_role_to_the_customer(ann):
+    """The stamp was their email address, and the customer read it."""
+    nameless = Contact.objects.create(email='nameless@staff.test', role='admin', is_staff=True)
+    invoice = _document(purpose='ask bob@elsewhere.test')
+    _answer(_send(nameless, invoice))
+    note, = _notes(invoice)
+    assert note['user'] == 'admin' and note['user_id'] == nameless.pk
+    assert '@' not in json.dumps(invoice.comments) and '(address)' in note['mgs']
+
+
+@pytest.mark.parametrize('called', [{'name_first': 'who@customer.test'}, {'company': 'who@customer.test'}, {}])
+def test_a_contact_whose_name_is_an_address_is_not_named(ann, called):
+    invoice = _document(buyer=Contact.objects.create(email='who@customer.test', **called))
+    _answer(_send(ann, invoice))
+    assert _notes(invoice)[0]['mgs'].endswith(", to the customer's contact on file") and '@' not in json.dumps(invoice.comments)
+
+
+def test_the_stamp_keeps_the_address_only_where_the_company_reads():
+    from apps.core.services.comment_stamp import append_comment, stamp
+    nameless = Contact.objects.create(email='nameless@staff.test', is_staff=True)
+    assert stamp(nameless, 'process')['user'] == nameless.email and stamp(nameless, 'public')['user'] in (nameless.role, 'staff')
+    named = Contact.objects.create(email='n@staff.test', name_first='n@staff.test', role='sales', is_staff=True)
+    record = Invoice()
+    append_comment(record, 'public', 'hello', user=named)
+    assert record.comments['public'][0]['user'] == 'sales'
+
+
+def test_an_actions_public_comment_names_no_address(ann):
+    """action~comment writes through the same stamp."""
+    from apps.core.models import Action
+    from apps.core.services.door import Actor
+    from apps.core.services.verbs import run_command
+    nameless = Contact.objects.create(email='nameless@staff.test', role='admin', is_staff=True)
+    action = Action.objects.create(action={'en': 'Call'})
+    run_command(Actor(user=nameless, kind='user', source='wcapi'), 'comment', 'action', action.pk, {'text': 'done'})
+    action.refresh_from_db()
+    assert action.comments['public'][0]['user'] == 'admin'

@@ -11,18 +11,36 @@ A hook has no browser, so it uses the installation's zone (settings.TIME_ZONE).
 """
 from __future__ import annotations
 
+import re
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.utils import timezone
 
 
-def stamp(user=None) -> dict:
-    """Who and when, for a new comment. ``user`` is a Contact login or None (the system)."""
+#: The channel a customer reads, and that prints on a document. Who wrote there is never an email address.
+PUBLIC = 'public'
+_ADDRESS = re.compile(r'[^\s@<>()]+@[^\s@<>()]+')
+
+
+def holds_address(text) -> bool:
+    return bool(_ADDRESS.search(str(text or '')))
+
+
+def without_addresses(text) -> str:
+    """The text with each email address in it left out, and said to be."""
+    return _ADDRESS.sub('(address)', str(text or ''))
+
+
+def stamp(user=None, channel: str = '') -> dict:
+    """Who and when, for a new comment in ``channel``. ``user`` is a Contact login or None (the system). A person with
+    no name is their address where only the company reads; in public they are their role."""
     if user is not None and getattr(user, 'is_authenticated', False):
-        name = (' '.join(filter(None, (getattr(user, 'name_first', ''),
-                                       getattr(user, 'name_last', '')))).strip()
-                or getattr(user, 'email', '') or f'contact {user.pk}')
+        name = ' '.join(filter(None, (getattr(user, 'name_first', ''), getattr(user, 'name_last', '')))).strip()
+        if channel != PUBLIC:
+            name = name or getattr(user, 'email', '') or f'contact {user.pk}'
+        elif not name or holds_address(name):
+            name = getattr(user, 'role', '') or 'staff'
         who = {'user': name, 'user_id': user.pk}
     else:
         who = {'user': 'system', 'user_id': None}
@@ -57,7 +75,7 @@ def append_comment(record, channel: str, text: str, *, user=None, source: str | 
         entries = []
     if key and any(isinstance(e, dict) and e.get('key') == key for e in entries):
         return False
-    entry = {**stamp(user), 'mgs': text}
+    entry = {**stamp(user, channel), 'mgs': text}
     if source:
         entry['source'] = source
     if key:

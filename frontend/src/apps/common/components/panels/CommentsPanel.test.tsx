@@ -1,7 +1,7 @@
 /** The comment channels drawn, and those a person may write, are the server's for their role (S2-014):
  *  the screen kept its own role list, in which sales, accounting and the rest did not exist. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 const { may } = vi.hoisted(() => ({ may: { view: [] as string[], edit: [] as string[] } }));
 vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({
@@ -36,4 +36,15 @@ it('a role that edits one channel writes in that one only', () => {
   may.edit = ['comments.public'];
   const { container } = panel();
   expect(container.querySelectorAll('textarea, input').length).toBe(1);
+});
+
+it('a person with no name is their role in public, which the customer reads, and their address only inside', () => {
+  may.view = may.edit = ['comments.public', 'comments.process'];
+  const onSave = vi.fn(async () => {});
+  panel(onSave);
+  fireEvent.click(screen.getByTitle('Add public comment'));
+  fireEvent.click(screen.getByTitle('Add process comment'));
+  const [[inPublic], [inProcess]] = onSave.mock.calls as any;
+  expect(inPublic.public[1].user).toBe('sales');
+  expect(inProcess.process[1].user).toBe('sam@example.com');
 });

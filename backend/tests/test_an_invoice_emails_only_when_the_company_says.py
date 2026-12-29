@@ -155,7 +155,9 @@ def test_an_email_that_did_not_go_is_not_written(why, model, ann, monkeypatch, d
 def test_a_contact_with_no_name_is_not_called_by_their_address():
     from apps.transactions.services.notify_email import to_whom
     nameless = Contact.objects.create(email='nameless@customer.test')
-    assert to_whom(nameless) and '@' not in to_whom(nameless)
+    assert to_whom(nameless) == to_whom(Contact(name_first='a@customer.test')) == "the customer's contact on file"
+    assert to_whom(Contact(company='a@customer.test')) == "the customer's contact on file"
+    assert to_whom(Contact(name_first='a@customer.test', company='Acme')) == 'Acme'
     assert to_whom(Contact(email='a@customer.test', company='Acme')) == 'Acme'
 
 

@@ -282,10 +282,11 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
       Saving...
     </span>
   ) : null, [isSaving]);
-  const displayName = currentUser
-    || [authUser?.name_first, authUser?.name_last].filter(Boolean).join(' ')
-    || authUser?.email
-    || 'Unknown';
+  const fullName = currentUser || [authUser?.name_first, authUser?.name_last].filter(Boolean).join(' ');
+  /** Who wrote it, as the server's stamp says (comment_stamp.py): in public, which the customer reads, never an address. */
+  const writerIn = (channel: string): string => channel === 'public'
+    ? (fullName && !fullName.includes('@') ? fullName : authUser?.role || 'staff')
+    : fullName || authUser?.email || 'Unknown';
 
   // Channels from Setting JSON, or default; of them, those the server says this role reads
   const channels: ChannelDef[] = ((Array.isArray(channelsProp) && channelsProp.length > 0)
@@ -325,7 +326,7 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
     const current = comments[key] || [];
     const now = new Date();
     const newMsg: CommentMessage = {
-      user: displayName,
+      user: writerIn(key),
       mgs: '',
       time: formatDt(now, 'datetime_tz'),
       user_id: currentUserId || authUser?.id,

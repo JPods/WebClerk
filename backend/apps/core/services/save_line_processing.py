@@ -103,10 +103,10 @@ def _stamp_line_comments(line_data: dict, actor) -> None:
     if not isinstance(comments, dict):
         return
     user = getattr(actor, 'user', None) if actor is not None else None
-    for entries in comments.values():
+    for channel, entries in comments.items():
         for entry in entries if isinstance(entries, list) else []:
             if isinstance(entry, dict) and not entry.get('time'):
-                entry.update({k: v for k, v in stamp(user).items() if not entry.get(k)})
+                entry.update({k: v for k, v in stamp(user, channel).items() if not entry.get(k)})
 
 
 def _copy_line_fields(line_obj, line_data: dict, skip_fields: tuple, writable: dict,
