@@ -381,7 +381,8 @@ def _refuse_production(line, *, deleted: bool) -> None:
     if changed:
         raise Refused(409, 'workorder_complete',
                       "This workorder is complete and is the record of what was made; its lines do not "
-                      "change. Make a new workorder for the correction.", {'line_id': line.pk})
+                      "change. To take back what it made, make a workorder with a negative build quantity that "
+                      "names this one as its parent.", {'line_id': line.pk})
 
 
 def _refuse_full_bom_edit(line, *, deleted: bool) -> None:

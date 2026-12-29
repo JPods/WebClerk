@@ -7,7 +7,8 @@
  *   count workorder — count lines (what was counted; the server records the book) and adjust
  *     lines (a change with its reason). They move stock as they save; a recount posts the
  *     difference; a line that has moved stock is the record and is not deleted.
- *   production workorder — build (+), consume (−), scrap (−). Nothing moves until Complete, which
+ *   production workorder — build (+), consume (−), scrap (−), all turned when the build is negative (it
+ *     takes back what a workorder made; Bill, Q840). The server signs the parts. Nothing moves until Complete, which
  *     builds deepest first and costs the made item from the layers its parts consumed. Expand fills
  *     the lines from the BOM, one level (editable) or the full BOM (locked from hand edits). One
  *     workorder per build.
@@ -50,7 +51,7 @@ interface NewRow {
   reason: string;
 }
 
-const SIGN: Record<LineType, string> = { count: '=', adjust: '±', build: '+', consume: '−', scrap: '−' };
+const SIGN: Record<LineType, string> = { count: '=', adjust: '±', build: '±', consume: '∓', scrap: '∓' };
 const REASONS = ['damaged', 'found', 'lost', 'miscount', 'returned to vendor', 'sample', 'theft'];
 
 const cell: React.CSSProperties = { padding: '4px 6px', borderBottom: '1px solid var(--db-border)', verticalAlign: 'top' };
@@ -160,17 +161,12 @@ export default function WorkOrderWindow({ recordId: propId }: { modelName?: stri
   const setRow = (key: string, patch: Partial<NewRow>) =>
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
-  const signed = (r: NewRow): number => {
-    const q = Number(r.qty || 0);
-    return r.line_type === 'consume' || r.line_type === 'scrap' ? -Math.abs(q) : r.line_type === 'build' ? Math.abs(q) : q;
-  };
-
   // ── saving ──────────────────────────────────────────────────────────────────────────────
   const save = async () => {
     const missing = rows.find((r) => r.line_type === 'adjust' && !r.reason.trim());
     if (missing) { say(`An adjustment needs its reason (${missing.label}).`, 'error'); return; }
     const body: Record<string, unknown>[] = rows.map((r, i) => lineBody({
-      item_id: r.item_id, ida_item: r.ida, description: r.name, line_type: r.line_type as any, quantity: signed(r),
+      item_id: r.item_id, ida_item: r.ida, description: r.name, line_type: r.line_type as any, quantity: Number(r.qty || 0),
       unit_cost: r.unit_cost === '' ? undefined : Number(r.unit_cost),
       reason: r.reason || undefined,
     } as any, i));
@@ -205,7 +201,7 @@ export default function WorkOrderWindow({ recordId: propId }: { modelName?: stri
     setBusy(true);
     try {
       const done: any = await completeWorkorder(woId);
-      say(`Completed: ${done?.lines_applied ?? ''} lines applied.`);
+      say(`Completed: ${done?.lines_applied ?? ''} lines applied.${savedNotes(done)}`);
       await load();
     } catch (e) { fail(e); }
     setBusy(false);
@@ -274,7 +270,7 @@ export default function WorkOrderWindow({ recordId: propId }: { modelName?: stri
             const active = Number(l.quantity?.active || 0);
             return (
               <tr key={l.id}>
-                <td style={cell} title={l.line_type}>{SIGN[l.line_type] || ''} {l.line_type}</td>
+                <td style={cell} title={l.line_type}>{kind === 'production' ? (active < 0 ? '−' : '+') : SIGN[l.line_type] || ''} {l.line_type}</td>
                 <td style={{ ...cell, paddingLeft: 6 + 14 * depthOf(l) }}>{itemLabel(l)}</td>
                 {kind === 'count' ? (
                   <>
@@ -292,10 +288,11 @@ export default function WorkOrderWindow({ recordId: propId }: { modelName?: stri
                   <>
                     <td style={num}>{active}</td>
                     {(() => {
-                      // A build line shows what it was made at; a − line what it took per unit.
+                      // A build line shows what it was made at; every other line, and a build of − (which takes
+                      // back what a workorder made), what it moved per unit.
                       // (In the record a layer put on the shelf is negative; here it reads as value.)
                       const total = ev ? Math.abs(Number(ev.consumed?.cost ?? ev.parts_cost ?? ev.cost ?? 0)) : undefined;
-                      const unit = l.line_type === 'build'
+                      const unit = l.line_type === 'build' && active >= 0
                         ? (ev?.unit_cost ?? l.cost?.unit)
                         : (total !== undefined && active ? total / Math.abs(active) : l.cost?.unit);
                       return (<><td style={num}>{money(unit)}</td><td style={num}>{money(total)}</td></>);
@@ -387,7 +384,8 @@ export default function WorkOrderWindow({ recordId: propId }: { modelName?: stri
       </div>
       {kind === 'production' && !complete && (
         <p className="text-xs db-text-dim">
-          One workorder per build: Complete makes the whole quantity and closes the workorder.
+          One workorder per build: Complete makes the whole quantity and closes the workorder. A build of a
+          negative quantity takes back what was made, and its parts come back into stock.
         </p>
       )}
     </div>

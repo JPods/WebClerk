@@ -10,6 +10,10 @@ before Complete (Bill, 2026-09-27). Three behaviours:
 3. Full BOM — Expand depth 0: a − line per item with no children; a + and a − line for each item that
    has children (built and used: net zero stock, its cost carried up).
 
+A **negative workorder** (a − build line) is the reversal of a workorder, as a credit memo is of an
+invoice (Bill, 2026-12-29, Q840: "Users will have to reverse it by issuing a negative workorder similar
+to a credit memo (negative invoice)"). Expand and Complete are the same functions with the sign turned.
+
 Nothing moves until **Complete**, which writes every line's Pending through the line door, deepest
 first — a node's parts, then its + line (costed from the layers they consumed), then its own − line
 — in one transaction: all of it, or none of it.
@@ -70,6 +74,9 @@ def expand(ctx) -> Dict[str, Any]:
     depth 1 one level, depth 0 the whole tree. A component's − line takes the BOM's stated quantity
     (``op_data.per_batch``: per build, not per unit); a component with a scrap_factor also gets its
     own − scrap line (stated × scrap_factor, fractional allowed). Refused once anything has moved.
+
+    Under a − build line every sign turns: the parts come back. One that names the workorder it reverses
+    is given that workorder's own lines, in proportion, not today's BOM; ``depth`` is then that workorder's.
     """
     from apps.transactions.models import WorkOrderLine
     wo = ctx.obj
@@ -116,7 +123,7 @@ def expand(ctx) -> Dict[str, Any]:
             if child.pk in seen:
                 raise Refused(400, 'bom_cycle', f'{child.ida or child.pk} contains itself in its BOM.', child.pk)
             per_batch = bool((b.op_data or {}).get('per_batch'))
-            qty = Decimal(str(b.quantity)) if per_batch else Decimal(str(b.quantity)) * parent_qty
+            qty = Decimal(str(b.quantity)) * ((1 if parent_qty >= 0 else -1) if per_batch else parent_qty)
             has_children = depth == 0 and bool(_bom_children(child.pk))
             ref = {'bom_id': b.pk, 'parent_line_id': parent_line_id, 'depth': level}
             if has_children:
@@ -133,7 +140,31 @@ def expand(ctx) -> Dict[str, Any]:
                     write('scrap', child, -(qty * scrap).quantize(Decimal('0.0001')),
                           {**ref, 'role': 'scrap', 'of_line_id': part.pk})
 
-    walk(top, Decimal(str((root.quantity or {}).get('active') or 0)), root.pk, 1, frozenset({top.pk}))
+    def mirror(original: 'Original') -> int:
+        """The lines of the workorder being reversed, scaled to what is taken back; the depth it was expanded to."""
+        theirs = next((l for l in original.lines if l.line_type == 'build' and l.item_fk_id == top.pk
+                       and not _bom(l).get('parent_line_id') and _active(l) > 0), None)
+        if theirs is None:
+            raise Refused(409, 'reverses_nothing', f'{original.name} did not make {top.ida or top.name}. Name the workorder '
+                          'that did as the parent, or none.', original.wo.pk)
+        share, ours = _active(root) / _active(theirs), {theirs.pk: root.pk}
+        parts = [l for l in original.lines if l.pk != theirs.pk and l.item_fk_id
+                 and _bom(l).get('root_line_id', theirs.pk) == theirs.pk]
+        for l in sorted(parts, key=lambda l: l.pk):
+            link = _bom(l)
+            write(l.line_type, l.item_fk, (_active(l) * share).quantize(Decimal('0.0001')), {
+                **{k: v for k, v in link.items() if k in ('bom_id', 'depth', 'role')},
+                'parent_line_id': ours.get(link.get('parent_line_id'), root.pk),
+                **({'of_line_id': ours[link['of_line_id']]} if link.get('of_line_id') in ours else {})},
+                cost_unit=(l.cost or {}).get('unit') or None)
+            ours[l.pk] = made[-1]
+        return ((theirs.refs or {}).get('bom_expand') or {}).get('depth', 1)
+
+    original = reversed_original(wo) if _active(root) < 0 else None
+    if original:
+        depth = mirror(original)
+    else:
+        walk(top, _active(root), root.pk, 1, frozenset({top.pk}))
     # How it was expanded, on the build line itself. Full BOM locks the workorder from normal
     # editing (Bill, 2026-09-27); one level stays editable. .update(): no door, nothing moves.
     refs = dict(root.refs) if isinstance(root.refs, dict) else {}
@@ -176,7 +207,15 @@ def complete(ctx) -> Dict[str, Any]:
     (Bill: "Actual costs come from inventory_layers consumed"). Every Pending goes through the line
     door's writer; the applier is the only thing that moves stock. A Pending that cannot apply now
     refuses the whole Complete.
+
+    A build line of − (a negative workorder, Bill, Q840) runs the same steps from the other end: what was
+    made leaves the shelf, then its parts, scrap and labor come back, each subassembly back on the shelf and
+    then taken apart. Naming the workorder it reverses (``reversed_original``), it moves the layers and costs
+    that one moved. Naming none, what was made leaves by the item's costing method and the parts come back at
+    average cost, as goods on a credit memo do.
     """
+    from apps.products.models import Item
+    from apps.products.services.price_resolver import resolve_cost
     from apps.transactions.models.base_line_model import line_item_id
     from apps.transactions.services.line_door import _is_tracked, _stock_warehouse
 
@@ -186,12 +225,12 @@ def complete(ctx) -> Dict[str, Any]:
     others = [l for l in lines if l.line_type not in PRODUCTION_TYPES]
     if others:
         raise Refused(400, 'production_line_type',
-                      "A build's lines are build (+), consume (−) or scrap (−).",
+                      "A workorder's lines are build, consume or scrap.",
                       {'line_ids': [l.pk for l in others]})
     builds = [l for l in lines if l.line_type == 'build']
     tops = [l for l in builds if not _bom(l).get('parent_line_id')]
     if not tops:
-        raise Refused(400, 'build_line_required', 'A build needs a build (+) line: the item being made.', wo.pk)
+        raise Refused(400, 'build_line_required', 'A build needs a build line: the item being made.', wo.pk)
 
     def children(build) -> List:
         kids = [l for l in lines if _bom(l).get('parent_line_id') == build.pk]
@@ -205,66 +244,220 @@ def complete(ctx) -> Dict[str, Any]:
         raise Refused(400, 'line_unlinked', 'With several items being made, link each part to its build line.',
                       {'line_ids': [l.pk for l in unlinked]})
 
+    original = reversed_original(wo) if any(_active(l) < 0 for l in tops) else None
     done: List[int] = []
+    said: List[str] = []
 
-    def use(line, *, from_layer: Optional[int] = None) -> Decimal:
+    def comes_back(line, item_id: int, qty: Decimal) -> List[Dict[str, Any]]:
+        """Where a part a negative workorder gives back lands, and at what cost."""
+        history = original.used(line, item_id) if original else []
+        if history:
+            return [{'give_back': float(qty), 'history': history}]
+        worth = resolve_cost(item_id, basis='avg')
+        if worth.basis != 'avg':
+            said.append(f'{_named(line)}: it has no average cost, so what came back is in stock at '
+                        + ('0.' if worth.basis == 'none' else f'its {worth.basis} cost.'))
+        return [{'return': float(qty), 'warehouse_id': _stock_warehouse(line), 'unit_cost': float(worth.unit)}]
+
+    def use(line, sign: int, from_layers=()) -> Decimal:
+        """A part of a build: out of stock (−), or back into it (+) under a negative one. Its cost, signed."""
         item_id = line_item_id(line)
-        qty = abs(Decimal(str((line.quantity or {}).get('active') or 0)))
+        qty = _active(line)
         if not qty:
             return Decimal('0')
+        if (qty > 0) == (sign > 0):
+            raise Refused(409, 'line_direction', f'{_named(line)} moves the same way as the item being made. '
+                          'Save the line again: its sign follows the build line.', {'line_id': line.pk})
         line._actor = ctx.actor
         if not _is_tracked(item_id):
-            from apps.products.models import Item
-            rate = (line.cost or {}).get('unit') or ((Item.objects.filter(pk=item_id).values_list(
-                'cost', flat=True).first() or {}).get('standard'))
-            cost = Decimal(str(rate or 0)) * qty
-            _apply(line, item_id, {}, reason=line.line_type, event_extra={'qty': float(-qty), 'cost': float(cost)})
+            rate = ((original.rate(line, item_id) if original else None) or (line.cost or {}).get('unit')
+                    or ((Item.objects.filter(pk=item_id).values_list('cost', flat=True).first() or {}).get('standard')))
+            _apply(line, item_id, {}, reason=line.line_type,
+                   event_extra={'qty': float(qty), 'cost': float(Decimal(str(rate or 0)) * -qty)})
         else:
-            _apply(line, item_id, {'on_hand': float(-qty)}, reason=line.line_type,
-                   layer=[{'consume': float(qty), 'layer_id': from_layer}])
+            _apply(line, item_id, {'on_hand': float(qty)}, reason=line.line_type,
+                   layer=comes_back(line, item_id, qty) if qty > 0 else _out_of(-qty, from_layers))
         done.append(line.pk)
         return _consumed_cost(line)
 
-    def build(line) -> Optional[int]:
+    def make(line, qty: Decimal, *, cost=None, from_layers=()) -> None:
+        """The item itself: onto the shelf in a layer of its own at the cost of its parts, or off it."""
+        line._actor = ctx.actor
+        if qty > 0:
+            parts, unit = cost
+            _apply(line, line_item_id(line), {'on_hand': float(qty)}, reason='build',
+                   layer=[{'build': float(qty), 'warehouse_id': _stock_warehouse(line), 'unit_cost': float(unit)}],
+                   event_extra={'unit_cost': float(unit), 'parts_cost': float(parts)})
+        else:
+            _apply(line, line_item_id(line), {'on_hand': float(qty)}, reason='build',
+                   layer=_out_of(-qty, from_layers))
+            _refuse_shortfall(line, -qty)
+        done.append(line.pk)
+
+    def build(line, from_layers=()) -> Optional[int]:
+        qty = _active(line)
+        if not qty:
+            raise Refused(400, 'build_quantity', 'A build line needs its quantity: + to make the item, − to take '
+                          'back what a workorder made.', line.pk)
+        sign = 1 if qty > 0 else -1
         total = Decimal('0')
         kids = children(line)
         subs = {l.pk: l for l in kids if l.line_type == 'build'}
-        for kid in kids:                                   # subassemblies first, each then used
-            if kid.line_type == 'build':
+        if sign < 0:                                       # what was made goes first
+            make(line, qty, from_layers=from_layers)
+        for kid in kids:                                   # subassemblies, each built and then used,
+            if kid.line_type == 'build':                   # or put back and then taken apart
                 continue
             pair = _bom(kid).get('of_line_id')
             if kid.line_type == 'consume' and pair in subs:
-                layer_id = build(subs.pop(pair))
-                total += use(kid, from_layer=layer_id)
+                sub = subs.pop(pair)
+                if sign > 0:
+                    layer_id = build(sub)
+                    total += use(kid, sign, [(layer_id, _active(sub))])
+                else:
+                    use(kid, sign)
+                    build(sub, _landed_in(kid))
         for kid in kids:                                   # then parts and scrap
             if kid.line_type in ('consume', 'scrap') and kid.pk not in done:
-                used = use(kid)
+                used = use(kid, sign)
                 # Scrap is expensed, not built into the item (Bill, 2026-09-30): it leaves stock
                 # like any part, and its cost posts to scrap when the workorder is journalized.
                 if kid.line_type == 'consume':
                     total += used
-        qty = Decimal(str((line.quantity or {}).get('active') or 0))
-        if qty <= 0:
-            raise Refused(400, 'build_quantity', 'A build line makes a positive quantity.', line.pk)
-        entered = Decimal(str((line.cost or {}).get('unit') or 0))
-        unit = (total / qty) if kids else entered          # case 1: the cost entered on the line
-        line._actor = ctx.actor
-        _apply(line, line_item_id(line), {'on_hand': float(qty)}, reason='build',
-               layer=[{'build': float(qty), 'warehouse_id': _stock_warehouse(line), 'unit_cost': float(unit)}],
-               event_extra={'unit_cost': float(unit), 'parts_cost': float(total)})
-        done.append(line.pk)
+        if sign > 0:
+            entered = Decimal(str((line.cost or {}).get('unit') or 0))
+            make(line, qty, cost=(total, (total / qty) if kids else entered))     # case 1: the cost entered on the line
         return line.inventory_layer_id
 
-    made = [{'line_id': top.pk, 'layer_id': build(top)} for top in tops]
+    def take_back(top) -> Optional[int]:
+        return build(top, original.made(top, line_item_id(top), -_active(top), bool(children(top))) if original else ())
+
+    made = [{'line_id': top.pk, 'layer_id': take_back(top) if _active(top) < 0 else build(top)} for top in tops]
     wo.status = 'complete'
     wo.save(update_fields=['status', 'dt_modified', 'version'])
-    return {'workorder_id': wo.pk, 'made': made, 'lines_applied': len(done)}
+    return {'workorder_id': wo.pk, 'made': made, 'lines_applied': len(done), 'messages': said}
+
+
+def _active(line) -> Decimal:
+    return Decimal(str((line.quantity or {}).get('active') or 0))
+
+
+def _n(quantity: Decimal) -> str:
+    return f'{float(quantity):g}'
+
+
+def _named(line) -> str:
+    item = line.item if isinstance(line.item, dict) else {}
+    return (item.get('ida_item') or item.get('ida') or item.get('description')
+            or (line.item_fk.ida if line.item_fk_id else '') or f'Line {line.line_number or line.pk}')
+
+
+def _out_of(qty: Decimal, from_layers) -> List[Dict[str, Any]]:
+    """Take qty from these layers [(id, quantity)] first, the rest by the item's costing method."""
+    specs = []
+    for layer_id, held in from_layers:
+        take = min(qty, Decimal(str(held)))
+        if take > 0:
+            specs.append({'consume': float(take), 'layer_id': layer_id})
+            qty -= take
+    return specs + ([{'consume': float(qty), 'layer_id': None}] if qty > 0 else [])
+
+
+def _landed_in(line) -> List:
+    """[(layer, quantity)] a part that just came back landed in."""
+    consumed = (line.events or [{}])[-1].get('consumed') or {}
+    return [(e['layer_id'], -Decimal(str(e['qty']))) for e in consumed.get('layers') or []]
+
+
+def _refuse_shortfall(line, qty: Decimal) -> None:
+    """What a negative workorder takes back is on the shelf. Asked once the Pending has applied, under the
+    item's lock, so no sale slips between the question and the move; the refusal undoes the whole Complete."""
+    from apps.products.models import Item
+    on_hand = Decimal(str((Item.objects.values_list('quantity', flat=True).get(pk=line.item_fk_id or (
+        line.item or {}).get('item_id')) or {}).get('on_hand') or 0))
+    short = max(-on_hand, Decimal(str(((line.events or [{}])[-1].get('consumed') or {}).get('short') or 0)))
+    if short > 0:
+        held = max(qty - short, Decimal('0'))
+        raise Refused(409, 'made_units_gone',
+                      f'{_named(line)}: this takes back {_n(qty)} and {_n(held)} are on hand, {_n(short)} short. Units already sold '
+                      'or used cannot be un-built: bring them back first (a credit memo for a sale, a negative workorder '
+                      f'for a build that used them), or take back {_n(held)}.',
+                      {'line_id': line.pk, 'asked': float(qty), 'on_hand': float(held), 'short': float(short)})
+
+
+# ── The workorder a negative one reverses ───────────────────────────────────────────────────
+
+def reversed_original(wo) -> Optional['Original']:
+    """The workorder a negative workorder names as its parent (parent_model 'workorder', parent_id), locked so
+    two reversals of it cannot both take back the same units; None when it names none."""
+    from apps.transactions.models import WorkOrder
+    if wo.parent_model != 'workorder' or not wo.parent_id:
+        return None
+    named = WorkOrder.objects.select_for_update().filter(pk=wo.parent_id).first()
+    if named is None or named.pk == wo.pk:
+        raise Refused(409, 'reverses_nothing', f'This workorder names workorder #{wo.parent_id} as its parent, and there is '
+                      'no such workorder to reverse. Name the one that made the goods, or none.', wo.parent_id)
+    return Original(named)
+
+
+class Original:
+    """What a workorder made and used, less what earlier negative workorders that name it took back: read from
+    the events the applier wrote on their lines, never from the lines' own figures."""
+
+    def __init__(self, wo):
+        from apps.transactions.models import WorkOrderLine
+        from apps.transactions.models.base_line_model import line_item_id
+        self.wo, self.name = wo, f'Workorder {wo.ida or wo.pk}'
+        back = WorkOrderLine.objects.filter(line_type='build', quantity__active__lt=0, workorder__parent_model='workorder',
+                                            workorder__parent_id=wo.pk).values_list('workorder_id', flat=True)
+        self.lines = list(WorkOrderLine.objects.filter(workorder_id=wo.pk).order_by('line_number', 'id'))
+        events = [(line.line_type, line_item_id(line), event)
+                  for line in [*self.lines, *WorkOrderLine.objects.filter(workorder_id__in=set(back) - {wo.pk})]
+                  for event in line.events or [] if isinstance(event, dict)]
+        self.events: Dict[Any, List[Dict[str, Any]]] = {}
+        for line_type, item_id, event in sorted(events, key=lambda e: e[2].get('dt') or 0):
+            self.events.setdefault((line_type, item_id), []).append(event)
+
+    def made(self, line, item_id: int, qty: Decimal, has_parts: bool) -> List:
+        """[(layer, quantity)] this workorder made of the item and still stands for, newest first."""
+        held: Dict[int, Decimal] = {}
+        for event in self.events.get(('build', item_id), []):
+            for e in (event.get('consumed') or {}).get('layers') or []:
+                held[e['layer_id']] = held.get(e['layer_id'], Decimal('0')) - Decimal(str(e['qty']))
+        left = sum(held.values(), Decimal('0'))
+        if qty > left:
+            raise Refused(409, 'more_than_made', f'{self.name} made {_n(max(left, Decimal(0)))} of {_named(line)} that are not yet '
+                          f'taken back, and this takes back {_n(qty)}. Take back what it made, or name the workorder that '
+                          'made the rest on another negative workorder.',
+                          {'line_id': line.pk, 'asked': float(qty), 'left': float(left)})
+        if not has_parts and any(l.line_type != 'build' for l in self.lines):
+            raise Refused(409, 'parts_missing', f'{self.name} used parts, and this workorder has none to give back. '
+                          'Expand its build line first: that writes what the workorder used.', {'line_id': line.pk})
+        return sorted(((k, v) for k, v in held.items() if v > 0), reverse=True)
+
+    def used(self, line, item_id: int) -> List[Dict[str, Any]]:
+        """What it took of a part, for give_back; [] for one it never took."""
+        history = [e['consumed'] for e in self.events.get((line.line_type, item_id), []) if isinstance(e.get('consumed'), dict)]
+        if any(float(h.get('short') or 0) for h in history):
+            raise Refused(409, 'original_was_short', f'{self.name} used more {_named(line)} than was in stock, so part of it '
+                          'never came from a layer and has no layer to go back to. Receive the missing goods first, then '
+                          'make this workorder without naming the one it reverses: the parts come back at average cost.',
+                          {'line_id': line.pk})
+        return history
+
+    def rate(self, line, item_id: int) -> Optional[Decimal]:
+        """What it paid for one of an item that holds no stock (labor)."""
+        for e in self.events.get((line.line_type, item_id), []):
+            if 'cost' in e and e.get('qty'):
+                return abs(Decimal(str(e['cost'])) / Decimal(str(e['qty'])))
+        return None
 
 
 def register() -> None:
     from apps.core.services.verbs import register_command
     register_command('workorder', 'expand', expand, says=('workorder_id', 'line_id', 'depth', 'lines_created'), posts=('item',))
     from apps.core.services.verbs import Holds
-    register_command('workorder', 'complete', complete, says=('workorder_id', 'lines_applied'),
+    register_command('workorder', 'complete', complete, says=('workorder_id', 'lines_applied', 'messages'),
                      holds={'made': Holds('workorder_line', says=('line_id', 'layer_id'))},
-                     posts=('inventory_layer', 'products.inventorymovement', 'item'))
+                     # a part taken short opens an Action (inventory_layers._create_deficit_alert)
+                     posts=('inventory_layer', 'products.inventorymovement', 'item', 'action'))

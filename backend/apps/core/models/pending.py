@@ -517,7 +517,7 @@ class Pending(CoreModel):
         consume: take by the item's costing method (short → an open deficit).
         give_back: settle the line's own shortfall first, then return to the layers it consumed,
             newest first; anything its history cannot place lands at average cost.
-        return: a layer of its own at the item's average cost (Bill, 2026-09-26).
+        return: a layer of its own at the item's average cost (Bill, 2026-09-26), or at the unit_cost named.
         return_shrink: take the line's return layers back down, newest first.
         What happened is written to changes['consumed'] and the line's event: its cost of goods.
         """
@@ -654,7 +654,9 @@ class Pending(CoreModel):
                         layers[-1]['fallback'] = 'avg'
                         layers[-1].pop('return', None)
             elif spec.get('return'):
-                _return_layer(Decimal(str(spec['return'])), spec['warehouse_id'], 'Return')
+                unit = spec.get('unit_cost')
+                _return_layer(Decimal(str(spec['return'])), spec['warehouse_id'], 'Return',
+                              unit=None if unit is None else Decimal(str(unit)))
             elif spec.get('return_shrink'):
                 qty = _shrink_own(Decimal(str(spec['return_shrink'])), 'return')
                 if qty > 0:
