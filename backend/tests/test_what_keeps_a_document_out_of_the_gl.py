@@ -127,7 +127,7 @@ def test_the_planned_count_is_information_beside_the_refusals(admin):
 
 # ── what does block, and only this ──
 
-EXPECTED = {'no-journal': journal_blocks.KINDS, 'void': journal_blocks.KINDS, 'delete': journal_blocks.KINDS,
+EXPECTED = {'no-journal': journal_blocks.KINDS, 'signoff-request': journal_blocks.KINDS, 'void': journal_blocks.KINDS, 'delete': journal_blocks.KINDS,
             'canceled': ('invoice', 'cash', 'receipt'), 'on-hold': ('invoice', 'cash'),
             'consigned': ('invoice',), 'deferred': ('invoice',), 'failed': ('cash',)}
 
@@ -164,6 +164,26 @@ def test_a_deferred_invoice_posts_from_its_needed_date(admin):
 def test_a_canceled_workorder_still_posts_the_work_done(admin):
     doc = _document('workorder', 'canceled')
     assert _post(admin, 'workorder', doc)['created'] == 2
+
+
+# ── a sign-off is waited for, and let go by a person (Bill, Q827) ──
+
+def test_the_report_counts_what_awaits_signoff_by_its_own_number(admin):
+    for status in ('signoff-request', 'signoff-request', 'no-journal', 'released'):
+        _document('invoice', status)
+    report = unposted('invoice')
+    assert [(h['status'], h['count']) for h in report['held']] == [('no-journal', 1), ('signoff-request', 2)]
+    assert report['held'][1]['message'] == ("2 invoices are not posted, status 'signoff-request': it awaits sign-off. "
+                                            "To post one, when it is signed off, set its status to released, then journalize.")
+    assert report['total'] == 1
+
+
+@pytest.mark.parametrize('kind', journal_blocks.KINDS)
+def test_the_way_out_of_a_signoff_request_is_a_save_of_its_status(admin, kind):
+    doc = _document(kind, 'signoff-request')
+    _refused(admin, kind, doc)
+    save_record(admin, {'id': doc.pk, 'status': 'released'}, model_key=kind)
+    assert _post(admin, kind, doc)['created'] and doc.dt_journaled and doc.status == 'released'
 
 
 # ── the counts ──

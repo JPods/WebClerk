@@ -22,6 +22,8 @@ from typing import Any, Dict, List
 
 #: A person holds this document out of the GL (goods consigned, not sold, was WebClerk2's case).
 NO_JOURNAL = 'no-journal'
+#: A person has said wait: it is not posted until it is signed off (Bill, Q827).
+SIGNOFF_REQUEST = 'signoff-request'
 #: Written down, not yet done. It is counted, and it blocks nothing.
 PLANNED = 'planned'
 #: Every kind of document that is journalized.
@@ -30,6 +32,8 @@ KINDS = ('invoice', 'cash', 'receipt', 'workorder')
 #: status -> the kinds it blocks, why, and what to do to post the document.
 BLOCKS: Dict[str, Dict[str, Any]] = {
     NO_JOURNAL: {'kinds': KINDS, 'why': 'a person holds it out of the GL', 'to_post': 'set its status to released'},
+    SIGNOFF_REQUEST: {'kinds': KINDS, 'why': 'it awaits sign-off',
+                      'to_post': 'when it is signed off, set its status to released'},
     'void': {'kinds': KINDS, 'why': 'it no longer stands', 'to_post': 'if it does stand, set its status to released'},
     'delete': {'kinds': KINDS, 'why': 'it is marked to be deleted',
                'to_post': 'if it is to be kept, set its status to released'},

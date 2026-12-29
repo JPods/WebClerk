@@ -156,7 +156,7 @@ def test_journalize_refuses_an_incomplete_document(admin, terms, chart_of_accoun
 
 # ── journalize: an invoice posts released; one not released yet is released by the post (RELEASES_ON_POST) ──
 
-@pytest.mark.parametrize('status', ['planned', 'new', 'signoff-request'])
+@pytest.mark.parametrize('status', ['planned', 'new'])
 def test_journalize_releases_an_unreleased_invoice_in_the_same_act(admin, terms, chart_of_accounts, status):
     """Bill, 2026-11-08: a coached post, not a barrier. Once posted no status moves, so the post
     releases first; the GL never holds an entry for a document frozen short of release, and the
@@ -168,7 +168,7 @@ def test_journalize_releases_an_unreleased_invoice_in_the_same_act(admin, terms,
     assert any(status in m and 'released and posted' in m for m in result['messages']), result['messages']
 
 
-@pytest.mark.parametrize('status', ['on-hold'])
+@pytest.mark.parametrize('status', ['on-hold', 'signoff-request'])
 def test_journalize_refuses_a_held_invoice(admin, terms, chart_of_accounts, status):
     """A hold is the person's own stop; posting does not lift it for them."""
     doc = _document('invoice', status=status)

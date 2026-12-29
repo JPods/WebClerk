@@ -246,7 +246,7 @@ CONVERT_REQUIRES = {'invoice': ('customer', 'terms', 'lines'), 'receipt': ('vend
 #: A blank status is one of these: it never blocks (Bill, Q823). What does block is journal_blocks.BLOCKS.
 #: A receipt releases when it receives (behaviours.release_when_received); one posted before any line received
 #: releases here (Bill, 2026-11-26). A workorder posts events and keeps its status: its shipped list has no 'released'.
-_NOT_YET = ('', 'new', PLANNED, 'draft', 'signoff-request')
+_NOT_YET = ('', 'new', PLANNED, 'draft')
 RELEASES_ON_POST = {'invoice': (*_NOT_YET, 'open', 'active', 'pending'), 'receipt': _NOT_YET,
                     'cash': (PLANNED,)}
 _LINE_MODELS = {'quote': 'QuoteLine', 'order': 'OrderLine', 'invoice': 'InvoiceLine', 'purchase': 'PurchaseLine',
