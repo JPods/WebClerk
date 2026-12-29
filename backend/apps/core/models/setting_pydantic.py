@@ -18,7 +18,7 @@ Terms established 2026-08-18. See db-layout-schema.md.
 from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, Union
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, StrictBool, model_validator
 
 from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, RefsBase, SourceRef
 
@@ -238,6 +238,13 @@ class CompanyEmail(BaseModel):
 
     class Config:
         extra = 'allow'
+
+    @model_validator(mode='after')
+    def _no_retired_switch(self):
+        """The one switch there was before Q835: saved, it would read as a choice and do nothing."""
+        if 'automatic_invoice' in (self.model_extra or {}):
+            raise ValueError('automatic_invoice is not a setting. Set config.email.automatic.invoice to true or false')
+        return self
 
 
 class SettingConfig(ConfigBase):

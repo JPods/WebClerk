@@ -132,6 +132,15 @@ def test_a_wrong_switch_is_refused(block):
         company.save()
 
 
+@pytest.mark.parametrize('on', [True, False, None])
+def test_the_old_switch_is_refused_and_the_new_one_named(on):
+    """It was saved, and nothing read it."""
+    company = Setting.objects.get(purpose='wc:company_profile')
+    company.config = {**(company.config or {}), 'email': {'automatic_invoice': on}}
+    with pytest.raises(ValidationError, match='Set config.email.automatic.invoice to true or false'):
+        company.save()
+
+
 def test_the_profiles_older_email_keys_stay_and_do_not_decide():
     company = Setting.objects.get(purpose='wc:company_profile')
     company.config = {**(company.config or {}), 'email': {'provider': '', 'from_name': ''}}

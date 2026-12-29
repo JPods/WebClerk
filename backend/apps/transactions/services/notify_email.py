@@ -76,6 +76,8 @@ def checked_email(block: Any) -> CompanyEmail:
     try:
         return CompanyEmail(**(block or {}))
     except PydanticError as e:
+        if any(error['type'] == 'value_error' for error in e.errors()):
+            raise ValueError(f"The company profile's config.email: {e.errors()[0]['ctx']['error']}.") from e
         wrong = ', '.join('config.email.' + '.'.join(str(part) for part in error['loc']) for error in e.errors())
         raise ValueError(f'The company profile\'s config.email.automatic holds true or false for each of '
                          f'{", ".join(AutomaticEmail.model_fields)}, and nothing else. Wrong: {wrong}.') from e
