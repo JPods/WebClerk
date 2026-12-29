@@ -19,13 +19,10 @@ from decimal import Decimal
 from typing import Optional
 
 from django.apps import apps as dj_apps
-from django.db import models
-from django.db.models.fields.json import KeyTextTransform
-from django.db.models.functions import Cast
 
 from apps.accounts.services.aging import GROUPS, age_group, days_late, company_today
 from apps.accounts.services.finance_charges import charged_for, charges_by_row, receivables_config
-from apps.transactions.services.validate_status import open_documents
+from apps.transactions.services.order_exposure import open_orders_left
 
 
 def _to_date(dt) -> Optional[date]:
@@ -198,7 +195,6 @@ def aged_receivables_report(
     """
     Ledger = dj_apps.get_model('accounts', 'Ledger')
     OrgBase = dj_apps.get_model('orgs', 'OrgBase')
-    Order = dj_apps.get_model('transactions', 'Order')
     Setting = dj_apps.get_model('core', 'Setting')
 
     if as_of_date is None:
@@ -258,17 +254,8 @@ def aged_receivables_report(
 
     documents = _documents(ledger for rows in org_ledgers.values() for ledger in rows)
 
-    # Get open order totals per customer
-    open_orders_qs = Order.objects.filter(
-        open_documents('order'),
-        customer_id__in=org_ids,
-    ).values('customer_id').annotate(
-        _total=Cast(KeyTextTransform('total', 'totals'), output_field=models.DecimalField(max_digits=18, decimal_places=6)),
-    ).annotate(total=models.Sum('_total'))
-    open_orders_map = {
-        row['customer_id']: Decimal(str(row['total'] or 0))
-        for row in open_orders_qs
-    }
+    # What is left to invoice on each customer's open orders
+    open_orders_map = open_orders_left(pk for pk in org_ids if pk)
 
     charged = charged_for(as_of_date, [pk for pk in org_ids if pk])
 

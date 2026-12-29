@@ -449,14 +449,9 @@ def _work_out_figures(org) -> Dict[str, Any]:
         # High credit: peak balance ever reached.
         cust.credit.high = max(cust.credit.high, total)
 
-        # Open orders exposure.
-        Order = dj_apps.get_model('transactions', 'Order')
-        from apps.transactions.services.validate_status import open_documents
-        from common.json_lookups import totals_total
-        cust.balances.open_orders = float(Order.objects.filter(
-            open_documents('order'),
-            customer_id=org_id,
-        ).annotate(_total=totals_total()).aggregate(total=models.Sum('_total'))['total'] or Decimal('0'))
+        # Open orders exposure: what is left to invoice on them. The rest is in what is due.
+        from apps.transactions.services.order_exposure import open_orders_left
+        cust.balances.open_orders = float(open_orders_left([org_id]).get(org_id, 0))
         cust.balances.total_exposure = total + cust.balances.open_orders - cust.deposits.unapplied
 
         # Days average paid — one helper, shared with org_metrics, which held a second

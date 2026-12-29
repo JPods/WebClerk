@@ -1486,6 +1486,7 @@ def get_cash_flight_scenario() -> Dict[str, Any]:
                 'WC3 does the same in update_org_balances():\n'
                 '• Reads all Ledger records for org → aging buckets\n'
                 '• Sums Cash.available, received less paid out to the customer → available_cash_entries\n'
+                '• Open orders: the part not invoiced yet; what was invoiced is in balance_due\n'
                 '• total_exposure = balance_due + open_orders - available_cash_entries'
             ),
         },

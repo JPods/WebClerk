@@ -69,10 +69,10 @@ def test_the_credit_backlog_and_the_stalled_orders(status, figure):
     from apps.accounts.services import cash_conversion
     from apps.core.services.dashboard.dashboard_commerce import get_purchasing_dashboard
     from apps.transactions.models import PurchaseLine
-    from apps.transactions.services.validate_credit import _open_order_backlog
+    from apps.transactions.services.validate_credit import check_credit_limit
     buyer = Customer.objects.create(company='Ann')
     _make(Order, status, customer_id=buyer.pk)
-    assert _open_order_backlog(buyer.pk) == figure
+    assert check_credit_limit(buyer.pk)['open_orders'] == figure
     assert cash_conversion._stage_order_to_invoice(None, None)['count_in_stage'] == (1 if figure else 0)
     po = _make(Purchase, status)
     PurchaseLine.objects.create(purchase=po, item={'description': 'part'}, quantity={'active': 1, 'staged': 1})

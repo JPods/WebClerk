@@ -9,7 +9,6 @@ Never blocks a transaction. Only warns.
 from __future__ import annotations
 from typing import Dict, List, Optional
 from django.apps import apps as dj_apps
-from django.db import models
 import time
 
 
@@ -28,21 +27,6 @@ def _get_nested(d: dict, *keys, default=None):
     if result is _SENTINEL or result is None:
         return default
     return result
-
-
-def _open_order_backlog(customer_id: int, exclude_order_id: int = None) -> float:
-    """Sum of totals on a customer's open orders (validate_status.open_documents)."""
-    from apps.transactions.services.validate_status import open_documents
-    from common.json_lookups import totals_total
-    Order = dj_apps.get_model('transactions', 'Order')
-    qs = Order.objects.filter(
-        open_documents('order'),
-        customer_id=customer_id,
-    ).annotate(_total=totals_total()).exclude(_total__isnull=True)
-    if exclude_order_id:
-        qs = qs.exclude(pk=exclude_order_id)
-    agg = qs.aggregate(backlog=models.Sum('_total'))
-    return float(agg['backlog'] or 0)
 
 
 def check_credit_limit(
@@ -85,7 +69,8 @@ def check_credit_limit(
     financial = org.financial if isinstance(org.financial, dict) else {}
     limit = float(_get_nested(financial, 'customer', 'credit', 'limit', default=0) or 0)
     balance_due = float(_get_nested(financial, 'customer', 'balances', 'due', default=0) or 0)
-    open_orders = _open_order_backlog(customer_id, exclude_order_id=exclude_order_id)
+    from apps.transactions.services.order_exposure import open_orders_left
+    open_orders = float(open_orders_left([customer_id], exclude_order_id).get(customer_id, 0))
 
     total_exposure = balance_due + open_orders + float(new_amount)
     amount_over = max(0, total_exposure - limit) if limit > 0 else 0
