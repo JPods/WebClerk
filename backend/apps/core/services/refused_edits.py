@@ -16,7 +16,8 @@ PURPOSE = 'refused-edit'
 LOCKED_CODES = frozenset({
     'journalized', 'document_date_journalized', 'receipt_journalized', 'order_journalized', 'invoice_journalized',
     'gl_row_is_posted', 'cash_settled', 'cash_applied', 'document_locked', 'item_locked', 'full_bom_locked',
-    'workorder_complete', 'count_recorded', 'delete_refused', 'must_be_reversed', 'receipt_ended',
+    'workorder_complete', 'count_recorded', 'delete_refused', 'must_be_reversed', 'receipt_ended', 'invoice_ended',
+    'receipts_first', 'cannot_go_back', 'order_has_invoices', 'workorder_undone', 'workorder_ended',
 })
 #: Keys of a payload that name the record or the request, not a field to change.
 _NOT_FIELDS = ('id', 'model_name', 'version')

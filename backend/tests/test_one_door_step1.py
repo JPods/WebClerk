@@ -9,6 +9,7 @@
 """
 import pytest
 
+from apps.core.services.door import Refused
 from apps.transactions.models.hard_delete import JournalizedDeleteRefused
 
 pytestmark = pytest.mark.django_db
@@ -73,8 +74,10 @@ def test_reconciled_cash_cannot_be_deleted():
     cash = Cash.objects.create(type='cash-in', amount=10)
     Cash.objects.filter(pk=cash.pk).update(reconciled=True)
     cash.refresh_from_db()
-    with pytest.raises(JournalizedDeleteRefused, match='reconciled'):
+    with pytest.raises(Refused, match='reconciled'):
         cash.delete()
+    with pytest.raises(JournalizedDeleteRefused, match='reconciled'):
+        Cash.objects.filter(pk=cash.pk).delete()
 
 
 def test_a_save_naming_its_fields_writes_the_version():

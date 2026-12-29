@@ -38,8 +38,9 @@ TERMINAL = {'complete', 'canceled', 'paid', 'void'}
 GONE = ('void', 'delete', 'canceled')
 
 #: A document ends in one of two ways, and these are the words for each, as a person or an import may spell them.
-#: NEGATING: it did not happen. Refused once its goods are in or it is journalized (Bill, Q834; reversal.py); a receipt at
-#: one is not journalized (journal_blocks), and goods are not received for a purchase or workorder at one.
+#: NEGATING: it did not happen. Refused once it is journalized (Bill, Q849; reversal.py). Until then the document gives back
+#: what it did and is worth nothing (ended.py). One that ended is not journalized (journal_blocks), and goods are not received
+#: for a purchase or workorder at one.
 NEGATING = frozenset({*GONE, 'cancelled', 'voided', 'deleted', 'rejected', 'declined'})
 #: COMPLETING: it finished normally, and it still stands. Allowed on a purchase, receipt or workorder with its goods in.
 COMPLETING = frozenset({'complete', 'completed', 'closed', 'archived', 'expired', 'inactive'})

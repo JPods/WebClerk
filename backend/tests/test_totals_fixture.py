@@ -64,14 +64,16 @@ def line(n, qty, unit, *, cost=None, line_type='product', precision=2, pct=0, fl
 
 
 def case(name, model, lines, *, finance=None, tax=None, allocations=None, ship_via='',
-         customer_id=None, policy=None, services=None, exempt=False, settlement=None, stored=None):
+         customer_id=None, policy=None, services=None, exempt=False, settlement=None, stored=None, status=None):
     return {
         'name': name, 'model': model,
         'header': {'finance': finance or {}, 'tax': tax or {}, 'allocations': allocations or {},
-                   'ship_via': ship_via, 'customer_id': customer_id, 'totals': stored or {}},
+                   'ship_via': ship_via, 'customer_id': customer_id, 'totals': stored or {},
+                   **({'status': status} if status else {})},
         'lines': lines,
         'context': {'tax_policy': policy or {}, 'shipping_services': services or [],
-                    'customer_exempt': exempt, 'settlement': settlement or NO_SETTLEMENT},
+                    'customer_exempt': exempt, 'settlement': settlement or NO_SETTLEMENT,
+                    **({'worth_nothing': True} if status else {})},
     }
 
 
@@ -164,6 +166,10 @@ CASES = [
          settlement={'received': 120, 'adjusted': 0, 'settled': 120}),
     case('credit_memo_negative', 'invoice', [line(1, -2, 12.71, cost=8.97), line(2, 1, 0.37)], finance=TAX10),
     case('credit_memo_with_credit_state', 'invoice', [line(1, -1, 50)]),
+    case('ended_invoice_is_worth_nothing', 'invoice', [line(1, 4, 10, cost=6, ship=3), line(2, 1, 7, line_type='shipping')],
+         finance=TAX10, allocations={'shipping': 7, 'other': 2}, status='void'),
+
+    case('ended_receipt_is_worth_nothing', 'receipt', [line(1, 5, 10, side='buy')], allocations={'freight': 7, 'duty': 2}, status='canceled'),
 
     # ── Receipts: landed costs, the most cases (lead, 2026-11-08) ──
     case('landed_by_value_default', 'receipt',
@@ -209,7 +215,7 @@ CASES = [
 def _run(c):
     """compute_totals on a case, every outside lookup answered from its context."""
     ctx = c['context']
-    header = SimpleNamespace(pk=None, totals=c['header'].get('totals') or {},
+    header = SimpleNamespace(pk=None, status=c['header'].get('status', ''), totals=c['header'].get('totals') or {},
                              **{k: c['header'].get(k) for k in HEADER_KEYS})
     rows = [SimpleNamespace(pk=l['id'], **{k: l.get(k, True if k == 'is_active' else None) for k in LINE_KEYS})
             for l in c['lines']]

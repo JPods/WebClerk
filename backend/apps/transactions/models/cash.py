@@ -451,10 +451,11 @@ class Cash(HardDeleteOnly, BaseModel):
 
     @property
     def holds_money(self) -> bool:
-        """Money actually moved. An empty Cash (saved for its id), a failed or cancelled
-        one, and a card Cash not yet charged hold none: they credit no one's balance and
+        """Money actually moved. An empty Cash (saved for its id), a failed one, one
+        that ended (void, canceled: services/ended.py), and a card Cash not yet charged hold none: they credit no one's balance and
         cannot be applied. Manual cash (a check, cash in hand) holds what it says."""
-        if self.purpose == self.PAYSERVICE or self.status in ('failed', 'canceled'):
+        from apps.transactions.services.ended import is_ended
+        if self.purpose == self.PAYSERVICE or self.status == 'failed' or is_ended(self):
             return False
         if self.gateway and self.gateway != 'manual':
             return self.status not in self.UNSETTLED_GATEWAY_STATUSES

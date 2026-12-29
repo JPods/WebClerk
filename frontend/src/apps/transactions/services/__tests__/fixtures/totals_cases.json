@@ -4323,6 +4323,237 @@
    }
   },
   {
+   "name": "ended_invoice_is_worth_nothing",
+   "model": "invoice",
+   "header": {
+    "finance": {
+     "sales_tax_rate": 10
+    },
+    "tax": {},
+    "allocations": {
+     "shipping": 7,
+     "other": 2
+    },
+    "ship_via": "",
+    "customer_id": null,
+    "totals": {},
+    "status": "void"
+   },
+   "lines": [
+    {
+     "id": 101,
+     "line_number": 1,
+     "line_type": "product",
+     "quantity": {
+      "active": 4
+     },
+     "price": {
+      "unit": 10,
+      "precision": 2,
+      "discount_percent": 0,
+      "discount_amount": 0
+     },
+     "cost": {
+      "unit": 6,
+      "precision": 2,
+      "discount_percent": 0,
+      "discount_amount": 0,
+      "shipping": 3,
+      "handling": 0
+     },
+     "tax": null,
+     "physical": null,
+     "is_active": true
+    },
+    {
+     "id": 102,
+     "line_number": 2,
+     "line_type": "shipping",
+     "quantity": {
+      "active": 1
+     },
+     "price": {
+      "unit": 7,
+      "precision": 2,
+      "discount_percent": 0,
+      "discount_amount": 0
+     },
+     "cost": {
+      "unit": 0,
+      "precision": 2,
+      "discount_percent": 0,
+      "discount_amount": 0,
+      "shipping": 0,
+      "handling": 0
+     },
+     "tax": null,
+     "physical": null,
+     "is_active": true
+    }
+   ],
+   "context": {
+    "tax_policy": {},
+    "shipping_services": [],
+    "customer_exempt": false,
+    "settlement": {
+     "received": 0,
+     "adjusted": 0,
+     "settled": 0
+    },
+    "worth_nothing": true
+   },
+   "expect": {
+    "totals": {
+     "amount": 0.0,
+     "discount": 0.0,
+     "taxable": 0.0,
+     "tax": 0.0,
+     "shipping": 0.0,
+     "other": 0.0,
+     "finance_charge": 0.0,
+     "cost": 0.0,
+     "margin": 0.0,
+     "total": 0.0,
+     "margin_pc": 0.0,
+     "received": 0.0,
+     "adjusted": 0.0,
+     "balance": 0.0,
+     "cash_state": "paid"
+    },
+    "line_totals": [
+     {
+      "discounted_unit": 10.0,
+      "amount": 0.0,
+      "discount": 0.0,
+      "taxable": 0.0,
+      "tax_rate": 10.0,
+      "rate_source": "header",
+      "tax": 0.0,
+      "shipping": 0.0,
+      "other": 0.0,
+      "finance_charge": 0.0,
+      "cost": 0.0,
+      "margin": 0.0,
+      "total": 0.0
+     },
+     {
+      "amount": 0.0,
+      "discount": 0.0,
+      "taxable": 0.0,
+      "tax": 0.0,
+      "shipping": 0.0,
+      "other": 0.0,
+      "finance_charge": 0.0,
+      "cost": 0.0,
+      "margin": 0.0,
+      "total": 0.0
+     }
+    ]
+   }
+  },
+  {
+   "name": "ended_receipt_is_worth_nothing",
+   "model": "receipt",
+   "header": {
+    "finance": {},
+    "tax": {},
+    "allocations": {
+     "freight": 7,
+     "duty": 2
+    },
+    "ship_via": "",
+    "customer_id": null,
+    "totals": {},
+    "status": "canceled"
+   },
+   "lines": [
+    {
+     "id": 101,
+     "line_number": 1,
+     "line_type": "product",
+     "quantity": {
+      "active": 5
+     },
+     "price": null,
+     "cost": {
+      "unit": 10,
+      "precision": 2,
+      "discount_percent": 0,
+      "discount_amount": 0,
+      "shipping": 0,
+      "handling": 0
+     },
+     "tax": null,
+     "physical": null,
+     "is_active": true
+    }
+   ],
+   "context": {
+    "tax_policy": {},
+    "shipping_services": [],
+    "customer_exempt": false,
+    "settlement": {
+     "received": 0,
+     "adjusted": 0,
+     "settled": 0
+    },
+    "worth_nothing": true
+   },
+   "expect": {
+    "totals": {
+     "amount": 0.0,
+     "discount": 0.0,
+     "taxable": 0.0,
+     "tax": 0.0,
+     "shipping": 0.0,
+     "other": 0.0,
+     "finance_charge": 0.0,
+     "cost": 0.0,
+     "margin": 0.0,
+     "total": 0.0,
+     "margin_pc": 0.0,
+     "received": 0.0,
+     "adjusted": 0.0,
+     "balance": 0.0,
+     "cash_state": "paid",
+     "freight": 0.0,
+     "duty": 0.0,
+     "handling": 0.0,
+     "vat": 0.0,
+     "paid": 0.0,
+     "unallocated": {
+      "freight": 0.0,
+      "duty": 0.0,
+      "handling": 0.0,
+      "vat": 0.0
+     }
+    },
+    "line_totals": [
+     {
+      "discounted_unit": 10.0,
+      "amount": 0.0,
+      "discount": 0.0,
+      "taxable": 0.0,
+      "tax_rate": 0.0,
+      "rate_source": "costs-not-taxed",
+      "tax": 0.0,
+      "shipping": 0.0,
+      "other": 0.0,
+      "finance_charge": 0.0,
+      "cost": 0.0,
+      "landed": {
+       "freight": 0.0,
+       "duty": 0.0,
+       "handling": 0.0,
+       "vat": 0.0
+      },
+      "margin": 0.0,
+      "total": 0.0
+     }
+    ]
+   }
+  },
+  {
    "name": "landed_by_value_default",
    "model": "receipt",
    "header": {

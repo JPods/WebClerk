@@ -175,10 +175,14 @@ def test_a_deferred_invoice_posts_from_its_needed_date(admin):
 
 
 @pytest.mark.parametrize('status', ['void', 'canceled', 'delete'])
-def test_goods_a_workorder_moved_post_though_it_ended(admin, status):
-    """One ended before Q834, which can no longer be done: it posts what moved, and its status stays."""
+def test_a_workorder_that_ended_is_held_and_released_posts(admin, status):
+    """One that ends gives its goods back, so it posts nothing (Bill, 2026-12-29). One that ended before that and still holds them is set
+    back to released, as the refusal says, and posts what moved."""
     doc = _document('workorder', status)
-    assert _post(admin, 'workorder', doc)['created'] == 2 and doc.dt_journaled and doc.status == status
+    refused = _refused(admin, 'workorder', doc)
+    assert refused.code == 'journal_held' and 'set its status to released' in refused.message
+    type(doc).objects.filter(pk=doc.pk).update(status='released')
+    assert _post(admin, 'workorder', doc)['created'] == 2 and doc.dt_journaled
 
 
 @pytest.mark.parametrize('status', [*sorted(NEGATING), ' Void '])

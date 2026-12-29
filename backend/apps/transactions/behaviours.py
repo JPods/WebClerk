@@ -19,7 +19,7 @@ from typing import Any, Dict, List
 
 from apps.core.services.behaviours import HookContext, ModelBehaviour, register
 from apps.core.services.door import Refused
-from apps.transactions.services import reversal
+from apps.transactions.services import ended, reversal
 from apps.transactions.services.party_fill import take_company_blocks, take_party, take_party_from, take_exchange_rate
 from apps.transactions.services.reprice import reprice_lines
 from apps.transactions.services.browser_totals import check_preview
@@ -190,9 +190,10 @@ class OrderBehaviour(DocumentBehaviour):
 class InvoiceBehaviour(DocumentBehaviour):
     """An invoice records the margin it lost against its order and quote, and the
     discount it gave away. Both replace their earlier record, so a re-save is safe. It says
-    which items its lines take below zero stock."""
+    which items its lines take below zero stock. A journalized one is reversed and not ended (Q849)."""
 
     def before_save(self, ctx: HookContext) -> None:
+        reversal.before(ctx)
         super().before_save(ctx)
         ctx.messages.extend(stock_warnings(ctx.data.get('lines') or []))
 
@@ -206,22 +207,25 @@ class InvoiceBehaviour(DocumentBehaviour):
             from apps.transactions.services.fulfillment.packages import follow_invoice
             ctx.messages.extend(follow_invoice(ctx.obj))
 
-
-class PurchaseBehaviour(DocumentBehaviour):
-    """A purchase whose goods came in keeps its parent, and is reversed and not ended (Q834)."""
-
     def judge_stored(self, ctx: HookContext) -> None:
         reversal.refuse_moved(ctx)
         reversal.refuse_hidden(ctx)
         reversal.refuse_ended(ctx)
 
 
+class PurchaseBehaviour(DocumentBehaviour):
+    """A purchase whose goods came in keeps its parent, and its receipts end before it does (Q834)."""
+
+    def judge_stored(self, ctx: HookContext) -> None:
+        reversal.refuse_moved(ctx)
+        reversal.refuse_hidden(ctx)
+
+
 class WorkOrderBehaviour(DocumentBehaviour):
-    """A workorder whose work was done, or whose goods were received, is reversed and not ended (Q834)."""
+    """A workorder whose work was done is not hidden, and one that is journalized is not ended (Q834)."""
 
     def judge_stored(self, ctx: HookContext) -> None:
         reversal.refuse_hidden(ctx)
-        reversal.refuse_ended(ctx)
 
 
 class CashBehaviour(ModelBehaviour):
@@ -309,6 +313,8 @@ class CashBehaviour(ModelBehaviour):
             raise Refused(400, 'not_a_bank_item',
                           f'Cash {ctx.obj.pk} is a {ctx.obj.method}: an adjustment, not money that reached the bank. '
                           f'It is never reconciled; reconcile the cash it adjusts.', {'method': ctx.obj.method})
+        if ctx.is_update and 'status' in ctx.changed and ended.is_ended(ctx.obj):
+            reversal.refuse(ctx.obj, reversal.word(ctx.obj.status))
         if ctx.is_update and ctx.obj.dt_journaled and (ctx.changed - self.AFTER_JOURNAL):
             locked = sorted(ctx.changed - self.AFTER_JOURNAL)
             raise Refused(409, 'journalized',
@@ -324,7 +330,12 @@ class CashBehaviour(ModelBehaviour):
                           f'Cash {ctx.obj.pk} is applied to {on}: its {", ".join(moved)} cannot change while it is. '
                           f'Unapply it first, change it, and apply it again.',
                           {'fields': moved, 'applications': [p.pk for p in standing]})
-        settled = ctx.changed & self.SETTLED_FIELDS - self._let_go(ctx)
+        # A cancel is no edit of what moved: it takes the money back off what it paid (services/ended.py says when it may).
+        # Set back, one that no card was charged for holds its money again, on account.
+        manual = (ctx.obj.gateway or 'manual') == 'manual'
+        ends = (frozenset({'status'}) if ended.is_ended(ctx.obj) or (manual and reversal.word(ctx.was.get('status')) in reversal.NEGATING)
+                else frozenset())
+        settled = ctx.changed & self.SETTLED_FIELDS - self._let_go(ctx) - ends
         if ctx.is_update and settled and self._settled(ctx.obj):
             raise Refused(409, 'cash_settled',
                           f'Cash {ctx.obj.pk} has been charged or applied; '
@@ -363,8 +374,8 @@ class ReceiptBehaviour(LockableBehaviour):
     accepted and Alice is told (Bill, 2026-09-27, "accept and flag"). So a receipt carries no
     transfer check; after the save, each purchase line received past its active is flagged.
     It takes its vendor's terms and bill-to like every document (party_fill), and one locked by
-    hand refuses what an invoice's lock stops (LockableBehaviour). One whose goods came in, or that is
-    posted, is reversed and not ended (Q834, services/reversal.py)."""
+    hand refuses what an invoice's lock stops (LockableBehaviour). One that is journalized is reversed and
+    not ended (Q834, services/reversal.py); one that is not gives its goods back (services/ended.py)."""
     MADE_IN_NEEDS = ('customer', 'vendor')
 
     SIGNALS = {'_totals_preview': dict, '_party_from': dict}

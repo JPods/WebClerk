@@ -115,8 +115,10 @@ def test_an_item_change_moves_the_count_when_it_is_written(item):
 
 @pytest.mark.parametrize('status', ['complete', 'canceled'])
 def test_a_closed_purchase_counts_nothing_and_stays_so(item, status):
+    """One with goods in is closed as complete: it is not canceled while its receipt stands (Q834)."""
     line = _buy(item, 24)
-    _receive(line, item, 4)
+    if status == 'complete':
+        _receive(line, item, 4)
     close_transaction('purchase', line.purchase_id, reason='test', acted_by='test', status=status)
     assert _on_po(item) == 0
     _refresh_keywords(PurchaseLine.objects.get(pk=line.pk))

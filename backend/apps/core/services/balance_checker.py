@@ -50,9 +50,11 @@ shares the writer's bug and reports clean: that is how the AP sign error survive
   the scrub that already runs, so a person sets the cost or leaves a true 0. It is data to
   fix and not an imbalance: such a finding does not make ``balanced`` false (ADVISORY).
 
-- **Receipts and workorders that ended and still stand** (``check_ended_documents``): void, canceled or marked
-  delete, though their goods moved or they are posted. They can no longer be ended so (Bill, Q834); these are from
-  before, for a person to reverse. Advice: the books hold what moved.
+- **Documents that ended and still stand** (``check_ended_documents``): void, canceled or marked delete, though
+  they are posted, or their goods, value or money never went back (services/ended.py). They can no longer end so
+  (Bill, Q849); these are from before. Goods that moved are advice; a figure that still counts is an imbalance.
+- **The ledger is its documents** (``check_ledger_is_its_documents``): what a customer's or vendor's ledger rows
+  hold is their unpaid balances less their payments not yet applied, and no row stands for a record that is gone.
 - **Packages** (``check_packages``): each names an order and an invoice that are there, and no order
   line has more in its packages than was ordered. A missing invoice is advice, and so is more in packages
   unless more was invoiced than ordered too.
@@ -438,6 +440,42 @@ def check_ledger_rows(org_id=None) -> list:
     return findings
 
 
+def check_ledger_is_its_documents(org_id=None) -> list:
+    """The ledger carries, and has no weight of its own (Bill, 2026-12-29: "ledgers for a customer should exactly match that customer's
+    unapplied payments and unpaid invoices"). For each customer, and each vendor on the payable side: the rows of invoices, of receipts and
+    of cash against the balances and the money left to apply on those records (``ledger.account``); and each row whose record is gone
+    (``ledger.no_record``). check_ledger_rows reads the same document by document, against its instalments, and a record that has ended and
+    still has a row is check_ended_documents'."""
+    from apps.accounts.services.terms_ledger import cash_account_of
+    Ledger = dj_apps.get_model('accounts', 'Ledger')
+    findings = []
+    for name, key, party, worth in (('Invoice', 'invoice_id', 'customer_id', 'unpaid invoices'), ('Receipt', 'parent_id', 'vendor_id', 'unpaid receipts'),
+                                    ('Cash', 'parent_id', None, 'payments not yet applied')):
+        label, expect, live = name.lower(), defaultdict(Decimal), set()
+        for doc in dj_apps.get_model('transactions', name).objects.select_related(*(('invoice',) if name == 'Cash' else ())).order_by('pk'):
+            live.add(doc.pk)
+            if name == 'Receipt' and not doc.vendor_id:
+                continue                    # owed to nobody yet: no row (expected_ledger_rows)
+            if name != 'Cash':
+                expect[getattr(doc, party)] += _d((doc.totals or {}).get('balance'))
+            elif account := cash_account_of(doc, doc.invoice):
+                expect[account[1]] += _d(doc.signed_available) * (1 if account[0] == 'AP' else -1)      # record_cash's sign
+        have = defaultdict(Decimal)
+        for pk, org, doc_id, value in Ledger.objects.filter(model_name=label).order_by('pk').values_list('pk', 'org_id', key, 'value_available'):
+            have[org] += _d(value)
+            if doc_id not in live and not (org_id and org != int(org_id)):
+                findings.append(_finding(
+                    'ledger.no_record', 'ledger', pk, f"ledger row {pk} holds {_d(value):.2f} for {label} {doc_id}, which is gone. A row "
+                    f"stands only for a record: run manage.py rebuild_invoice_ledgers, which removes it.", field='value_available', have=_d(value), expect=0))
+        for org in sorted({*expect, *have}, key=lambda o: o or 0):
+            if abs(have[org] - expect[org]) <= TOLERANCE or (org_id and org != int(org_id)):
+                continue
+            findings.append(_finding(
+                'ledger.account', 'org', org, f"{f'org {org}' if org else 'no org'}: the ledger holds {have[org]:.2f} for {label}, and its {worth} come to "
+                f"{expect[org]:.2f}.", field='ledger.value_available', have=have[org], expect=expect[org]))
+    return findings
+
+
 def check_cash_row_orgs(org_id=None) -> list:
     """Cash that names no customer, whose ledger row is not on the org its invoice puts it on: an
     invoice that changed hands without its cash following. The row is an echo: it is made again from
@@ -566,7 +604,7 @@ def check_cash(org_id=None) -> tuple[list, dict]:
         return set(qs.values_list(field, flat=True).distinct())
 
     findings = (check_cash_available(org_id) + check_refund_entries(org_id) + check_document_settlement(org_id)
-                + check_ledger_rows(org_id) + check_cash_row_orgs(org_id) + check_stored_balances(org_id))
+                + check_ledger_rows(org_id) + check_ledger_is_its_documents(org_id) + check_cash_row_orgs(org_id) + check_stored_balances(org_id))
     if not org_id:
         findings += check_orphan_applications()
     customers = ids(Invoice.objects, 'customer_id') | ids(Cash.objects, 'customer_id')
@@ -639,11 +677,13 @@ def check_gl_inventory() -> tuple[list, dict]:
 COST_LINE_DOCUMENTS = ('purchase', 'order', 'quote', 'workorder')
 #: Checks that list data for the users to fix and are no imbalance of the books. A ledger-sync left
 #: open says only that a refresh was not confirmed; a figure that is wrong is its own finding.
-ADVISORY = frozenset({'document.ended_but_standing', 'gl.manual_inventory_entry', 'line_cost_zero', 'package.invoice_missing', 'package.more_than_ordered', 'pending.ledger_sync'})
+ADVISORY = frozenset({'document.ended_but_moved', 'document.ended_but_standing', 'gl.manual_inventory_entry', 'line_cost_zero', 'package.invoice_missing', 'package.more_than_ordered', 'pending.ledger_sync'})
 
 
 def check_ended_documents() -> tuple[list, dict]:
-    """Receipts, purchases and workorders that have ended whose goods or entries stand (services/reversal.py)."""
+    """Documents that have ended and stand in the GL, or have goods in on a receipt (services/reversal.py), and those that ended
+    before an ended one gave back what it did, and still hold it (services/ended.py)."""
+    from apps.transactions.services.ended import still_counted
     from apps.transactions.services.reversal import ended_but_standing
     from apps.transactions.services.validate_status import NEGATING, word
     findings = [_finding('document.ended_but_standing', row._meta.model_name, row.pk,
@@ -651,6 +691,13 @@ def check_ended_documents() -> tuple[list, dict]:
                 for row, why in ended_but_standing()
                 for said, back, field in [(f'is {row.status}', 'Set its status back to released', 'status') if word(row.status) in NEGATING
                                           else ('is not active, so no window opens it', 'Have whoever keeps the database set is_active on it', 'is_active')]]
+    for found in still_counted():
+        row, kind = found['document'], found['document']._meta.model_name
+        findings.append(_finding(
+            'document.ended_but_counted' if found['have'] else 'document.ended_but_moved', kind, row.pk,
+            f"{kind} {row.ida or row.pk} is {row.status} and not journalized, but it still counts: {found['what']}. Set its status to "
+            f"planned and save, then set it back to {word(row.status)} and save: then it gives back what it did and is worth nothing. Or delete it.",
+            ida=row.ida, field='status', have=found['have'], expect=0))
     return findings, {'found': len(findings)}
 
 

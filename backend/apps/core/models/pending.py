@@ -522,6 +522,7 @@ class Pending(CoreModel):
         What happened is written to changes['consumed'] and the line's event: its cost of goods.
         """
         from decimal import Decimal
+        from django.core.exceptions import ValidationError
         from apps.products.services.inventory.inventory_layers import (
             _get_item_avg_cost, consume_by_item_method, create_layer, give_back,
             recalc_average_cost, settle_deficit)
@@ -573,6 +574,22 @@ class Pending(CoreModel):
                 qty -= take
             return qty
 
+        def _take_back(qty, layer_id):
+            """Exactly what this line put in a layer comes off it, or nothing is changed."""
+            nonlocal cost
+            layer = InventoryLayer.objects.select_for_update(nowait=True).select_related('warehouse').get(pk=layer_id)
+            if Decimal(str(layer.remaining_qty())) < qty:
+                raise ValidationError({'layer': f'Pending {self.pk} would take {qty} back off layer {layer_id}, which holds '
+                                                f'{layer.remaining_qty()}'})
+            layer.mark_issue(qty)
+            layer.save(update_fields=['quantity', 'dt_modified', 'version'])
+            InventoryMovement.objects.create(
+                item_id=item_id, warehouse=layer.warehouse, inventory_layer=layer, site_code=layer.warehouse.site_code,
+                movement_type=InventoryMovement.MOVEMENT_ISSUE, quantity=-qty, reason=reason, parent_model=doc_type, parent_id=doc_id)
+            unit = Decimal(str((layer.cost or {}).get('landed') or 0))
+            layers.append({'layer_id': layer_id, 'qty': float(qty), 'unit_cost': float(unit)})
+            cost += qty * unit
+
         for spec in specs:
             # The line as it stands, or — deleted before this applied — the history it carried.
             history = live or spec.get('history') or []
@@ -598,7 +615,22 @@ class Pending(CoreModel):
                         cost += take * unit
                         qty -= take
                 spec = {**spec, 'consume': float(qty), 'layer_id': None}
-            if spec.get('found') or spec.get('build'):
+            if spec.get('undo'):
+                # A workorder that ends: each layer this line moved goes back as it was (services/ended.py).
+                if spec['undo']['short']:
+                    settled += Decimal(str(spec['undo']['short']))
+                    settle_deficit(item_id, settled, source_pending_id=self.pk)
+                for held in spec['undo']['layers']:
+                    qty = Decimal(str(held['qty']))
+                    if qty < 0:
+                        _take_back(-qty, held['layer_id'])
+                        continue
+                    g = give_back(item_id, [held], qty, reason=reason, parent_model=doc_type, parent_id=doc_id)
+                    if g['unplaced']:
+                        raise ValidationError({'layer': f"Pending {self.pk} would give {qty} back to layer {held['layer_id']}, which is gone"})
+                    layers += g['layers']
+                    cost += Decimal(str(g['cost']))
+            elif spec.get('found') or spec.get('build'):
                 # Found stock (a count) or a made item (a build's + line): a layer of the line's
                 # own at the unit cost the door worked out — for a build, what its parts consumed.
                 flag = 'found' if spec.get('found') else 'build'

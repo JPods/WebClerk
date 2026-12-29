@@ -118,11 +118,12 @@ def test_a_journalized_workorder_is_frozen(admin, bike):  # noqa: F811
     assert _stock(bike) == held and GlJournal.objects.count() == rows and posted.lines.count() == 4
 
 
-def test_a_completed_workorder_not_yet_journalized_says_the_same(admin, bike):  # noqa: F811
+def test_a_completed_workorder_not_yet_journalized_keeps_its_lines(admin, bike):  # noqa: F811
+    """It may be ended, which undoes its work (test_a_document_that_ends_gives_back_what_it_did.py)."""
     wo, line = _wo(bike['bike'], 2)
     _run('expand', wo, line_id=line.pk, depth=1)
     _run('complete', wo)
-    ways = {'workorder_complete': {'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': 3}}]}, 'must_be_reversed': {'status': 'void'}}
+    ways = {'workorder_complete': {'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': 3}}]}}
     for code, change in ways.items():
         with pytest.raises(Refused) as refused:
             save_record(admin, {'id': wo.pk, **change}, model_key='workorder')

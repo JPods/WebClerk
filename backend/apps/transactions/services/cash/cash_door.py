@@ -301,8 +301,7 @@ def _refuse_if_cash_points_here(instance, kind: str) -> None:
     the money survives a delete that gets this far, but the user is told first."""
     from apps.transactions.models import Cash
 
-    field = {'invoice': 'invoice_id', 'receipt': 'receipt_id', 'purchase': 'purchase_id'}[kind]
-    rows = list(Cash.objects.filter(**{field: instance.pk}).values_list('pk', flat=True)[:10])
+    rows = list(Cash.objects.filter(**{f'{kind}_id': instance.pk}).values_list('pk', flat=True)[:10])
     if rows:
         listed = ', '.join(f'#{pk}' for pk in rows)
         raise CashDoorError(
@@ -312,11 +311,10 @@ def _refuse_if_cash_points_here(instance, kind: str) -> None:
 
 
 def _on_document_delete(sender, instance, **kwargs):
-    """An invoice or receipt with money against it refuses to be deleted (Bill, 2026-09-22).
-    With nothing applied, its queued applications are closed and it goes."""
+    """An invoice or receipt gave its money back to the payment before this (services/ended.py; Bill, 2026-12-29). One deleted
+    in a queryset did not, and refuses while money is on it. Its queued applications are closed and it goes."""
     kind = sender._meta.model_name
     _refuse_if_paid(instance, kind)
-    _refuse_if_cash_points_here(instance, kind)
     result = _unwind(target=instance, reason=f'{kind} {instance.pk} deleted')
     logger.info("%s %s deleted: %s applications reversed, %s queued closed",
                 kind, instance.pk, result['reversed'], result['closed'])

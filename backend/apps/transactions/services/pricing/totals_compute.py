@@ -446,6 +446,7 @@ def compute_totals(header, lines, model_name: str) -> Dict[str, Any]:
     Returns {'totals', 'line_totals': {pk: {...}}, 'tax_decisions', 'is_exempt',
     'header_rate', 'jurisdiction', 'lines_recalculated'}. ``totals`` is not validated.
     """
+    from apps.transactions.services.ended import is_worth_nothing
     is_sell = is_sell_side(model_name)
     # An inactive line is not part of the document (recheck 2). There is no deleted
     # line: a deleted line is gone (Bill, 2026-09-22).
@@ -642,6 +643,10 @@ def compute_totals(header, lines, model_name: str) -> Dict[str, Any]:
             t['taxable'] += t['shipping']
         t['margin'] = t['amount'] - t['cost'] if is_sell else Decimal(0)
         t['total'] = t['amount'] + t['tax'] + t['shipping'] + t['other'] + t['finance_charge']
+    if is_worth_nothing(header, model_name):       # its shipping and charges too, which have no quantity to take off
+        for t in line_totals.values():
+            t.update(dict.fromkeys(LINE_TOTAL_KEYS, Decimal(0)))
+        landed, unallocated = dict.fromkeys(landed, Decimal(0)), dict.fromkeys(unallocated, Decimal(0))
 
     # ── The document: Σ of its lines ──────────────────────────────────
     doc = {k: sum((t[k] for t in line_totals.values()), Decimal(0)) for k in LINE_TOTAL_KEYS}

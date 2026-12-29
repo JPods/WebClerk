@@ -117,14 +117,14 @@ def test_a_journalized_receipt_line_is_not_corrected():
     assert _stock(item) == (7, 7, 3)
 
 
-def test_a_received_line_and_its_receipt_cannot_be_deleted():
+def test_a_received_line_cannot_be_deleted_and_its_receipt_gives_the_goods_back():
     from apps.transactions.models.hard_delete import JournalizedDeleteRefused
     item, line, _ = _received(qty=7, ordered=10)
     with pytest.raises(JournalizedDeleteRefused, match='count workorder'):
         line.delete()
-    with pytest.raises(Refused, match='set received to 0 on each line'):      # how it is reversed (Q834)
-        line.receipt.delete()
     assert _stock(item) == (7, 7, 3)
+    line.receipt.delete()                                                     # not journalized (Bill, 2026-12-29)
+    assert _stock(item) == (0, 0, 10)
 
 
 def test_a_planned_line_may_leave_a_partly_received_receipt():
