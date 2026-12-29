@@ -327,9 +327,10 @@ def test_the_line_survives_a_form_that_was_open(ann):
     opened = invoice.version
     _answer(_send(ann, invoice))
     emailed, = _notes(invoice)
-    mine = {'user': 'Ann', 'mgs': 'typed while open', 'time': 't1', 'user_id': ann.pk}
-    out = save_record(actor, {'id': invoice.pk, 'version': opened, 'comments': {'public': [first, mine]}}, model_key='invoice')
+    out = save_record(actor, {'id': invoice.pk, 'version': opened, 'comments': {'public': [first, {'mgs': 'typed while open'}]}}, model_key='invoice')
     invoice.refresh_from_db()
+    mine = invoice.comments['public'][1]
+    assert (mine['mgs'], mine['user'], mine['user_id']) == ('typed while open', 'Ann', ann.pk)
     assert invoice.comments['public'] == [first, mine, emailed] and any('was emailed' in m for m in out.messages)
     # Read again and saved again, it keeps its place and is there once; nobody changes it or takes it out.
     bare = {k: emailed[k] for k in ('user', 'mgs', 'time', 'user_id')}
