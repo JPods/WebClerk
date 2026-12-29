@@ -136,8 +136,6 @@ for _kind in ('invoice', 'workorder', 'cash'):
     TRANSITIONS[_kind][NO_JOURNAL] = [s for s in ('planned', 'released', 'in-progress', 'complete', 'canceled')
                                       if s in TRANSITIONS[_kind]]
 
-#: Where a document has moved on and is not brought back, beside what TRANSITIONS says.
-MOVED_ON = TERMINAL | set(GONE) | {'converted', 'partial'}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -363,13 +361,9 @@ def _check_preconditions(instance, model_type: str, from_status: str, to_status:
 
 def may_move(model_type: str, from_status: str, to_status: str) -> bool:
     """Whether the lifecycle lets a document go from one status to the other (TRANSITIONS); staying
-    where it is moves nothing. A blank or unlisted status never refuses."""
-    if from_status == to_status:
-        return True
-    start = from_status or 'new'            # no status yet is where a document starts (Q823)
-    named = TRANSITIONS.get(model_type, {}).get(start)
-    # A word of the company's own is in no table: only a status that says it moved on refuses.
-    return start not in MOVED_ON if named is None else to_status in named
+    where it is moves nothing. No status yet is where a document starts, so a missing one refuses nothing
+    (Bill, Q823); a status that is there and is not listed (rejected, closed on an order) does."""
+    return from_status == to_status or to_status in TRANSITIONS.get(model_type, {}).get(from_status or 'new', ())
 
 
 def validate_transition(
