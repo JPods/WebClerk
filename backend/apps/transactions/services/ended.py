@@ -220,7 +220,7 @@ def _line_that_stays(document, line) -> str:
     """Why this line's move cannot be taken back exactly, or ''."""
     from apps.core.models.pending import DEFICIT_PURPOSE, Pending
     from apps.products.models import InventoryLayer
-    from apps.transactions.services import line_serials
+    from apps.transactions.services import inventory_adjustment, line_serials
     kind = document._meta.model_name
     if kind in COMMITS and kind != 'workorder':
         return ''
@@ -235,6 +235,9 @@ def _line_that_stays(document, line) -> str:
             return (f'serial number{"s" if len(moved_on) > 1 else ""} {units} moved on after this receipt received '
                     f'{"them" if len(moved_on) > 1 else "it"}, so {"they" if len(moved_on) > 1 else "it"} cannot be taken off it. Keep this '
                     f'receipt, and correct the stock with an inventory adjustment (a count workorder).')
+        restated = inventory_adjustment.gave_new_cost(line) if _number(line.quantity) > 0 else ''
+        if restated:
+            return restated
         if line.inventory_layer_id and _number(line.quantity) > 0:
             put = {line.inventory_layer_id: _number(line.quantity)}
     else:

@@ -532,6 +532,15 @@ def reconcile_receipt_layers(receipt) -> None:
             if all(round(float(held.get(k) or 0), 4) == round(float(landed.get(k) or 0), 4)
                    for k in ('unit_po', *LANDED_COMPONENTS)):
                 continue
+            # Its stock is no longer in the layer it made: an adjustment gave it a new cost (Bill, Q862: no re-cost after that).
+            # Re-costing the empty layer would post the receipt at one cost and leave the stock at another.
+            from apps.core.services.door import Refused
+            from apps.transactions.services.inventory_adjustment import gave_new_cost
+            restated = gave_new_cost(line)
+            if restated:
+                raise Refused(409, 'cost_restated', f'Not saved, and nothing was changed. Receipt {receipt.ida or receipt_id}, line '
+                              f'{line.line_number or line.pk}: its cost cannot be changed, because {restated}',
+                              {'line_id': line.pk, 'receipt_id': receipt_id})
             _write(line, item_id, {}, reason='cost changed',
                    layer={'layer_id': line.inventory_layer_id, 'line_id': line.pk, 'recost': True})
 

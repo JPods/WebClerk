@@ -56,6 +56,27 @@ def _item_id(line) -> Optional[int]:
     return line_item_id(line)
 
 
+def gave_new_cost(receipt_line) -> str:
+    """Why a receipt line's cost and its receiving now stand, or ''. Bill, Q862 (2026-12-29): after an inventory adjustment has given
+    stock a new cost, its receipt may not be re-costed or canceled. The adjustment moved the goods to a layer of its own at the new
+    cost (complete: takes_over), which carries the receipt line as its parent; the line still names the layer it made, now empty.
+    Canceling the receipt (ended.py) and changing its cost (line_door.reconcile_receipt_layers) both ask here."""
+    from apps.products.models.inventory_layer import InventoryLayer, InventoryMovement
+    from apps.transactions.models import WorkOrderLine
+    if not receipt_line.pk or not receipt_line.inventory_layer_id:
+        return ''
+    took_over = list(InventoryLayer.objects.filter(parent_model='receiptline', parent_id=receipt_line.pk)
+                     .exclude(pk=receipt_line.inventory_layer_id).order_by('-pk').values_list('pk', flat=True))
+    if not took_over:
+        return ''
+    line_id = (InventoryMovement.objects.filter(inventory_layer_id__in=took_over, parent_model='workorderline')
+               .order_by('-pk').values_list('parent_id', flat=True).first())
+    line = WorkOrderLine.objects.select_related('workorder').filter(pk=line_id).first() if line_id else None
+    named = f'inventory adjustment {line.workorder.ida or line.workorder.pk}' if line else 'an inventory adjustment'
+    return (f'the stock it received was given a new cost by {named}, so the receipt no longer holds it at its own cost. Correct the '
+            f'stock or its cost with another inventory adjustment.')
+
+
 def _is_restate(line) -> bool:
     return getattr(line, 'line_type', None) == RESTATE
 
