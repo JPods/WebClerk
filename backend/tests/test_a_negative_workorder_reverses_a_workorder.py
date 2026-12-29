@@ -156,21 +156,51 @@ def test_a_full_bom_with_scrap_is_taken_apart(bike):
     _clean()
 
 
-def test_what_is_not_on_hand_cannot_be_taken_back(bike):
-    wo = _built(bike['bike'])
-    used, line = _wo(_item('Tandem'), 1)                                 # 3 bikes used in another build
+def _three_used(bike):
+    """3 bikes used in another build: 7 of the 10 are on hand."""
+    used, line = _wo(_item('Tandem'), 1)
     WorkOrderLine.objects.create(workorder=used, line_type='consume', item={'item_id': bike['bike'].pk},
                                  item_fk_id=bike['bike'].pk, quantity={'active': 3})
     _run('complete', used)
+    _run('journalize', used)
+
+
+def test_what_is_on_hand_is_taken_back_and_the_rest_is_said(admin, bike):  # noqa: F811
+    """Q845: "allow only the quantity on hand and inform the user." 10 asked, 7 there: 7 go, with 14 wheels, 7 seats, 3.5 h."""
+    wo = _built(bike['bike'])
+    _three_used(bike)
     back, line = _negative(bike['bike'], -10, of=wo)
-    _run('expand', back, line_id=line.pk, depth=1)
+    said = _done(back, line)['messages']
+    assert said[0].startswith('BIKE: asked 10, 7 on hand, took back 7; 3 not reversed.') and len(said) == 1
+    assert all(means in said[0] for means in ('Adjust Inventory', 'Value Found Stock', 'manual journal entry'))
+    assert {l.item_fk_id: l.quantity['active'] for l in back.lines.all()} == {
+        bike['bike'].pk: -7, bike['wheel'].pk: 14, bike['seat'].pk: 7, bike['labor'].pk: 3.5}
+    assert _stock(bike)['bike'] == (0, 0, 0) and _stock(bike)['wheel'][0] == 34 and _stock(bike)['seat'][0] == 17
+    assert any('asked 10, 7 on hand, took back 7; 3 not reversed.' in c['mgs'] for c in back.comments['process'])
+    rest, line = _negative(bike['bike'], -3, of=wo)
+    _run('expand', rest, line_id=line.pk, depth=1)
     held = _stock(bike)
-    refused = _refused('complete', back, 'made_units_gone')
-    assert 'takes back 10 and 7 are on hand, 3 short' in refused.message and refused.details['short'] == 3
-    assert _stock(bike) == held
-    seven, line = _negative(bike['bike'], -7, of=wo)
-    _done(seven, line)
-    assert _q(bike['bike']) == 0
+    refused = _refused('complete', rest, 'made_units_gone')
+    assert 'asked 3, none on hand' in refused.message and 'Adjust Inventory' in refused.message and _stock(bike) == held
+    # someone with the authority puts them on hand by a count; then the rest is taken back, and no more than was made
+    from tests.test_stock_count_workorder import _count_wo
+    WorkOrderLine.objects.create(workorder=_count_wo(), line_type='count', item={'item_id': bike['bike'].pk},
+                                 item_fk_id=bike['bike'].pk, quantity={'active': 5}, cost={'unit': 31.8})
+    assert _q(bike['bike']) == 5
+    _run('complete', rest)
+    assert _q(bike['bike']) == 2 and _stock(bike)['wheel'][0] == 40 and _stock(bike)['seat'][0] == 20
+    more, line = _negative(bike['bike'], -1, of=wo)
+    _run('expand', more, line_id=line.pk, depth=1)
+    _refused('complete', more, 'more_than_made')
+
+
+def test_by_hand_too_only_what_is_on_hand_and_its_parts_in_proportion(bike):
+    _built(bike['bike'])
+    _three_used(bike)
+    wo, said = _by_hand(bike['bike'], -10, (bike['wheel'], 20))
+    assert said[0].startswith('BIKE: asked 10, 7 on hand, took back 7; 3 not reversed.')
+    assert said[1].startswith('Takes 7 BIKE worth 222.60 out of stock. Returns 14 WHEEL worth 126.00.')
+    assert _stock(bike)['bike'] == (0, 0, 0) and _stock(bike)['wheel'][0] == 34
 
 
 def _by_hand(item, qty, *parts):
