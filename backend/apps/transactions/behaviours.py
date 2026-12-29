@@ -252,6 +252,13 @@ class CashBehaviour(ModelBehaviour):
         from apps.transactions.services.cash.cash_pending import ADJUSTMENT_METHODS
         return (cash.method or '') in ADJUSTMENT_METHODS
 
+    def before_delete(self, ctx: HookContext) -> None:
+        """Deleting a Cash takes its money off what it paid (cash_door), so a document locked by hand is unlocked
+        first, as for an unapply (Q820)."""
+        from apps.transactions.services.cash.unapply_commands import refuse_a_locked_document
+        for application in self._standing(ctx.obj):
+            refuse_a_locked_document(ctx, application)
+
     def before_save(self, ctx: HookContext) -> None:
         # The party comes from the document when the save names only the document, so a Cash is
         # scoped like its invoice or receipt from its first save (Bill, 2026-09-26: fully populated).
