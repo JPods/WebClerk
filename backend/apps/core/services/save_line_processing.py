@@ -180,7 +180,7 @@ def _line_value(line_obj, attname: str, value):
         return value
     if field.is_relation:
         value = value.get('id') if isinstance(value, dict) else value      # {id, ida, name}, as it is served
-        if not str(value).strip().isdigit():
+        if not str(value).strip().isdigit() or int(value) < 1:          # no record is 0, and the database refuses it
             raise ValueError(f'{str(value)[:40]!r} is not the id of a record')
         return int(value)
     return column_value(value, line_model, attname)

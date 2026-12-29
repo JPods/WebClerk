@@ -121,6 +121,10 @@ def _set_fk_field(obj, field: str, model_field, value) -> bool:
     # A reference comes back as it was served — {id, ida, name} — and saves by its id.
     if isinstance(value, dict) and 'id' in value:
         value = value['id']
+    # An empty object or list, a list of ids, true or false, and 0 name no record: the database refused them, as a 500.
+    if isinstance(value, (dict, list, bool)) or (str(value).strip().lstrip('-').isdigit() and int(value) < 1):
+        raise ValueError(f'{str(value)[:40]} is not the id of a record. Send the id of one'
+                         + (', or an empty text to name none' if model_field.null else ''))
     if isinstance(value, int) or (isinstance(value, str) and value.strip().isdigit()):
         setattr(obj, id_attr, int(value) if isinstance(value, str) else value)
         return True
