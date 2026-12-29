@@ -427,3 +427,41 @@ def test_the_advice_about_a_manual_entry_names_that_entry_and_no_adjustment():
     found = check_balances(scope=('gl',))
     [advice] = [f for f in found['findings'] if f['check'] == 'gl.manual_inventory_entry']
     assert found['balanced'] and 'ME-77 (+25.00)' in advice['message'] and advice['have'] - advice['expect'] == 25
+
+
+@pytest.mark.parametrize('receipt_first', [True, False])
+def test_a_new_cost_keeps_the_lot_the_serial_batch_and_the_receipt(receipt_first):
+    """Bill, 2026-12-29. The receipt still posts what it received, from its own movement and once, whichever posts first."""
+    from apps.products.models.inventory_layer import InventoryLayer, InventoryMovement
+    from tests.test_receipt_journal import _net, _received_receipt, _run
+    item, receipt = _received_receipt(qty=10)                       # at 4
+    came = InventoryLayer.objects.get(item=item)
+    InventoryLayer.objects.filter(pk=came.pk).update(lot='L-7', serial_batch='SB-9')
+    if receipt_first:
+        _run('journalize', 'receipt', receipt.pk)
+    wo = adjustment((item, {'new_cost': 5}))
+    assert dollars(finish(wo)) == {INVENTORY: 10.0, SHRINK: -10.0}              # 10 x (5 - 4)
+    finish(adjustment((item, {'new_quantity': 8, 'new_cost': 6})))              # and again, after two are gone
+    if not receipt_first:
+        _run('journalize', 'receipt', receipt.pk)
+    assert _net(receipt, INVENTORY) == 40.0
+
+    layers = list(InventoryLayer.objects.filter(item=item).order_by('id'))
+    assert [float(l.remaining_qty()) for l in layers] == [0, 0, 8] and [l.cost['landed'] for l in layers] == [4, 5, 6]
+    line = came.parent_id
+    assert {(l.lot, l.serial_batch, l.parent_model, l.parent_id) for l in layers} == {('L-7', 'SB-9', 'receiptline', line)}
+    # The receipt line still names the layer it made, and only its own receiving is a movement of it.
+    assert receipt.lines.get().inventory_layer_id == came.pk
+    assert [float(m.quantity) for m in InventoryMovement.objects.filter(parent_model='receiptline', parent_id=line)] == [10]
+    clean(item)
+
+
+def test_stock_that_came_on_no_receipt_is_the_adjustments_own():
+    from apps.products.models.inventory_layer import InventoryLayer
+    item = _posted_stock((10, 4.0))
+    InventoryLayer.objects.filter(item=item).update(lot='L-1')
+    wo = adjustment((item, {'new_cost': 5}))
+    finish(wo)
+    made = InventoryLayer.objects.filter(item=item).latest('id')
+    assert (made.lot, made.parent_model, made.parent_id) == ('L-1', 'workorderline', wo.lines.get().pk)
+    clean(item)

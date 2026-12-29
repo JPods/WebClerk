@@ -31,7 +31,7 @@ An item with 10 on hand at 4.00:
 | cost to 5 | debit 10.00 (10 × 1) | credit 10.00 |
 | quantity to 12 and cost to 5 | debit 20.00 (12 × 5 − 10 × 4) | credit 20.00 |
 
-Stock taken out leaves the layers by the item's costing method (average takes the oldest first), at the cost of those layers. A new cost is the cost of everything left, under every method.
+Stock taken out leaves the layers by the item's costing method (average takes the oldest first), at the cost of those layers. A new cost is the cost of everything left, under every method. Stock that came on a receipt keeps its lot, its serial batch and its receipt when its cost changes.
 
 If on hand is below zero, what comes in fills the shortage first, as a receipt does. An adjustment cannot leave less than zero.
 

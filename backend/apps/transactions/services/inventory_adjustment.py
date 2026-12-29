@@ -275,7 +275,7 @@ def _adjust(line, defaults, actor) -> Dict[str, Any]:
             if _landed(held) != new_cost:
                 left = float(_d(held.remaining_qty()))
                 specs += [{'consume': left, 'layer_id': held.pk},
-                          {'found': left, 'warehouse_id': held.warehouse_id, 'unit_cost': float(new_cost)}]
+                          {'found': left, 'warehouse_id': held.warehouse_id, 'unit_cost': float(new_cost), 'takes_over': held.pk}]
         if specs:
             _apply(line, item_id, {}, reason=said, layer=specs, event_extra={**record, 'new_cost': float(new_cost)})
     after = standing(item_id)

@@ -84,7 +84,8 @@ class InventoryLayer(ItemLinkedBase):
     # list of serial numbers if tracked
     # if it exceeds a size, put it in an external doc store
     serial_batch = models.CharField(max_length=80, blank=True)
-    # The line that made this layer (a receipt line, a workorder line), by the door's model key:
+    # The line that made this layer (a receipt line, a workorder line), by the door's model key; a layer that takes over
+    # another's stock at a new cost (an inventory adjustment) keeps the receipt line it came on:
     # every row that belongs to one record names it with parent_model + parent_id (Bill, 2026-09-28).
     parent_model = models.CharField(max_length=100, blank=True, default='', db_index=True)
     parent_id = models.BigIntegerField(blank=True, null=True, db_index=True)

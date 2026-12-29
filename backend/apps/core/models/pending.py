@@ -605,6 +605,14 @@ class Pending(CoreModel):
                 layer = _return_layer(Decimal(str(spec[flag])), spec['warehouse_id'],
                                       'Found in count' if flag == 'found' else 'Built',
                                       unit=Decimal(str(spec.get('unit_cost') or 0)), flag=flag)
+                if spec.get('takes_over'):
+                    # The same goods at a new cost: their lot, serial batch and receipt go with them. The movement stays
+                    # this line's, which is how each document's journal finds its own.
+                    was = InventoryLayer.objects.get(pk=spec['takes_over'], item_id=item_id)
+                    layer.lot, layer.serial_batch = was.lot, was.serial_batch
+                    if was.parent_model == 'receiptline':
+                        layer.parent_model, layer.parent_id = was.parent_model, was.parent_id
+                    layer.save(update_fields=['lot', 'serial_batch', 'parent_model', 'parent_id'])
                 if config.get('line_model') == 'workorderline' and doc_id:
                     from apps.transactions.models import WorkOrderLine
                     # .update(): the line's own save would run its door again inside this apply.
