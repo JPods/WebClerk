@@ -105,6 +105,8 @@ COMPANY_PROFILE_CONFIG = {
     "webserving": {"public_search": False},
     # Whether an agent login may sign off (docs/services/checklists.py). Off: a person signs.
     "sign_off": {"agents": False},
+    # Whether a released or posted invoice emails its customer by itself (notify_email.py). Off (Q835).
+    "email": {"automatic_invoice": False},
     "paths": {
         "bundles": {
             "unposted": "bundles/unposted/",

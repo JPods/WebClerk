@@ -22,7 +22,7 @@ vi.mock('@/api/wcapi', async (original) => ({
   getRecords: async (model: string, query: any) => ({ results: model === 'setting' ? SETTINGS[query.purpose] || [] : [] }),
   mayEditRecord: async () => allowed,
 }));
-vi.mock('@/api/axios', () => ({ default: { get: async () => ({ data: { data: { automatic_email: true } } }) }, authClient: {} }));
+vi.mock('@/api/axios', () => ({ default: { get: async () => ({ data: { data: { automatic_email: true, automatic_invoice_email: false } } }) }, authClient: {} }));
 
 vi.mock('@/context/WindowManagerContext', () => ({ useWindowManager: () => ({ ensureWindow: () => {}, activateWindow: () => {} }) }));
 
@@ -42,6 +42,7 @@ describe('company defaults', () => {
     show(<DefaultsConsole />);
     expect(await screen.findByText('Net 30')).toBeTruthy();
     expect(await screen.findByText('Document emails are sent automatically: yes')).toBeTruthy();
+    expect(screen.getByText('Invoices are sent automatically: no')).toBeTruthy();
     expect(controls()).toBe(0);
   });
 
@@ -50,7 +51,8 @@ describe('company defaults', () => {
     show(<DefaultsConsole />);
     expect(await screen.findByLabelText('quote terms')).toBeTruthy();
     expect(await screen.findByLabelText('Send document emails automatically')).toBeTruthy();
-    expect(controls()).toBe(5);
+    expect((screen.getByLabelText('Send invoices automatically too') as HTMLInputElement).checked).toBe(false);
+    expect(controls()).toBe(6);
   });
 });
 

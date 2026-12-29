@@ -1,9 +1,11 @@
 """The emails a document sends by itself: a quote or an invoice released, an order made, cash complete
 or added to a document (add_cash).
 
-A company turns them off with one setting, ``email.automatic`` in its company profile
-(``automatic_email_on``). It governs these four and nothing else: a password link, an invitation
-and a letter are sent because a person asked for them, and always go.
+A company turns them off with one setting, ``email.automatic`` in its company profile. The
+invoice's has a switch of its own beside it, ``email.automatic_invoice``, off until the company turns it
+on (Bill, Q835), so posting old invoices emails nobody. ``automatic_email_on`` reads both. They govern
+these four and nothing else: a password link, an invitation, a letter and a document email sent from a
+report (email_documents.py) go because a person asked for them, and always go.
 
 An email that would have gone and did not is kept for the person who caused it, who can send it
 with one press (unsent_emails.py): the company has them off, or it is cash that is not money
@@ -29,40 +31,45 @@ from django.conf import settings
 from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils.html import strip_tags
+from pydantic import ValidationError as PydanticError
 
 from apps.communications.models import Email
 from apps.core.models import Contact
+from apps.core.models.setting_pydantic import CompanyEmail
 from apps.core.services import caused_by
 from common import outbound_mail
 
 logger = logging.getLogger(__name__)
-
-#: What a company that has not chosen gets (Bill, 2026-12-20, Q442). The one place it is said.
-AUTOMATIC_EMAIL_STARTS = True
 
 COMPANY_OFF = 'company_off'
 NOT_FROM_CUSTOMER = 'not_from_customer'
 MAIL_FAILED = 'mail_failed'
 
 
-def automatic_email_on() -> bool:
-    """The company profile's ``config.email.automatic``. Read from the database, not the cache:
-    once it is turned off, the next document sends nothing."""
+def company_email() -> CompanyEmail:
+    """The company profile's ``config.email``. Read from the database, not the cache: once an email
+    is turned off, the next document sends nothing."""
     from apps.core.models import Setting
     config = (Setting.objects.filter(purpose='wc:company_profile', is_active=True)
               .values_list('config', flat=True).first()) or {}
-    return checked_automatic(config.get('email'))
+    return checked_email(config.get('email'))
 
 
-def checked_automatic(block: Any) -> bool:
-    """What the company profile's ``config.email`` says, or ValueError. The block's other keys
-    (provider, from_name and the rest) are older, and nothing reads them."""
+def automatic_email_on(model: str) -> bool:
+    """Whether this kind of document emails by itself: the one question every automatic email asks."""
+    email = company_email()
+    return email.automatic and (model != 'invoice' or email.automatic_invoice)
+
+
+def checked_email(block: Any) -> CompanyEmail:
+    """What the company profile's ``config.email`` says, or ValueError."""
     if not isinstance(block or {}, dict):
         raise ValueError('The company profile\'s config.email is an object.')
-    automatic = (block or {}).get('automatic', AUTOMATIC_EMAIL_STARTS)
-    if not isinstance(automatic, bool):
-        raise ValueError('The company profile\'s config.email.automatic is true or false.')
-    return automatic
+    try:
+        return CompanyEmail(**(block or {}))
+    except PydanticError as e:
+        wrong = ' and '.join(f'config.email.{error["loc"][0]}' for error in e.errors())
+        raise ValueError(f'In the company profile, {wrong} must be true or false.') from e
 
 
 def is_agent(person) -> bool:
@@ -249,9 +256,10 @@ class TransactionEmailService:
             letter = cls.letter(record)
             if letter is None:
                 return False
+            model = record._meta.model_name
+            off = f'Your company has automatic {"invoice " if model == "invoice" else ""}email turned off.'
             why, detail = ((NOT_FROM_CUSTOMER, letter.held) if letter.held else
-                           (COMPANY_OFF, 'Your company has automatic email turned off.') if not automatic_email_on() else
-                           ('', ''))
+                           (COMPANY_OFF, off) if not automatic_email_on(model) else ('', ''))
             if not why:
                 outcome = cls.send(letter)
                 if outcome.why != 'not_sent':       # gone, or the person was told why (demo data)

@@ -3742,7 +3742,8 @@
           "provider": "smtp",
           "reply_to": "",
           "from_name": "",
-          "from_email": ""
+          "from_email": "",
+          "automatic_invoice": false
         },
         "logos": {
           "icon": "",

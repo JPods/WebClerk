@@ -1,0 +1,103 @@
+"""An invoice emails its customer by itself only when config.email.automatic_invoice is on (Bill, Q835: "make the
+automatic email from invoices a setting.company.config option set to false"). It ships off."""
+import json
+
+import pytest
+from django.core import mail
+from django.core.management import call_command
+
+from apps.core.models import Contact, Setting
+from apps.core.services.door import Actor
+from apps.core.services.save import save_record
+from apps.core.services.verbs import run_command
+from apps.orgs.models import Customer
+from apps.transactions.models import Invoice, InvoiceLine
+from tests.shipped_reports import BACKEND
+
+pytestmark = pytest.mark.django_db
+
+STATUSES = ('planned', '', 'open')
+
+
+@pytest.fixture
+def ann(chart_of_accounts):
+    person = Contact.objects.create(email='ann@staff.test', role='admin', is_staff=True, name_first='Ann')
+    return Actor(user=person, kind='user', source='command')
+
+
+def _switch(on):
+    company = Setting.objects.get(purpose='wc:company_profile')
+    company.config = {**(company.config or {}), 'email': {'automatic_invoice': on}}
+    company.save()
+
+
+def _invoice(status):
+    n = Contact.objects.count()
+    buyer = Contact.objects.create(email=f'buyer{n}@customer.test', name_first='Real', name_last='Buyer')
+    invoice = Invoice.objects.create(customer=Customer.objects.create(company=f'Buyer {n}'), contact_id=buyer.pk,
+                                     terms='N30', status=status, finance={'sales_tax_rate': 0})
+    InvoiceLine.objects.create(invoice=invoice, quantity={'staged': 1, 'active': 1}, price={'unit': 10, 'amount': 10})
+    return invoice
+
+
+def _post_one(ann, invoices):
+    for invoice in invoices:
+        run_command(ann, 'journalize', 'invoice', invoice.pk, {})
+
+
+def _journalize_run(ann, invoices):
+    from apps.accounts.services.journalize_report import post_selected
+    out = post_selected(ann, 'invoice', [i.pk for i in invoices])
+    assert out['refused'] == []
+
+
+def _release(ann, invoices):
+    for invoice in invoices:
+        save_record(ann, {'status': 'released'}, model_key='invoice', record_id=invoice.pk)
+
+
+WAYS = {'post': _post_one, 'run': _journalize_run, 'release': _release}
+
+
+@pytest.mark.parametrize('way', WAYS)
+@pytest.mark.parametrize('chosen', [None, False])
+def test_off_or_never_chosen_sends_nothing(way, chosen, ann, django_capture_on_commit_callbacks):
+    if chosen is not None:
+        _switch(chosen)
+    invoices = [_invoice(status) for status in STATUSES]
+    with django_capture_on_commit_callbacks(execute=True):
+        WAYS[way](ann, invoices)
+    assert mail.outbox == []
+    assert {Invoice.objects.get(pk=i.pk).status for i in invoices} == {'released'}
+
+
+@pytest.mark.parametrize('way', WAYS)
+def test_on_sends_one_for_each_invoice(way, ann, django_capture_on_commit_callbacks):
+    _switch(True)
+    invoices = [_invoice(status) for status in STATUSES]
+    with django_capture_on_commit_callbacks(execute=True):
+        WAYS[way](ann, invoices)
+    assert sorted(m.subject for m in mail.outbox) == sorted(f'Invoice Sent - {i.ida}' for i in invoices)
+    assert len({m.to[0] for m in mail.outbox}) == 3
+
+
+def test_every_document_email_off_is_off_for_invoices_too(ann, django_capture_on_commit_callbacks):
+    company = Setting.objects.get(purpose='wc:company_profile')
+    company.config = {**(company.config or {}), 'email': {'automatic': False, 'automatic_invoice': True}}
+    company.save()
+    invoice = _invoice('planned')
+    with django_capture_on_commit_callbacks(execute=True):
+        _release(ann, [invoice])
+    assert mail.outbox == []
+
+
+@pytest.mark.parametrize('name', ['init-bundle.json', 'demo-bundle.json', 'settings-bundle.json', '../settings-bundle.json'])
+def test_it_ships_off(name):
+    profile, = (s for s in json.loads((BACKEND / name).read_text())['settings'] if s['purpose'] == 'wc:company_profile')
+    assert profile['config']['email']['automatic_invoice'] is False
+
+
+def test_the_seeded_profile_has_it_off():
+    Setting.objects.filter(purpose='wc:company_profile').delete()
+    call_command('seed_company_settings')
+    assert Setting.objects.get(purpose='wc:company_profile').config['email']['automatic_invoice'] is False

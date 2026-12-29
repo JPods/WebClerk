@@ -94,14 +94,15 @@ def _list(person):
 # ── the company's switch ─────────────────────────────────────────────
 
 def test_it_starts_on_and_the_company_turns_it_off(ann, buyer, customer):
-    assert notify_email.automatic_email_on() is notify_email.AUTOMATIC_EMAIL_STARTS is True
+    assert [notify_email.automatic_email_on(m) for m in ('quote', 'order', 'cash')] == [True] * 3
     assert _client(ann).get('/wcapi/me/').json()['data']['automatic_email'] is True
     assert _told(_release(ann, _quote(customer, buyer))) == {} and mail.outbox[0].to == [REAL]
     _automatic(False)
     assert _client(ann).get('/wcapi/me/').json()['data']['automatic_email'] is False
 
 
-@pytest.mark.parametrize('block', [{'automatic': 'no'}, {'automatic': None}, 'off'])
+@pytest.mark.parametrize('block', [{'automatic': 'no'}, {'automatic': None}, 'off', {'automatic_invoice': 'yes'},
+                                   {'automatic_invoice': None}, {'automatic_invoice': 1}])
 def test_a_wrong_switch_is_refused(block):
     company = Setting.objects.get(purpose='wc:company_profile')
     company.config = {**(company.config or {}), 'email': block}
@@ -113,7 +114,7 @@ def test_the_profiles_older_email_keys_stay_and_do_not_decide():
     company = Setting.objects.get(purpose='wc:company_profile')
     company.config = {**(company.config or {}), 'email': {'provider': '', 'from_name': ''}}
     company.save()
-    assert notify_email.automatic_email_on() is True
+    assert notify_email.automatic_email_on('quote') is True and notify_email.automatic_email_on('invoice') is False
 
 
 def test_no_other_switch_is_left():
