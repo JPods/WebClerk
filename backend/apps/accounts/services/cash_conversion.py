@@ -267,11 +267,13 @@ def _stage_cash_to_gl(start_ms, end_ms) -> Dict[str, Any]:
     value_stalled = Decimal('0')
     count_completed = 0
 
-    for pay in pay_qs.values('id', 'dt_created', 'amount', 'status'):
+    from apps.transactions.services.journal_blocks import postable
+    waits = set(postable(pay_qs, 'cash').values_list('pk', flat=True))
+
+    for pay in pay_qs.values('id', 'dt_created', 'amount'):
         pid = pay['id']
         p_created = pay['dt_created'] or 0
         amount = Decimal(str(pay['amount'] or 0))
-        status = (pay['status'] or '').lower()
 
         if pid in gl_map:
             lag = gl_map[pid] - p_created
@@ -279,8 +281,8 @@ def _stage_cash_to_gl(start_ms, end_ms) -> Dict[str, Any]:
                 lag_days.append(_ms_to_days(lag))
             count_completed += 1
         else:
-            # No GL entry yet — skip holds (they are intentionally deferred)
-            if status != 'on-hold':
+            # No GL entry yet: stalled, unless its status keeps it out of the GL (journal_blocks, Q823)
+            if pid in waits:
                 stalled_ids.append(pid)
                 age_ms = now_ms - p_created
                 if age_ms > STALL_THRESHOLD_DAYS * MS_PER_DAY:
