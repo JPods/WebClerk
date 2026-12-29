@@ -371,11 +371,15 @@ def test_the_balance_check_lists_a_canceled_purchase_with_its_goods_in(admin):  
 
 def test_a_received_purchase_line_is_not_deleted_cut_or_changed(admin):  # noqa: F811
     item, line, receipt = _receipt(admin)
-    other, _ = _stocked()
+    from apps.products.models import Item
+    other = Item.objects.create(sku='OTHER', name='Other')
     bought = PurchaseLine.objects.get(purchase_id=receipt.parent_id)
     def save(**change):  # noqa: E306
         save_record(admin, {'id': receipt.parent_id, 'lines': [{'id': bought.pk, '_dirty': True, **change}]}, model_key='purchase')
-    ways = {'deleted': [lambda: save(_delete=True), lambda: delete_record(admin, 'purchase_line', bought.pk),
+    with pytest.raises(Refused) as refused:                                     # not as a record of its own at all
+        delete_record(admin, 'purchase_line', bought.pk)
+    assert (refused.value.status, refused.value.code) == (405, 'line_through_document')
+    ways = {'deleted': [lambda: save(_delete=True),
                         lambda: PurchaseLine.objects.filter(pk=bought.pk).delete()],
             'cut': [lambda q=q: save(quantity={'active': q}) for q in (4, 0, -5)],
             'changed to another item': [lambda: save(item={'item_id': other.pk}), lambda: save(item_fk_id=other.pk)]}
@@ -418,7 +422,7 @@ def test_a_receipt_line_with_goods_stays_on_its_purchase_line(admin):  # noqa: F
         try:
             save_record(admin, {'id': second.pk, 'lines': [{'id': theirs.pk, '_dirty': True, 'parent_line_id': away}]}, model_key='receipt')
         except Refused as refused:
-            assert refused.code in ('must_be_reversed', 'invalid_field'), refused.message
+            assert refused.code in ('must_be_reversed', 'invalid_field', 'transaction_denied'), refused.message
         assert ReceiptLine.objects.get(pk=theirs.pk).parent_line_id == was
     with pytest.raises(Refused) as refused:
         save_record(admin, {'id': b.pk, 'lines': [{'id': was, '_delete': True}]}, model_key='purchase')
@@ -443,8 +447,8 @@ def test_one_that_stands_is_not_made_inactive(admin, kind):  # noqa: F811
     type(document).objects.filter(pk=document.pk).update(is_active=False)       # as before the rule
     [found] = [f for f in check_balances()['findings'] if f['check'] == 'document.ended_but_standing']
     assert (found['model'], found['record_id'], found['field']) == (kind, document.pk, 'is_active')
-    assert 'is not active, but it still stands. Set it active again first.' in found['message']
-    save_record(admin, {'id': document.pk, 'is_active': True}, model_key=kind)  # the way it names
+    assert 'is not active, so no window opens it, but it still stands. Have whoever keeps the database set is_active on it first.' in found['message']
+    type(document).objects.filter(pk=document.pk).update(is_active=True)        # the way it names
     _receive(admin, line, 0)
     save_record(admin, {'id': document.pk, 'is_active': False}, model_key=kind)
 

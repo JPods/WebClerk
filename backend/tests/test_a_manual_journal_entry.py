@@ -152,7 +152,7 @@ def test_an_inventory_entry_is_allowed_said_and_listed_while_it_stands(admin, dj
     result = check_balances()
     assert not result['balanced'] and {f['check'] for f in result['findings']} >= {'gl.manual_inventory_entry', 'gl.inventory_vs_layers'}
     GlJournal.objects.filter(ida='ZZ-1').delete()
-    run_command(actor, 'reverse_entry', 'gl_journal', rows[0].pk, {'reason': 'zz counted'})
+    run_command(admin, 'reverse_entry', 'gl_journal', rows[0].pk, {'reason': 'zz counted'})
     assert check_balances()['findings'] == []
 
 

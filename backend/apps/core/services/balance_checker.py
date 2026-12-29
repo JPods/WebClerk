@@ -647,10 +647,10 @@ def check_ended_documents() -> tuple[list, dict]:
     from apps.transactions.services.reversal import ended_but_standing
     from apps.transactions.services.validate_status import NEGATING, word
     findings = [_finding('document.ended_but_standing', row._meta.model_name, row.pk,
-                         f"{row._meta.model_name} {row.ida or row.pk} {said}, but it still stands. Set {back} first. {why}", ida=row.ida, field=field)
+                         f"{row._meta.model_name} {row.ida or row.pk} {said}, but it still stands. {back} first. {why}", ida=row.ida, field=field)
                 for row, why in ended_but_standing()
-                for said, back, field in [(f'is {row.status}', 'its status back to released', 'status') if word(row.status) in NEGATING
-                                          else ('is not active', 'it active again', 'is_active')]]
+                for said, back, field in [(f'is {row.status}', 'Set its status back to released', 'status') if word(row.status) in NEGATING
+                                          else ('is not active, so no window opens it', 'Have whoever keeps the database set is_active on it', 'is_active')]]
     return findings, {'found': len(findings)}
 
 

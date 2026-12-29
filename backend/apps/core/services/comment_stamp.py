@@ -81,7 +81,9 @@ def stamp_sent(sent, stored, user) -> tuple[dict, list]:
         left = [e for e in held if isinstance(e, dict)] if isinstance(held, list) else []
         is_of: dict = {}
         for same in (lambda e, h: _same_stamp(e, h) and e.get('mgs') == h.get('mgs'),
-                     lambda e, h: _same_stamp(e, h) and any(e.get(k) not in (None, '') for k in STAMP)):
+                     # the line that says it was emailed is no other's, though one of the same person and minute looks alike
+                     lambda e, h: _same_stamp(e, h) and any(e.get(k) not in (None, '') for k in STAMP)
+                     and (h.get('source') != EMAIL or e.get('source') == EMAIL)):
             for n, entry in enumerate(entries):
                 at = next((i for i, h in enumerate(left) if same(entry, h)), None) if isinstance(entry, dict) and n not in is_of else None
                 if at is not None:

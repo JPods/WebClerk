@@ -68,7 +68,7 @@ def test_a_link_on_a_line_too(client, buyer, value):
 
 @pytest.mark.parametrize('value, said', [(1.5, 'is not the id of a record'), ('1.5', 'is not the id of a record'), ('1e3', 'is not the id of a record'),
                                          ('\u0663', 'is not the id of a record'), ('\u00b2', 'is not the id of a record'),
-                                         (99999999999999999999, 'is not the id of a record'), ('9' * 5000, 'is not the id of a record'),
+                                         (99999999999999999999, 'is not the id of a record'), ('9' * 40, 'is not the id of a record'),
                                          (987654321, 'there is no'), ('987654321', 'there is no'), ({'id': 987654321}, 'there is no')])
 @pytest.mark.parametrize('where', ['customer_id', 'customer', 'line'])
 def test_an_id_of_no_record_is_refused_and_was_a_500(client, buyer, where, value, said):

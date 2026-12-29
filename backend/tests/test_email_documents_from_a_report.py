@@ -343,7 +343,7 @@ def test_the_line_survives_a_form_that_was_open(ann):
     invoice.refresh_from_db()
     assert invoice.comments['public'] == [emailed]                  # a person's own comments are theirs to remove
     _answer(_send(ann, invoice))
-    save_record(actor, {'id': invoice.pk, 'comments': {'public': [mine, emailed]}}, model_key='invoice')
+    save_record(actor, {'id': invoice.pk, 'comments': {'public': [{'mgs': 'typed while open'}, emailed]}}, model_key='invoice')
     assert len(_notes(invoice)) == 2 and invoice.comments['public'][0]['mgs'] == 'typed while open'
 
 

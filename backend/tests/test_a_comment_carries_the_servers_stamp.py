@@ -64,14 +64,29 @@ def test_a_comment_is_sent_as_its_text_and_the_server_says_who_and_when(actor, a
 
 @pytest.mark.parametrize('channel', ['public', 'process', 'partner'])
 @pytest.mark.parametrize('stamp', [{'user': 'ann@staff.test'}, {'user': 'Somebody Else'}, {'user_id': 1}, {'time': 'yesterday'}, {'source': 'email'},
-                                   {'source': 'hook'}, {'key': 'k'}, {'data': {'dt': 1}}])
+                                   {'source': 'hook'}, {'key': 'k'}])
 def test_a_stamp_a_client_sends_is_refused(actor, order, channel, stamp):
     _refused(actor, order, {channel: [{'mgs': 'x', **stamp}]}, f'comments.{channel}: {next(iter(stamp))}')
     held = _save(actor, order, {channel: [{'mgs': 'mine'}]})[channel]
-    _refused(actor, order, {channel: [{**held[0], **stamp}]})                    # nor is one that is there re-stamped
+    if {**held[0], **stamp} != held[0]:
+        _refused(actor, order, {channel: [{**held[0], **stamp}]})                # nor is one that is there re-stamped
     with pytest.raises(Refused) as refused:
         save_record(actor, {'customer_id': order.customer_id, 'comments': {channel: [{'mgs': 'x', **stamp}]}}, model_key='order')
     assert refused.value.code == 'comment_stamp_is_the_servers' and Order.objects.count() == 1
+
+
+def test_what_a_comment_has_no_place_for_is_not_kept(actor, order):
+    entry, = _save(actor, order, {'public': [{'mgs': 'x', 'data': {'dt': 1}}]})['public']
+    assert set(entry) == {'mgs', 'user', 'user_id', 'time'}
+
+
+def test_a_comment_of_the_same_minute_is_not_taken_for_the_emailed_line(actor, ann, order):
+    """Ann emails it and a comment of hers with the same stamp is sent back after somebody took it off: refused with
+    coaching. It was taken for the emailed line, which stands as it is, and her text was lost without a word."""
+    append_comment(order, 'public', 'Emailed: Order, to Real Buyer', user=ann, source='email')
+    Order.objects.filter(pk=order.pk).update(comments=order.comments)
+    real, = order.comments['public']
+    _refused(actor, order, {'public': [{**{k: real[k] for k in ('user', 'user_id', 'time')}, 'mgs': 'mine'}, real]})
 
 
 def test_a_line_comment_is_stamped_by_the_same_rule(actor, ann, order):
@@ -121,6 +136,8 @@ def test_a_copy_keeps_who_wrote_what_and_does_not_say_it_was_emailed(actor, orde
     append_comment(order, 'public', 'Emailed: Order, to Real Buyer', source='email', data={'dt': 5})
     append_comment(order, 'public', 'call first')
     Order.objects.filter(pk=order.pk).update(comments=order.comments)
+    actor.user.is_superuser = True                          # an employee's copy never took comments.public (record_clone._offer)
+    actor.user.save()
     run_command(actor, 'clone', 'order', order.pk, {'include_children': True})
     copy = Order.objects.exclude(pk=order.pk).get()
     assert copy.comments['public'] == [order.comments['public'][1]]
