@@ -26,11 +26,13 @@ and only through the cash door, once.
   Cash waits for the webhook, which settles it the same way; a charge whose answer never
   came is found by its order reference, ``wc3-<cash id>``. The webhook is off as shipped
   (receive, Q792): such a Cash then stays at processing, and says so in its comments.
-- **Refund** calls the gateway after the commit and records what it refunded in its own
-  commit — from then the money is spent (it never becomes available again) — and then
-  reverses applications through the cash door for whatever of it was applied, newest
-  first (Bill: a refund reverses). A reversal that fails is finished by the next refund. Where
-  the Cash is posted, the refund's journal entry posts too (Q814, accounts/services/refund_entry).
+- **Refund** calls the gateway after the commit, and then records in one commit what it refunded —
+  from then the money is spent (it never becomes available again) — reverses applications
+  through the cash door for whatever of it was applied, newest first (Bill: a refund
+  reverses), and where the Cash is posted posts the refund's journal entry (Q814,
+  accounts/services/refund_entry). A process that stops before that commit leaves none of them,
+  and the Cash at refund-unknown until a person settles it. A reversal that is refused is finished
+  by the next refund; an entry that is refused is said on the Cash, and by check_balances.
 """
 from __future__ import annotations
 
@@ -697,6 +699,16 @@ def refund_card(cash_id: int, cents: int, acted_by: Optional[int]) -> str:
         _refund_failed(cash_id, cents, txn.get('message', ''))
         return f"The card processor did not refund it: {txn.get('message', '')}"[:300]
     event_id = txn.get('token') or f'refund-{cash_id}-{timezone.now().timestamp()}'
+    logger.info('Cash %s: the card processor refunded %s cents (%s); recording it', cash_id, cents, event_id)
+    return _keep_refund(cash_id, cents, event_id, acted_by)
+
+
+@transaction.atomic
+def _keep_refund(cash_id: int, cents: int, event_id: str, acted_by: Optional[int]) -> str:
+    """What the gateway refunded, its reversal and its journal entry, in one transaction: a stop part way leaves none of
+    them, and the Cash still says a refund is out (refund-unknown), which a person settles. Recorded apart, a refund
+    could stand with no entry and nothing said so (review of release/next-20261228, S1). What is refused, and is no
+    stop, is kept without that part and said: the money did go back. Returns what the person is told."""
     record_refund(cash_id, cents, event_id=event_id, acted_by=acted_by)
     try:
         reverse_refund(cash_id, event_id, acted_by=acted_by)

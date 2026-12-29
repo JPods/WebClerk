@@ -12,6 +12,21 @@ from datetime import datetime
 from decimal import Decimal
 
 
+def unposted_refunds(cash) -> list:
+    """The refunds of a posted payment that the journal has no entry for. A payment not posted has none: they post
+    with it. Asked by the posting, and by check_balances, which reports what it finds."""
+    from apps.accounts.services.cash_out_moves import _standing
+    metadata = cash.metadata if isinstance(cash.metadata, dict) else {}
+    refunds = metadata.get('refunds') or []
+    if not refunds:
+        return []
+    rows = _standing(cash.pk)
+    if not any(not row.event_id for row in rows):
+        return []
+    posted = {row.event_id for row in rows}
+    return [refund for refund in refunds if refund['event_id'] not in posted]
+
+
 def post_refund_entry(cash, refund) -> list:
     """Post one entry of metadata.refunds. Returns its rows: none where the payment is not posted, or this refund is.
     The caller holds the Cash locked."""
@@ -20,10 +35,9 @@ def post_refund_entry(cash, refund) -> list:
     from apps.accounts.services.journalize import journal_ida
     from apps.transactions.services.cash.cash_pending import refund_parts
 
-    rows = _standing(cash.pk)
-    own = [row for row in rows if not row.event_id]
-    if not own or any(row.event_id == refund['event_id'] for row in rows):
+    if refund not in unposted_refunds(cash):
         return []
+    own = [row for row in _standing(cash.pk) if not row.event_id]
     # journalize_cash writes them in this order: cash, receivables, the surcharge.
     paid = next(row.account for row in own if row.debit)
     credited = [row.account for row in own if row.credit]
@@ -41,5 +55,4 @@ def post_refund_entry(cash, refund) -> list:
 
 def post_refund_entries(cash) -> list:
     """The payment has just posted: one entry for each refund already made of it."""
-    metadata = cash.metadata if isinstance(cash.metadata, dict) else {}
-    return [row for refund in metadata.get('refunds') or [] for row in post_refund_entry(cash, refund)]
+    return [row for refund in unposted_refunds(cash) for row in post_refund_entry(cash, refund)]
