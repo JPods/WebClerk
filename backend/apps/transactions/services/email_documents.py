@@ -21,15 +21,17 @@ from django.db import transaction
 
 from apps.core.services.access import EMPLOYEE_ROLES
 from apps.core.services.door import Refused
-from apps.transactions.services.validate_status import ENDED, word
+from apps.transactions.services.validate_status import COMPLETING, NEGATING, word
 
 MODELS = ('invoice', 'order', 'quote')
 #: One request sends this many at most, so its answer comes back; the list sends a longer selection in parts.
 MOST = 10
 
-#: A document in one of these is not sent: a person said wait. Nor is one that has ended (validate_status.ENDED). A blank
-#: status, or a word of the company's own, stops nothing.
+#: A document in one of these is not sent: a person said wait. Nor is one in ENDED. A blank status, or a word
+#: of the company's own, stops nothing.
 WAITS = {'on-hold': 'a person put it on hold', 'signoff-request': 'it awaits sign-off'}
+#: Negated, or put away (closed, expired, archived). A complete one is sent: a customer asks for a copy of it.
+ENDED = NEGATING | COMPLETING - {'complete', 'completed'}
 #: Their email says they were released, so a planned one is released first. An order's goes when it is made.
 SENT_WHEN_RELEASED = ('invoice', 'quote')
 

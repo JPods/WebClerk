@@ -320,8 +320,8 @@ class TransactionEmailService:
         """After the save is committed: send this document's email, or keep it for the person who
         caused it and tell them why; do neither while the company has this kind off. Nothing here may fail the save, which has already succeeded."""
         from apps.transactions.services import unsent_emails
-        from apps.transactions.services.email_documents import held
-        from apps.transactions.services.validate_status import ENDED, word
+        from apps.transactions.services.email_documents import ENDED, held
+        from apps.transactions.services.validate_status import word
         try:
             if record._meta.model_name == 'cash' and not cls._cash_is_news(record):
                 return False

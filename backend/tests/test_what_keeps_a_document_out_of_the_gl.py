@@ -18,7 +18,7 @@ from apps.core.services.verbs import run_command
 from apps.orgs.models import Customer, Vendor
 from apps.transactions.models import Cash, Invoice, InvoiceLine, Receipt, ReceiptLine, WorkOrder, WorkOrderLine
 from apps.transactions.services import journal_blocks
-from apps.transactions.services.validate_status import ENDED
+from apps.transactions.services.validate_status import COMPLETING, NEGATING
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 BACKEND = Path(__file__).resolve().parents[1]
@@ -181,7 +181,7 @@ def test_goods_a_workorder_moved_post_though_it_ended(admin, status):
     assert _post(admin, 'workorder', doc)['created'] == 2 and doc.dt_journaled and doc.status == status
 
 
-@pytest.mark.parametrize('status', [*sorted(ENDED), ' Void '])
+@pytest.mark.parametrize('status', [*sorted(NEGATING), ' Void '])
 def test_a_receipt_that_ended_is_held_at_every_door_and_released_posts(admin, status):
     from apps.transactions.services.journal_preview import poster, preview_for
     doc, word = _document('receipt', status), status.strip().lower()
@@ -192,6 +192,14 @@ def test_a_receipt_that_ended_is_held_at_every_door_and_released_posts(admin, st
     assert [r['id'] for r in unposted('receipt', held=word)['rows']] == [doc.pk]
     type(doc).objects.filter(pk=doc.pk).update(status='released')           # its goods did come in
     assert _post(admin, 'receipt', doc)['created'] == 2
+
+
+@pytest.mark.parametrize('status', [*sorted(COMPLETING), ' Closed '])
+@pytest.mark.parametrize('kind', ['receipt', 'workorder'])
+def test_one_that_finished_normally_posts(admin, kind, status):
+    """A receipt that was closed or archived with its goods in was held out of the GL as if it had been voided."""
+    doc = _document(kind, status)
+    assert journal_blocks.blocked_by(doc, kind) == '' and _post(admin, kind, doc)['created'] and doc.dt_journaled
 
 
 # ── a card outcome nobody knows is no block by its status ──

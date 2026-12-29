@@ -13,6 +13,7 @@ from apps.core.services.door import Actor, Refused
 from apps.core.services.save import save_record
 from apps.core.services.verbs import run_command
 from apps.transactions.models import Purchase, Receipt, ReceiptLine, WorkOrder
+from apps.transactions.services.validate_status import COMPLETING
 from tests.test_receipt_line_stock_d10 import _received, _stock
 from tests.test_stock_count_workorder import _count, _count_wo
 from tests.test_stock_layers_follow_sales import _stocked
@@ -21,8 +22,8 @@ from tests.test_workorder_build import _run, _wo, cart  # noqa: F401
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 ENDS = ('void', 'canceled', 'delete', ' Void ')
-#: The rest of what ends a document (validate_status.ENDED): no shipped list has them, and they end it all the same.
-ALSO = ('rejected', 'closed', 'cancelled', 'voided', 'inactive', 'archived')
+#: The rest of the words that say it did not happen (validate_status.NEGATING): no shipped list has them, and they say it all the same.
+ALSO = ('rejected', 'cancelled', 'voided', 'declined', 'deleted')
 
 
 def _receipt(admin):  # noqa: F811
@@ -140,7 +141,7 @@ def test_a_receipt_is_not_made_at_an_ended_status_with_goods(admin):  # noqa: F8
 
 
 @pytest.mark.parametrize('mark', [{'_dirty': False}, {'_dirty': 'false'}, {'_dirty': 0}, {}])
-@pytest.mark.parametrize('status', ['canceled', 'void', 'closed'])
+@pytest.mark.parametrize('status', ['canceled', 'void', 'rejected'])
 def test_a_line_that_is_not_saved_is_not_believed(admin, status, mark):  # noqa: F811
     """The payload said received 0 on a line the save skips: the 5 stayed in stock and the receipt was canceled."""
     item, line, receipt = _receipt(admin)
@@ -254,6 +255,26 @@ def test_a_purchase_whose_goods_are_in_is_not_ended_and_may_be_closed(admin):  #
     _status(admin, purchase, 'closed')
     save_record(admin, {'id': purchase.pk, 'purpose': 'a note'}, model_key='purchase')
     assert purchase.status == 'closed'
+
+
+@pytest.mark.parametrize('posted', [False, True])
+def test_with_its_goods_in_it_may_be_finished(admin, posted):  # noqa: F811
+    """Closed, complete, archived and the like say it finished normally: the receipt, its purchase and its workorder take
+    them, and what stands is unchanged."""
+    item, line, receipt = _receipt(admin)
+    wo = WorkOrder.objects.create(status='planned')
+    purchase = Purchase.objects.get(pk=receipt.parent_id)
+    Purchase.objects.filter(pk=purchase.pk).update(parent_model='workorder', parent_id=wo.pk)
+    if posted:
+        run_command(admin, 'journalize', 'receipt', receipt.pk, {})
+    for document in (receipt, purchase, wo):
+        document.refresh_from_db()
+        for status in sorted(COMPLETING):
+            _status(admin, document, status)
+            assert document.status == status
+            _status(admin, document, 'planned')
+        _status(admin, document, 'closed')
+    assert _stock(item) == (5, 5, 0) and _owed(receipt.vendor) == 50 and not check_balances()['findings']
 
 
 @pytest.mark.parametrize('posted', [False, True])

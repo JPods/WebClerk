@@ -46,8 +46,9 @@ BLOCKS: Dict[str, Dict[str, Any]] = {
                       'to_post': 'when it is signed off, {release}'},
     LOCKED: {'kinds': ('invoice', 'receipt'), 'why': 'a person locked it by hand',
              'to_post': 'unlock it first (an admin or superuser can)'},
-    # A receipt is held by every status that ends it (_ENDED_RECEIPT). Not a workorder: one whose goods moved can no longer
-    # be ended (reversal.py; Bill, Q834); one that was ended before that rule posts what moved, and the balance checker lists it.
+    # A receipt is held by every status that negates it (_ENDED_RECEIPT), not by one that says it finished. Not a
+    # workorder: one whose goods moved can no longer be negated (reversal.py; Bill, Q834); one that was negated before
+    # that rule posts what moved, and the balance checker lists it.
     'void': {'kinds': ('invoice', 'cash'), 'why': 'it no longer stands', 'to_post': 'if it does stand, {release}'},
     'delete': {'kinds': ('invoice', 'cash'), 'why': 'it is marked to be deleted',
                'to_post': 'if it is to be kept, {release}'},
@@ -62,15 +63,15 @@ BLOCKS: Dict[str, Dict[str, Any]] = {
     'failed': {'kinds': ('cash',), 'why': 'the payment failed, so no money came',
                'to_post': 'if the money did come, {release}'},
 }
-#: What a receipt that has ended says, at any word of validate_status.ENDED: it takes no goods and no entry (Q834).
+#: What a receipt that has ended says, at any word of validate_status.NEGATING: it takes no goods and no entry (Q834).
 _ENDED_RECEIPT = {'why': 'this receipt has ended',
                   'to_post': 'make a new receipt; or, if its goods did come in on this one, {release}'}
 _NAMES = {'cash': 'cash record'}
 
 
 def _ended_receipt(kind: str) -> frozenset:
-    from apps.transactions.services.validate_status import ENDED      # it reads this module
-    return ENDED if kind == 'receipt' else frozenset()
+    from apps.transactions.services.validate_status import NEGATING      # it reads this module
+    return NEGATING if kind == 'receipt' else frozenset()
 
 
 def _block(kind: str, status: str) -> Dict[str, Any]:

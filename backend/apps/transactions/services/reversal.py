@@ -9,7 +9,8 @@ for it), or while a receipt made for it stands: one received against the workord
 A purchase stands while a receipt made from it does, by the receipt's parent or by its lines: without the purchase nothing
 says which workorder the goods were for. For the same reason neither it nor the receipt is moved to another parent then.
 
-What has ended is validate_status.ENDED, every word of it. The save door asks refuse_ended last, when the lines of the
+What may not be said of one is validate_status.NEGATING, the words that say it did not happen. Closed, complete or
+archived (COMPLETING) says it finished, and is allowed: it still stands. The save door asks refuse_ended last, when the lines of the
 save are stored, in its transaction (judge_stored), so what is judged is what is stored and never what the payload says of a line;
 a refusal takes the whole save back. workorder~close asks refuse, and so does the delete guard (models/hard_delete). A
 receipt that has ended receives nothing (refuse_ended) and is not journalized (journal_blocks). The balance checker lists the documents that ended this way before the rule (ended_but_standing).
@@ -25,12 +26,9 @@ from typing import Dict, List, Optional
 from django.db.models import Q
 
 from apps.core.services.door import Refused
-from apps.transactions.services.validate_status import ENDED, NOT_STANDING, word
+from apps.transactions.services.validate_status import NEGATING, word
 
 KINDS = ('receipt', 'purchase', 'workorder')
-#: What may not be said of one that stands. A purchase is closed or archived when its goods are in: that ends its work, and
-#: it still stands.
-_ENDS = {'receipt': ENDED, 'purchase': NOT_STANDING, 'workorder': ENDED}
 _ACT = {'void': 'voided', 'canceled': 'canceled', 'delete': 'deleted'}
 
 
@@ -125,7 +123,7 @@ def refuse_ended(ctx) -> None:
     """After the lines are stored: a receipt, purchase or workorder that stands is not ended, and a receipt that has ended receives
     nothing. One that ended with its goods in before this rule can still be saved, and its goods taken out."""
     status, kind = word(ctx.obj.status), ctx.obj._meta.model_name
-    if status not in _ENDS[kind]:
+    if status not in NEGATING:
         return
     if not ctx.is_update or word(ctx.was.get('status')) != status:
         refuse(ctx.obj, status)
@@ -149,7 +147,7 @@ def ended_but_standing() -> list:
     """The receipts and workorders that have ended and still stand. A rejected Small-Sting is not one: its
     rejection reversed it."""
     from apps.transactions.models import Receipt, WorkOrder
-    gone = Q(status__iregex=r'^\s*(' + '|'.join(sorted(ENDED)) + r')\s*$')
+    gone = Q(status__iregex=r'^\s*(' + '|'.join(sorted(NEGATING)) + r')\s*$')
     rows = [*Receipt.objects.filter(gone).exclude(source_type=Receipt.SOURCE_SMALL_STING).order_by('pk'),
             *WorkOrder.objects.filter(gone).order_by('pk')]
     return [(row, why) for row in rows if (why := standing(row))]
