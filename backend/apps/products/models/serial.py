@@ -198,6 +198,14 @@ class Serial(BaseModel):
         cfg['days_on_plan'] = 0
         self.config = cfg
         self.status = 'available'
+        # In stock, no clock runs: the terms stay (days), the dates the sale wrote do not (issue_on_invoice writes them again).
+        warranty = dict(self.warranty) if isinstance(self.warranty, dict) else {}
+        if warranty:
+            warranty.pop('started_by', None)
+            warranty.update(dt_start=None, dt_end=None)
+            if isinstance(warranty.get('shelf_life'), dict):
+                warranty['shelf_life'] = {k: v for k, v in warranty['shelf_life'].items() if k not in ('dt_start', 'dt_end')}
+            self.warranty = warranty
         self.save()
         self.log_action('Made available')
         from apps.transactions.services import line_contacts

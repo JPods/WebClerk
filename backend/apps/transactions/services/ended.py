@@ -12,6 +12,7 @@ deleted. Then, in the same transaction:
     an invoice's and a receipt's lines give up their quantity: active goes to quantity.cancel, as on an order line completed short. The
         line door writes the Pendings: goods back to the layers they left, received goods off the layer they made, the order or purchase
         line open again. Totals are worked out again to 0, and the ledger is rebuilt from them: no rows
+    and their serial numbers with it (line_serials.give_up): an invoice's units are in stock again, a receipt's are no more
     an order, quote, purchase or workorder lets go of what it still commits: its open lines are completed (the same c a person ticks)
     a workorder's own moves are undone, line by line, from the events its Pendings wrote, at the costs they were made at
     a payment comes off what it paid, and holds no money (Cash.holds_money): nothing available, and no ledger row
@@ -217,6 +218,7 @@ def _line_that_stays(document, line) -> str:
     """Why this line's move cannot be taken back exactly, or ''."""
     from apps.core.models.pending import DEFICIT_PURPOSE, Pending
     from apps.products.models import InventoryLayer
+    from apps.transactions.services import line_serials
     kind = document._meta.model_name
     if kind in COMMITS and kind != 'workorder':
         return ''
@@ -225,6 +227,12 @@ def _line_that_stays(document, line) -> str:
                 if line.events else '')
     put = {}
     if kind == 'receipt':
+        moved_on = line_serials.stuck(line, 'receipt_line') if _number(line.quantity) > 0 else []
+        if moved_on:
+            units = ', '.join(f'{unit.serial_ida} ({unit.status})' for unit in moved_on)
+            return (f'serial number{"s" if len(moved_on) > 1 else ""} {units} moved on after this receipt received '
+                    f'{"them" if len(moved_on) > 1 else "it"}, so {"they" if len(moved_on) > 1 else "it"} cannot be taken off it. Keep this '
+                    f'receipt, and correct the stock with an inventory adjustment (a count workorder).')
         if line.inventory_layer_id and _number(line.quantity) > 0:
             put = {line.inventory_layer_id: _number(line.quantity)}
     else:
@@ -305,6 +313,7 @@ def _was_undone(document) -> bool:
 
 @transaction.atomic
 def give_back(document) -> None:
+    from apps.transactions.services import line_serials
     from apps.transactions.services.cash import cash_door
     from apps.transactions.services.cash.cash_pending import refresh_cash_available
     kind = document._meta.model_name
@@ -318,6 +327,7 @@ def give_back(document) -> None:
         for line in _lines(document):
             held = _number(line.quantity)
             if held and not _still_to_land(document, line):
+                line_serials.give_up(line, f'{kind}_line')      # its serial numbers go with its quantity (Q860)
                 line.quantity = {**line.quantity, 'active': 0, 'cancel': held}
                 line.save()
         _settle_figures(document)
@@ -330,6 +340,7 @@ def give_back(document) -> None:
 
 @transaction.atomic
 def take_again(document) -> None:
+    from apps.transactions.services import line_serials
     kind = document._meta.model_name
     if kind == 'cash':
         from apps.transactions.services.cash.cash_pending import refresh_cash_available
@@ -338,7 +349,9 @@ def take_again(document) -> None:
         for line in _lines(document):
             held = _number(line.quantity, 'cancel')
             if held:
-                line.quantity = {**{k: v for k, v in line.quantity.items() if k != 'cancel'}, 'active': held}
+                # A serialized line gave its units up when it ended: it holds what it has now, and a person names the rest (Q860).
+                again = line_serials.held_again(line, f'{kind}_line', held)
+                line.quantity = {**{k: v for k, v in line.quantity.items() if k != 'cancel'}, 'active': again}
                 line.save()
         _settle_figures(document)
     else:

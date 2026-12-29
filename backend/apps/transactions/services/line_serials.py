@@ -19,6 +19,10 @@ saved through the document as every line change is. The rule the other way is `c
 that changes such a line's quantity to anything but the count of its serials is refused and told
 this command. A new line arriving with a quantity (a converted order) is not refused; the save
 carries a note that its units have no serial numbers yet.
+
+A unit leaves a line one way, `give_up`: taken off its list by the command, or all of them when the
+document ends and is not journalized (ended.py). What a document that ends does with its units is
+the three functions under "a line gives its units up", and nowhere else.
 """
 from __future__ import annotations
 
@@ -45,6 +49,46 @@ def serials_of(line, model_key: str):
         return Serial.objects.filter(config__sales_line_ref=line.pk, status='issued',
                                      refs__links__invoice__contains=[{'id': line.invoice_id}])
     return Serial.objects.filter(refs__source__receipt_line_id=line.pk)
+
+
+# ── a line gives its units up ──
+# Bill, 2026-12-29: "Unjournalized transations can be canceled, returning acted on items back to their original inventory and
+# other transaction states." For serial numbers that is the lead's best guess to Q860, not yet Bill's ruling: change it here.
+#   an invoice line's units go back to stock: available, nobody's, no warranty running (Serial.make_available)
+#   a receipt line's units, still only received, are deleted: the receipt that made them did not happen
+#   a receipt line's unit that has moved on (issued, returned, made available) stays, and so does the receipt (stuck)
+#   set back, a serialized line holds the units it has, which is none until a person names them again (held_again)
+
+def stuck(line, model_key: str) -> list:
+    """The units a line cannot give up: a receipt line's that are no longer only received."""
+    if model_key != 'receipt_line':
+        return []
+    return [unit for unit in serials_of(line, model_key).order_by('serial_ida') if unit.status != 'received']
+
+
+def give_up(line, model_key: str, units: Optional[list] = None) -> None:
+    """These units leave the line, or all it holds. The caller sets the line's quantity."""
+    from apps.core.services.door import Refused
+    from apps.products.models.serial import Serial
+    units = list(serials_of(line, model_key)) if units is None else list(units)
+    if model_key == 'invoice_line':
+        for unit in units:
+            unit.make_available()
+        return
+    for unit in units:
+        if unit.status != 'received':
+            raise Refused(409, 'unit_moved_on', f'Serial {unit.serial_ida} is {unit.status}; it cannot be taken off the receipt.',
+                          {'serial_id': unit.pk, 'status': unit.status})
+    Serial.objects.filter(pk__in=[unit.pk for unit in units]).delete()
+
+
+def held_again(line, model_key: str, quantity: float) -> float:
+    """What a line holds when its document is set back from ended: the quantity it had, or for a serialized item the count of the
+    serial numbers it has now."""
+    item = _item(line)
+    if item is None or not item.is_serialized:
+        return quantity
+    return float(serials_of(line, model_key).count())
 
 
 def check(line, model_key: str, before_active: Optional[float]) -> Optional[str]:
@@ -122,8 +166,7 @@ def choose(ctx) -> Dict[str, Any]:
     if not invoice.customer_id:
         raise Refused(409, 'customer_required', 'Name the invoice\'s customer first; the units are issued to them.')
     held = {s.pk: s for s in serials_of(line, 'invoice_line')}
-    for pk in [p for p in held if p not in wanted]:
-        held[pk].make_available()
+    give_up(line, 'invoice_line', [held[pk] for pk in held if pk not in wanted])
     for pk in [p for p in wanted if p not in held]:
         unit = Serial.objects.select_for_update().filter(pk=pk).first()
         if unit is None or (unit.item_id != item.pk and unit.item_ida != item.ida):
@@ -140,7 +183,6 @@ def choose(ctx) -> Dict[str, Any]:
 def received(ctx) -> Dict[str, Any]:
     """receipt_line~serials {serial_idas}: the serial numbers this line received."""
     from apps.core.services.door import Refused
-    from apps.products.models.serial import Serial
     from apps.products.services.serial.serial_receive import receive_unit
     line, data = ctx.obj, ctx.data or {}
     item = _serialized_item(line, 'receipt_line')
@@ -151,12 +193,7 @@ def received(ctx) -> Dict[str, Any]:
     if len(set(wanted)) != len(wanted):
         raise Refused(400, 'serial_twice', 'A serial number is in the list twice.')
     held = {s.serial_ida: s for s in serials_of(line, 'receipt_line')}
-    for ida in [i for i in held if i not in wanted]:
-        unit = held[ida]
-        if unit.status != 'received':
-            raise Refused(409, 'unit_moved_on', f'Serial {ida} is {unit.status}; it cannot be taken off the receipt.',
-                          {'serial_id': unit.pk, 'status': unit.status})
-        Serial.objects.filter(pk=unit.pk).delete()
+    give_up(line, 'receipt_line', [held[ida] for ida in held if ida not in wanted])
     receipt = line.receipt
     cost = float(((line.cost or {}) if isinstance(getattr(line, 'cost', None), dict) else {}).get('unit') or 0)
     for ida in [i for i in wanted if i not in held]:
