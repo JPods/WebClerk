@@ -210,19 +210,38 @@ def test_no_shipped_report_names_an_email_template_that_does_not_exist(bundle):
     assert [r['ida'] for r in letters if 'template' in r['config']] == []
 
 
-def test_the_migration_removes_them_as_shipped_and_leaves_a_companys_own():
+def test_the_migration_removes_them_as_shipped_and_leaves_a_companys_own(capsys):
     from django.apps import apps
     from apps.core.models import Report
     retired = importlib.import_module('apps.core.migrations.0127_letter_reports_that_sent_nothing_go')
-    make = lambda model, name, template, **kw: Report.objects.create(  # noqa: E731
-        name=name, target_model=model, output_type='email', category='letter', config={'template': template, **kw})
-    for template, (model, name) in retired.SHIPPED.items():
+    def make(model, name, template, **kw):  # noqa: E306
+        return Report.objects.create(name=name, target_model=model, output_type='email', category='letter', sort_order=10,
+                                     description=retired.SHIPPED[template][2], config={'template': template, **kw})
+    for template, (model, name, _description) in retired.SHIPPED.items():
         make(model, name, template)
     named = make('invoice', 'Our invoice letter', 'invoice_email')
     changed = make('quote', 'Quote Email', 'quote_email', confirm='Send?')
     before = set(Report.objects.exclude(config__template__in=retired.SHIPPED).values_list('pk', flat=True))
     retired.forward(apps, None)
     assert set(Report.objects.values_list('pk', flat=True)) == before | {named.pk, changed.pk}
+    assert 'config' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('own', [{'description': 'Our words'}, {'role_required': 'accounting'}, {'is_active': False}, {'sort_order': 3},
+                                 {'category': 'ours'}, {'explanation': 'How we use it'}, {'content': 'Dear'}, {'output_type': 'print'},
+                                 {'prefs': {'pinned': True}}])
+def test_one_changed_in_any_field_stays_and_is_printed(own, capsys):
+    """One with its own description, its own role and switched off was deleted."""
+    from django.apps import apps
+    from apps.core.models import Report
+    retired = importlib.import_module('apps.core.migrations.0127_letter_reports_that_sent_nothing_go')
+    as_shipped = dict(name='Invoice Email', target_model='invoice', output_type='email', category='letter', sort_order=10,
+                      description='Email invoice to customer with PDF attachment', config={'template': 'invoice_email'})
+    theirs, ours = Report.objects.create(**{**as_shipped, **own}), Report.objects.create(**as_shipped)
+    retired.forward(apps, None)
+    said = capsys.readouterr().out
+    assert Report.objects.filter(pk=theirs.pk).exists() and not Report.objects.filter(pk=ours.pk).exists()
+    assert f'Report {theirs.pk} (invoice_email): changed by the company ({"prefs.pinned" if "prefs" in own else next(iter(own))})' in said
 
 
 @pytest.mark.parametrize('ida', ['RPT-INVOICE-EMAIL', 'RPT-ORDER-EMAIL', 'RPT-QUOTE-EMAIL'])
