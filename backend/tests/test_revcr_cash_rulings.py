@@ -143,9 +143,9 @@ def test_apply_unapply_reapply_on_posted(invoice, admin):  # noqa: F811
 
 def test_journal_entry_edges(admin):  # noqa: F811
     from apps.accounts.services.chart import role_account
-    ar, ap, inv, bank = (role_account(r) for r in ('accounts_receivable', 'accounts_payable', 'inventory', 'undeposited_funds'))
+    ar, ap, bank = (role_account(r) for r in ('accounts_receivable', 'accounts_payable', 'undeposited_funds'))
     books()
-    for code in (ar, ap, inv):
+    for code in (ar, ap):
         with pytest.raises(Refused) as refused:
             je(admin, [{'account': code, 'debit': 10}, {'account': bank, 'credit': 10}])
         assert refused.value.code == 'control_account'

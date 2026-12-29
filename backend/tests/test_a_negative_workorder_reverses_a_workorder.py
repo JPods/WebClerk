@@ -384,11 +384,13 @@ def test_the_values_can_still_be_set_by_hand(admin, bike, posted):  # noqa: F811
     def entry(other):
         run_command(admin, 'journal_entry', 'gl_account', account.pk, {'memo': 'zz moved by hand', 'lines': [
             {'account': SCRAP, 'debit': 18}, {'account': other, 'credit': 18}]})
-    with pytest.raises(Refused) as refused:                              # as before: the inventory account follows the stock
-        entry(INVENTORY)
-    assert refused.value.code == 'control_account'
+    entry(INVENTORY)                                                     # Q844: allowed, and named by the balance check
+    [found] = check_balances()['findings']
+    assert found['check'] == 'gl.manual_inventory_entry' and '-18.00' in found['message']
+    run_command(admin, 'reverse_entry', 'gl_journal', GlJournal.objects.get(account=SCRAP, debit=18).pk, {'reason': 'zz tried'})
+    _clean()
     entry(VARIANCE)
-    row = GlJournal.objects.get(account=SCRAP, debit=18)
+    row = GlJournal.objects.filter(account=SCRAP, debit=18).latest('pk')
     run_command(admin, 'reverse_entry', 'gl_journal', row.pk, {'reason': 'zz typed twice'})
     assert GlJournal.objects.filter(reversal_of=row.pk).count() == 1
     count = _count_wo()                                                  # 2 bikes found, in at 0, then given their cost
