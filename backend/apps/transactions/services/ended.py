@@ -9,6 +9,8 @@ reversal.py says which documents may end. Here one ends: its status moves to one
 deleted. Then, in the same transaction:
 
     the money applied to an invoice or a receipt goes back to its payment (a reversing Pending each); the payment stays
+        whoever ends it: Unapply, the command, is accounting's, and the void asks no role of its own (Bill, Q857, 2026-12-29: "it needs to
+        return applied payments back to their records regardless of the role of the person voiding the invoice")
     an invoice's and a receipt's lines give up their quantity: active goes to quantity.cancel, as on an order line completed short. The
         line door writes the Pendings: goods back to the layers they left, received goods off the layer they made, the order or purchase
         line open again. Totals are worked out again to 0, and the ledger is rebuilt from them: no rows
