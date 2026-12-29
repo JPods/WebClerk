@@ -1,8 +1,8 @@
 """The stamp a comment carries — one shape for a person and for a hook.
 
-CommentsPanel writes ``{user, mgs, time, user_id}`` into ``comments.<channel>``
-(Bill, 2026-09-24: a comment a hook adds carries the same dt/user stamp as one
-entered by hand).
+An entry of ``comments.<channel>`` is ``{user, mgs, time, user_id}`` (Bill, 2026-09-24: a comment a
+hook adds carries the same dt/user stamp as one entered by hand). CommentsPanel sends the text; the
+rest is written here, on a header and on a line, and no caller writes it (stamp_sent).
 
 ``time`` is a displayed dt, not a functional one (Bill, 2026-09-24): local time with its
 zone — "Sep 24, 2026, 05:05 PM EDT" — the exception to Axiom 14 recorded in
@@ -55,6 +55,76 @@ def display_time(now=None) -> str:
 
 #: The ``source`` of the line that says a document was emailed (transactions/services/notify_email.py).
 EMAIL = 'email'
+#: What the server alone writes on a comment: who, when, which of our code wrote it, and its facts for a program.
+STAMP = ('user', 'user_id', 'time', 'source', 'key', 'data')
+
+
+def _same_stamp(entry, held) -> bool:
+    """What of the stamp the entry carries is what is stored: a role not shown a leaf sends the entry without it."""
+    return all(held.get(k) == entry[k] for k in STAMP if k in entry)
+
+
+def stamp_sent(sent, stored, user) -> tuple[dict, list]:
+    """(the comments a caller sent, as they are to be stored; the stamps in them that nobody but the server may write).
+
+    An entry that is one already stored in its channel keeps the stamp it has, and may have its text changed. Any other is
+    new: it is its text, and gets the server's stamp, of ``user``. One that carries a stamp of its own is returned in the
+    list, for the caller to refuse: who wrote a comment and when, and that a document was emailed, are the server's to
+    say (Bill, 2026-12-29: a staff member's address never appears in a public comment)."""
+    if not isinstance(sent, dict):
+        return sent, []
+    out, forged = dict(sent), []
+    for channel, entries in sent.items():
+        if not isinstance(entries, list):
+            continue
+        held = (stored if isinstance(stored, dict) else {}).get(channel)
+        left = [e for e in held if isinstance(e, dict)] if isinstance(held, list) else []
+        is_of: dict = {}
+        for same in (lambda e, h: _same_stamp(e, h) and e.get('mgs') == h.get('mgs'),
+                     lambda e, h: _same_stamp(e, h) and any(e.get(k) not in (None, '') for k in STAMP)):
+            for n, entry in enumerate(entries):
+                at = next((i for i, h in enumerate(left) if same(entry, h)), None) if isinstance(entry, dict) and n not in is_of else None
+                if at is not None:
+                    is_of[n] = {**left.pop(at), 'mgs': entry.get('mgs')}
+        merged = []
+        for n, entry in enumerate(entries):
+            if n in is_of or not isinstance(entry, dict):
+                merged.append(is_of.get(n, entry))
+                continue
+            its_own = [k for k in STAMP if entry.get(k) not in (None, '')]
+            if its_own:
+                forged.append(f'comments.{channel}: {", ".join(its_own)}')
+            merged.append({**{k: v for k, v in entry.items() if k not in STAMP}, **stamp(user, channel)})
+        out[channel] = merged
+    return out, forged
+
+
+def settle_sent(actor, sent, stored) -> dict:
+    """stamp_sent for a save by ``actor``. A person's comment that brings its own stamp is refused. A row that came over a
+    Connection keeps who wrote it and when, where it was written: but no line of it says that this WebClerk emailed
+    anything, and none shows a person's address in public. Our own code's comments are the server's."""
+    from apps.core.services.door import Refused
+    if actor is None or actor.kind == 'system':
+        return sent
+    out, forged = stamp_sent(sent, stored, actor.user)
+    if not forged:
+        return out
+    if actor.kind != 'sync':
+        raise Refused(400, 'comment_stamp_is_the_servers',
+                      f'Nothing was saved. {"; ".join(forged)}: who wrote a comment, when, and what it records are written by '
+                      'WebClerk. Send a new comment as its text alone, {"mgs": "..."}. A comment already on the record goes back '
+                      'as it was read, with its text changed if you like; if somebody changed it since, reload the record.',
+                      {'stamps': forged})
+    kept = [e for entries in (stored if isinstance(stored, dict) else {}).values() if isinstance(entries, list) for e in entries]
+
+    def theirs(channel, entry):
+        if not isinstance(entry, dict) or entry in kept:
+            return entry
+        entry = {k: v for k, v in entry.items() if not (k == 'source' and v == EMAIL)}
+        if channel == PUBLIC and holds_address(entry.get('user')):
+            entry['user'] = without_addresses(entry['user'])
+        return entry if entry.get('time') else {**entry, **{k: v for k, v in stamp(None, channel).items() if not entry.get(k)}}
+    return {channel: [theirs(channel, e) for e in entries] if isinstance(entries, list) else entries for channel, entries in sent.items()}
 
 
 def hold_emailed(obj, stored) -> int:
