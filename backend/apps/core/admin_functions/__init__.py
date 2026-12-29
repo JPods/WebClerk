@@ -14,8 +14,6 @@ Naming convention:
 
 Examples:
     af_purge_records_faker      — delete seed/faker data
-    af_update_field_bulk        — set one field on selected records
-    af_set_status_bulk          — change status on selected records
     af_merge_duplicates         — combine duplicate records
     af_count_records_by_status  — tally records grouped by status
     af_check_orphans            — find records with broken FK references

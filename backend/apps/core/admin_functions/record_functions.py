@@ -1,74 +1,11 @@
 """
-Record manipulation admin functions — update, set, copy, merge, check, fix.
+Record manipulation admin functions — set, copy, merge, check, fix.
 
 Naming: {verb}_{noun}_{qualifier}
 """
 from django.apps import apps
 from apps.core.admin_functions import register
 from common.schemas.envelopes import without_bundle_tag
-
-
-# ---------------------------------------------------------------------------
-# update_field_bulk — set one field on selected records
-# ---------------------------------------------------------------------------
-def _update_field_bulk(params: dict) -> dict:
-    model_name = params['model']
-    ids = params['ids']
-    field = params['field']
-    value = params['value']
-
-    Model = None
-    for app_label in ['core', 'docs', 'transactions', 'products', 'orgs']:
-        try:
-            Model = apps.get_model(app_label, model_name)
-            break
-        except LookupError:
-            continue
-    if not Model:
-        return {'success': False, 'message': f'Model not found: {model_name}', 'data': None}
-
-    qs = Model.objects.filter(id__in=ids)
-    count = qs.count()
-    qs.update(**{field: value})
-
-    return {'success': True, 'message': f'Updated {field}={value} on {count} records', 'data': {'count': count}}
-
-register(
-    name='af_update_field_bulk',
-    description='Set a field value on selected records',
-    params_schema={
-        'model': {'type': 'string', 'required': True, 'help': 'Model name'},
-        'ids': {'type': 'array', 'required': True, 'help': 'List of record IDs'},
-        'field': {'type': 'string', 'required': True, 'help': 'Field name to update'},
-        'value': {'type': 'any', 'required': True, 'help': 'New value'},
-    },
-    fn=_update_field_bulk,
-    category='records',
-)
-
-
-# ---------------------------------------------------------------------------
-# set_status_bulk — change status on selected records
-# ---------------------------------------------------------------------------
-def _set_status_bulk(params: dict) -> dict:
-    return _update_field_bulk({
-        'model': params['model'],
-        'ids': params['ids'],
-        'field': 'status',
-        'value': params['status'],
-    })
-
-register(
-    name='af_set_status_bulk',
-    description='Change status on selected records',
-    params_schema={
-        'model': {'type': 'string', 'required': True},
-        'ids': {'type': 'array', 'required': True, 'help': 'List of record IDs'},
-        'status': {'type': 'string', 'required': True, 'help': 'New status value'},
-    },
-    fn=_set_status_bulk,
-    category='records',
-)
 
 
 # ---------------------------------------------------------------------------
