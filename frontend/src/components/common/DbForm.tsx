@@ -83,6 +83,8 @@ const CASH_IN_MODELS = ['order', 'invoice', 'receipt'];
 export interface DbFormProps {
   modelName?: string;
   recordId?: number;
+  /** Another form of the model's definition than its default (config.layout.form.<formName>). */
+  formName?: string;
   onClose?: () => void;
   /** Inside DataBrowser: the host owns the toolbar and takes the form's actions. */
   inline?: boolean;
@@ -108,7 +110,7 @@ const badge = (tone: 'amber' | 'red' | 'slate', text: string, title?: string) =>
 );
 
 const DbFormView: React.FC<DbFormProps> = (props) => {
-  const { modelName: propModel, recordId: propId, onClose, inline, onRegisterActions, onEditStateChange,
+  const { modelName: propModel, recordId: propId, formName, onClose, inline, onRegisterActions, onEditStateChange,
           onCancelInline, onSaved, onAfterSave, onRegisterDraft, draft, onWorkflowComplete, onNavigate } = props;
   const params = useParams<{ model?: string; id?: string }>();
   const modelName = propModel || params.model || '';
@@ -124,7 +126,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
   const loggedInUserName = [authUser?.name_first, authUser?.name_last].filter(Boolean).join(' ') || authUser?.email || 'User';
 
   // ── Layout, design mode ──
-  const { layout, loading: layoutLoading, error: layoutError, invalidate: invalidateLayout } = useDetailLayout(modelName);
+  const { layout, loading: layoutLoading, error: layoutError, invalidate: invalidateLayout } = useDetailLayout(modelName, formName);
   const [designMode, setDesignMode] = useState(false);
   const [designLayout, setDesignLayout] = useState<DetailLayout | null>(null);
   const activeLayout = designMode && designLayout ? designLayout : layout;
@@ -327,11 +329,11 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
         <span className="flex-1" />
         {/* Arrange this form's cards: for yourself, or (staff) for everyone. In the form itself
             so the list's inline form has it too (its toolbar is the list's). */}
-        <button type="button" data-wc="design-toggle" onClick={toggleDesign}
+        {!formName && <button type="button" data-wc="design-toggle" onClick={toggleDesign}
           title="Arrange the fields and cards of this form"
           className="text-xs px-2 py-0.5 rounded border border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700">
           {designMode ? 'Done' : 'Layout'}
-        </button>
+        </button>}
       </div>
 
       {/* Toolbar — hidden when inline (DataBrowser has its own) */}
@@ -356,7 +358,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
           onSave={form.save}
           onCancel={form.cancel}
           onClose={handleClose}
-          onToggleDesign={toggleDesign}
+          onToggleDesign={formName ? undefined : toggleDesign}
           onWorkflowComplete={onWorkflowComplete}
           onWorkflowSaveFirst={isEditing && form.hasChanges ? () => form.save({ keepEditing: true }) : undefined}
           onWorkflowRefresh={form.fetchData}

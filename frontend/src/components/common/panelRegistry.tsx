@@ -54,6 +54,7 @@ const DbColumns = lazy(() => import('@/apps/common/components/panels/DbColumns')
 const LazyActionTime = lazy(() => import('@/components/clock/ActionTime'));
 const LazyBillableWidget = lazy(() => import('@/components/widgets/BillableWidget').then(m => ({ default: m.BillableWidget })));
 const LazyFileUploadPanel = lazy(() => import('@/components/common/FileUploadPanel'));
+const AdjustmentPanel = lazy(() => import('@/apps/transactions/components/AdjustmentPanel'));
 const InsurancePanel = lazy(() => import('@/apps/transactions/packing/InsurancePanel'));
 const SharePanel = lazy(() => import('@/components/common/SharePanel'));
 
@@ -334,6 +335,9 @@ const registry: Record<string, PanelRenderer> = {
     orgTypes: ctx.data.org_types,
     currency: ctx.data.currency,
   })),
+
+  // An inventory adjustment's lines, its preview and Complete (workorder layout.form.adjustment)
+  adjustment: (ctx) => wrap(createElement(AdjustmentPanel, { ctx })),
 
   // The record's questions and answers (docs.question_answer; the layouts' tab is named qa — Bill, 2026-11-05).
   qa: (ctx) => wrap(createElement(ChecklistPanel, {

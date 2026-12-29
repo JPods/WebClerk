@@ -20,6 +20,8 @@ import ToolbarIcon from './ToolbarIcon';
 import { TB } from './toolbarActions';
 import { WorkflowSelect } from './WorkflowSelect';
 import { manageAction } from '@/api/wcapi';
+import { ADJUSTMENT_LIST, askWithBom } from '@/pages/admin/adjustmentList';
+import { downloadText } from '@/utils/downloadText';
 import { safeHref } from '@/utils/safeHref';
 import { DollarSign } from 'lucide-react';
 
@@ -130,6 +132,11 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
       }
       // Merge any static params
       if (config.params) Object.assign(params, config.params);
+      if (config.action === ADJUSTMENT_LIST) {
+        const withBom = askWithBom();
+        if (withBom === null) return;
+        params.with_bom = withBom;
+      }
 
       try {
         const result = await manageAction(config.action as string, params);
@@ -140,12 +147,7 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
           const content = resData[config.download_field as string || 'vcard'] || resData.content || '';
           const filename = resData.filename || `${report.name || 'export'}.${config.download_ext || 'txt'}`;
           const mime = (config.download_mime as string) || 'text/vcard';
-          const blob = new Blob([content], { type: mime });
-          const a = document.createElement('a');
-          a.href = URL.createObjectURL(blob);
-          a.download = filename;
-          a.click();
-          URL.revokeObjectURL(a.href);
+          downloadText(content, filename, mime);
           dispatch(showToast({ message: `Downloaded ${filename}`, type: 'success' }));
         } else {
           const msg = resData?.error

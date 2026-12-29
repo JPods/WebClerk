@@ -2,7 +2,8 @@
 /**
  * useDetailLayout — fetch form layout from the wc:model Setting.
  *
- * Single source of truth: config.layout.form.default on the wc:model Setting.
+ * Single source of truth: config.layout.form.<name> on the wc:model Setting: 'default', or another form the
+ * model has for one use of it (workorder: 'adjustment'), which a person does not arrange for themselves.
  * No separate wc:detail_layout records.
  */
 import { companyFormatting, formattingOf, type Formatting } from '@/utils/formatting';
@@ -113,20 +114,19 @@ const layoutCache = new Map<string, DetailLayout>();
 // Expose cache for debugging — window.__wc_layout_cache.clear() to force re-fetch
 if (typeof window !== 'undefined') (window as any).__wc_layout_cache = layoutCache;
 
-export function useDetailLayout(modelName: string) {
-  const [layout, setLayout] = useState<DetailLayout | null>(
-    layoutCache.has(modelName) ? withMyForm(layoutCache.get(modelName)!, modelName) : null
-  );
-  const [loading, setLoading] = useState(!layoutCache.has(modelName));
+export function useDetailLayout(modelName: string, formName = 'default') {
+  const key = formName === 'default' ? modelName : `${modelName}:${formName}`;
+  const mine = (l: DetailLayout) => (formName === 'default' ? withMyForm(l, modelName) : l);
+  const [layout, setLayout] = useState<DetailLayout | null>(layoutCache.has(key) ? mine(layoutCache.get(key)!) : null);
+  const [loading, setLoading] = useState(!layoutCache.has(key));
   // Every model's form is in its definition (backend apps/core/layouts); one missing is said, not guessed.
   const [error, setError] = useState<string | null>(null);
   // invalidate() bumps this so the form is read again (the effect ran once per model before).
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
-    if (layoutCache.has(modelName)) {
-      const cached = layoutCache.get(modelName)!;
-      setLayout(withMyForm(cached, modelName));
+    if (layoutCache.has(key)) {
+      setLayout(mine(layoutCache.get(key)!));
       setLoading(false);
       return;
     }
@@ -146,19 +146,18 @@ export function useDetailLayout(modelName: string) {
         const company = await companyFormatting();
         if (cancelled) return;
 
-        // Form layout lives at config.layout.form.default
-        const formLayout = setting?.config?.layout?.form?.default;
+        const formLayout = setting?.config?.layout?.form?.[formName];
         if (formLayout && typeof formLayout === 'object' && formLayout.sections) {
           const parsed = formLayout as DetailLayout;
           // Attach behaviors from Setting — drives label styles and select options
           parsed.behaviors = fieldBehaviorsOf(setting?.config);
           parsed.formatting = formattingOf(setting?.config, company);
           parsed.features = setting?.config?.defaults?.features || {};
-          layoutCache.set(modelName, parsed);
-          setLayout(withMyForm(parsed, modelName));
+          layoutCache.set(key, parsed);
+          setLayout(mine(parsed));
         } else {
           console.warn('[useDetailLayout] no form for', modelName, setting?.id ?? 'no wc:model setting');
-          setError(`${modelName} has no form in its definition. A staff member can run seed_layouts or reset the form.`);
+          setError(`${modelName} has no ${formName === 'default' ? '' : `${formName} `}form in its definition. A staff member can run seed_layouts or reset the form.`);
         }
       } catch (err) {
         console.error('[useDetailLayout] fetch error', modelName, err);
@@ -169,15 +168,15 @@ export function useDetailLayout(modelName: string) {
     })();
 
     return () => { cancelled = true; };
-  }, [modelName, version]);
+  }, [key, version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const invalidate = useCallback(() => {
-    layoutCache.delete(modelName);
+    layoutCache.delete(key);
     setLayout(null);
     setError(null);
     setLoading(true);
     setVersion((v) => v + 1);
-  }, [modelName]);
+  }, [key]);
 
   return { layout, loading, error, invalidate };
 }

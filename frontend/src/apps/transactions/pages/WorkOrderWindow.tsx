@@ -7,6 +7,8 @@
  *   count workorder — count lines (what was counted; the server records the book) and adjust
  *     lines (a change with its reason). They move stock as they save; a recount posts the
  *     difference; a line that has moved stock is the record and is not deleted.
+ *   an inventory adjustment — a count workorder of restate lines (what each item should be, and why): shown by the
+ *     workorder's own form, layout.form.adjustment, in DbForm. Nothing moves until Complete (Q847).
  *   production workorder — build (+), consume (−), scrap (−). Nothing moves until Complete, which
  *     builds deepest first and costs the made item from the layers its parts consumed. Expand fills
  *     the lines from the BOM, one level (editable) or the full BOM (locked from hand edits). One
@@ -21,9 +23,12 @@ import {
   completeWorkorder, createWorkorder, expandWorkorder, lineBody, savedNotes, saveWorkorderLines,
 } from '@/api/workorderApi';
 import { showToast } from '@/store/slices/toastSlice';
+import type { DbFormProps } from '@/components/common/DbForm';
+
+const DbForm = React.lazy(() => import('@/components/common/DbForm'));
 
 type Kind = 'count' | 'production';
-type LineType = 'count' | 'adjust' | 'build' | 'consume' | 'scrap';
+type LineType = 'restate' | 'count' | 'adjust' | 'build' | 'consume' | 'scrap';
 
 interface SavedLine {
   id: number;
@@ -50,7 +55,7 @@ interface NewRow {
   reason: string;
 }
 
-const SIGN: Record<LineType, string> = { count: '=', adjust: '±', build: '+', consume: '−', scrap: '−' };
+const SIGN: Record<LineType, string> = { restate: '=', count: '=', adjust: '±', build: '+', consume: '−', scrap: '−' };
 const REASONS = ['damaged', 'found', 'lost', 'miscount', 'returned to vendor', 'sample', 'theft'];
 
 const cell: React.CSSProperties = { padding: '4px 6px', borderBottom: '1px solid var(--db-border)', verticalAlign: 'top' };
@@ -74,7 +79,8 @@ function lastEvent(l: SavedLine): any {
 
 const money = (v: unknown) => (typeof v === 'number' ? v.toFixed(2) : v === undefined || v === null ? '' : String(v));
 
-export default function WorkOrderWindow({ recordId: propId }: { modelName?: string; recordId?: number }) {
+export default function WorkOrderWindow(props: DbFormProps) {
+  const { recordId: propId } = props;
   const params = useParams();
   const dispatch = useDispatch();
   const [woId, setWoId] = useState<number>(propId || (params.id ? Number(params.id) : 0));
@@ -86,6 +92,7 @@ export default function WorkOrderWindow({ recordId: propId }: { modelName?: stri
   const [found, setFound] = useState<any[]>([]);
   const latestSearch = useRef('');
   const [busy, setBusy] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
 
   const kind: Kind = wo?.kind === 'count' ? 'count' : 'production';
   const complete = wo?.status === 'complete';
@@ -112,14 +119,18 @@ export default function WorkOrderWindow({ recordId: propId }: { modelName?: stri
   // ── starting a workorder ────────────────────────────────────────────────────────────────
   const start = async (k: Kind) => {
     setBusy(true);
-    try { setWoId(await createWorkorder(k)); } catch (e) { fail(e); }
+    let done = false;
+    try { setWoId(await createWorkorder(k)); done = true; } catch (e) { fail(e); }
     setBusy(false);
+    return done;
   };
   // A workorder made from the list (+ Add) arrives empty: it picks what it is before any line.
   const choose = async (k: Kind) => {
     setBusy(true);
-    try { await saveWorkorderLines(woId, k, []); await load(); } catch (e) { fail(e); }
+    let done = false;
+    try { await saveWorkorderLines(woId, k, []); await load(); done = true; } catch (e) { fail(e); }
     setBusy(false);
+    return done;
   };
 
   // ── adding lines ────────────────────────────────────────────────────────────────────────
@@ -225,12 +236,21 @@ export default function WorkOrderWindow({ recordId: propId }: { modelName?: stri
     return (
       <div className="p-4 space-y-3" style={{ fontSize: 13 }}>
         <h2 className="text-base font-semibold">New workorder</h2>
-        <p className="db-text-dim">A count corrects stock; a build makes an item from its parts.</p>
+        <p className="db-text-dim">A count corrects stock as you save it. An inventory adjustment lists items, quantities and costs, and shows
+          the dollars by account before anything moves. A build makes an item from its parts.</p>
         <div className="flex gap-2">
           <button className={btn} disabled={busy} onClick={() => start('count')}>Count / adjust stock</button>
+          <button className={btn} disabled={busy} onClick={async () => setAdjusting(await start('count'))}>Inventory adjustment</button>
           <button className={btn} disabled={busy} onClick={() => start('production')}>Build an item</button>
         </div>
       </div>
+    );
+  }
+  if (adjusting || lines.some((l) => l.line_type === 'restate')) {
+    return (
+      <React.Suspense fallback={<div className="p-4 db-text-dim">Loading…</div>}>
+        <DbForm {...props} modelName="workorder" recordId={woId} formName="adjustment" />
+      </React.Suspense>
     );
   }
   if (!wo) return <div className="p-4 db-text-dim">Loading…</div>;
@@ -248,6 +268,7 @@ export default function WorkOrderWindow({ recordId: propId }: { modelName?: stri
         {empty && (
           <span className="flex gap-1 text-xs">
             <button className={btn} disabled={busy || kind === 'count'} onClick={() => choose('count')}>Make it a count</button>
+            <button className={btn} disabled={busy} onClick={async () => setAdjusting(kind === 'count' || await choose('count'))}>Make it an inventory adjustment</button>
             <button className={btn} disabled={busy || kind === 'production'} onClick={() => choose('production')}>Make it a build</button>
           </span>
         )}

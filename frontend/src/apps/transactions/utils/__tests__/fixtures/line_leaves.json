@@ -344,6 +344,13 @@
   "requisition_id"
  ],
  "workorder": [
+  "adjustment.account",
+  "adjustment.change",
+  "adjustment.cost",
+  "adjustment.new_cost",
+  "adjustment.new_quantity",
+  "adjustment.on_hand",
+  "adjustment.reason",
   "events.book",
   "events.book_now",
   "events.by",
