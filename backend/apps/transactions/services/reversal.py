@@ -130,8 +130,14 @@ def _standing(document) -> Optional[Tuple[str, str]]:
 
 
 def live_invoices(order) -> list:
-    from apps.transactions.models import Invoice
-    return list(Invoice.objects.filter(_without(NEGATING), parent_model='order', parent_id=order.pk).order_by('pk')) if order.pk else []
+    """The order's invoices that still count: the one rule for "an order with invoices", asked by cancel (a save of the status,
+    order~close) and by delete (fulfillment/packages.py). Which invoices are the order's is order_invoices.invoices_of: by parent, by
+    line and by package. One that ended and is not journalized is worth nothing (ended.py) and keeps the order from neither (Bill,
+    2026-12-29: "if users want to delete a canceled document they can")."""
+    from apps.transactions.services.order_invoices import invoices_of
+    if not order.pk:
+        return []
+    return list(invoices_of(order.pk).filter(_without(NEGATING) | Q(dt_journaled__gt=0)).order_by('pk'))
 
 
 def _invoiced(order) -> str:

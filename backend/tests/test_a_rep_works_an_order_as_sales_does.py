@@ -243,8 +243,11 @@ def test_the_invoices_that_keep_an_order_from_deletion_end_a_reps_edits(desk, ho
     assert seen.status_code == 200 and seen.json()['data']['may_edit'] is False
     assert _put(desk['sales'], 'order', doc, attention='Sales').status_code == 200
     from apps.transactions.services.fulfillment.packages import OrderHasInvoices
-    with pytest.raises(OrderHasInvoices), transaction.atomic():
+    if how == 'parent':         # that invoice is void: it ends the rep's edits, and no longer keeps the order (Bill, 2026-12-29)
         Order.objects.get(pk=doc.pk).delete()
+    else:
+        with pytest.raises(OrderHasInvoices), transaction.atomic():
+            Order.objects.get(pk=doc.pk).delete()
     # Another order of theirs, with none, is not touched by it.
     assert _put(client, 'order', clear, attention='x').status_code == 200
     Order.objects.get(pk=clear.pk).delete()

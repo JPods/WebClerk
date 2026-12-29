@@ -328,14 +328,15 @@ def void_with_invoice(sender, instance, **kwargs) -> None:
 
 
 def refuse_order_with_invoices(sender, instance, **kwargs) -> None:
-    """An order that was invoiced is not deleted; it is reversed by credit memo (Bill, 2026-12-26, Q735).
-    One that was not goes, and its open packages with it (order_invoices.invoices_of says which it has)."""
-    from apps.transactions.services.order_invoices import invoices_of
-    idas = [ida or f'#{pk}' for pk, ida in invoices_of(instance.pk).order_by('pk').values_list('pk', 'ida')]
+    """An order with an invoice that still counts is not deleted, as it is not canceled: one rule, reversal.live_invoices
+    (Bill, Q735, and 2026-12-29: one whose invoices are all void may go). It goes with its open packages."""
+    from apps.transactions.services import reversal
+    idas = [invoice.ida or f'#{invoice.pk}' for invoice in reversal.live_invoices(instance)]
     if idas:
         listed = ', '.join(idas[:5]) + (f' and {len(idas) - 5} more' if len(idas) > 5 else '')
         raise OrderHasInvoices(f'Order {instance.ida or instance.pk} has {"an invoice" if len(idas) == 1 else "invoices"} '
-                               f'({listed}), so it cannot be deleted. Reverse it by credit memo.')
+                               f'({listed}) that still {"counts" if len(idas) == 1 else "count"}, so it cannot be deleted. Void each '
+                               f'one that is not journalized; a journalized one is reversed by credit memo.')
     for package in Package.objects.filter(order_id=instance.pk, status=OPEN):
         package.delete()
 

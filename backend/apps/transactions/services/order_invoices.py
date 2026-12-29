@@ -1,5 +1,6 @@
-"""Which invoices an order has: the one rule, for the refusal to delete an invoiced order (Q735, fulfillment/
-packages.py) and the end of a rep's edits once an order is invoiced (Q743, core/services/role_filter.py)."""
+"""Which invoices an order has: the one rule, for the refusal to cancel or delete an order with an invoice that still
+counts (reversal.live_invoices, which leaves out the void ones; Q735) and the end of a rep's edits once an order is invoiced
+(Q743, core/services/role_filter.py)."""
 from __future__ import annotations
 
 from django.db.models import OuterRef, Q
