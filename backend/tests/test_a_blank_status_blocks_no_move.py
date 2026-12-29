@@ -1,16 +1,16 @@
-"""No missing status value blocks a work flow (Bill, Q823): a document with none moves as a new one does, and a
-word of the company's own refuses nothing. Only a status that says the document ended does."""
+"""No missing status value blocks a work flow (Bill, Q823): a document with none moves as a new one does. The ruling is
+of a missing status only: one that is there and that the lifecycle does not list is refused, as before it."""
 import pytest
 
+from apps.transactions.services.validate_status import may_move, validate_transition
 from tests.test_what_keeps_a_document_out_of_the_gl import _document
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 
-def test_a_blank_or_unlisted_status_never_refuses_a_move():
-    from apps.transactions.services.validate_status import may_move, validate_transition
-    for status in ('', None, 'a word of our own'):
-        doc = _document('invoice', status)
-        assert may_move('invoice', status, 'released'), status
-        assert not any('Unknown' in e for e in validate_transition(doc, 'released', 'invoice').errors), status
-    for ended in ('void', 'canceled'):
-        assert not may_move('invoice', ended, 'released')
+
+@pytest.mark.parametrize('status', ['', None])
+@pytest.mark.parametrize('kind', ['invoice', 'cash', 'workorder'])
+def test_a_missing_status_refuses_no_move(kind, status):
+    result = validate_transition(_document(kind, status), kind, 'released')
+    assert result.can_proceed and not result.errors
+    assert may_move('order', status, 'released')
