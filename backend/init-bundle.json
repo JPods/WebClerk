@@ -17813,6 +17813,10 @@
               {
                 "label": "no-journal",
                 "value": "no-journal"
+              },
+              {
+                "label": "signoff-request",
+                "value": "signoff-request"
               }
             ]
           },
@@ -18175,6 +18179,10 @@
             {
               "label": "no-journal",
               "value": "no-journal"
+            },
+            {
+              "label": "signoff-request",
+              "value": "signoff-request"
             }
           ],
           "gateway": [
@@ -41808,6 +41816,10 @@
               {
                 "label": "no-journal",
                 "value": "no-journal"
+              },
+              {
+                "label": "signoff-request",
+                "value": "signoff-request"
               }
             ]
           },
@@ -42378,6 +42390,10 @@
             {
               "label": "no-journal",
               "value": "no-journal"
+            },
+            {
+              "label": "signoff-request",
+              "value": "signoff-request"
             }
           ],
           "purpose": [
@@ -74305,6 +74321,10 @@
               {
                 "label": "no-journal",
                 "value": "no-journal"
+              },
+              {
+                "label": "signoff-request",
+                "value": "signoff-request"
               }
             ]
           },
@@ -74577,6 +74597,10 @@
             {
               "label": "no-journal",
               "value": "no-journal"
+            },
+            {
+              "label": "signoff-request",
+              "value": "signoff-request"
             }
           ],
           "purpose": [
@@ -96925,6 +96949,10 @@
               {
                 "label": "no-journal",
                 "value": "no-journal"
+              },
+              {
+                "label": "signoff-request",
+                "value": "signoff-request"
               }
             ]
           },
@@ -97479,6 +97507,14 @@
             {
               "label": "no-journal",
               "value": "no-journal"
+            },
+            {
+              "label": "released",
+              "value": "released"
+            },
+            {
+              "label": "signoff-request",
+              "value": "signoff-request"
             }
           ],
           "purpose": [

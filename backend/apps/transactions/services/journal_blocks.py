@@ -37,9 +37,8 @@ KINDS = ('invoice', 'cash', 'receipt', 'workorder')
 #: summary counts. One in the GL already, or not active, waits for nothing.
 UNPOSTED = {'dt_journaled': 0, 'is_active': True}
 
-#: What lets a document go: the shipped list of every kind but a workorder has 'released'. Which status a held
-#: workorder goes to is asked of Bill (Q832); until then none is named.
-_RELEASE = {'workorder': 'change its status'}
+#: What lets a document go. 'released' is on the shipped list of every one of these kinds (Bill, Q832).
+_RELEASE = 'set its status to released'
 #: status -> the kinds it blocks, why, and what to do to post the document ({release}: _RELEASE).
 BLOCKS: Dict[str, Dict[str, Any]] = {
     NO_JOURNAL: {'kinds': KINDS, 'why': 'a person holds it out of the GL', 'to_post': '{release}'},
@@ -68,7 +67,7 @@ _NAMES = {'cash': 'cash record'}
 
 def to_post(kind: str, status: str) -> str:
     """What a person does to post a document of this kind that this status holds."""
-    return BLOCKS[status]['to_post'].format(release=_RELEASE.get(kind, 'set its status to released'))
+    return BLOCKS[status]['to_post'].format(release=_RELEASE)
 
 
 def for_kind(kind: str) -> List[Dict[str, str]]:

@@ -100,18 +100,18 @@ def test_a_status_that_prohibits_nothing_posts(admin, status):
 
 # ── planned is no block: posting releases it (Bill, Q826) ──
 
-@pytest.mark.parametrize('kind,after', [('invoice', 'released'), ('receipt', 'released'), ('cash', 'released'), ('workorder', 'planned')])
-def test_a_planned_document_posts_and_the_page_says_what_becomes_of_it(admin, kind, after):
-    """A workorder posts and keeps its status, as before Q823: its shipped list has no 'released'."""
+@pytest.mark.parametrize('kind', journal_blocks.KINDS)
+def test_a_planned_document_is_released_by_its_post_and_the_page_says_so(admin, kind):
+    """A workorder too, since Q832."""
     doc = _document(kind, 'planned')
     report = unposted(kind)
     [row] = [r for r in report['rows'] if r['id'] == doc.pk]
     assert row['waiting'] == '' and not any(h['count'] for h in report['held'])
     assert report['planned']['count'] == 1
-    assert ('released by posting' in report['planned']['message']) == ('releases this planned' in row['note']) == (after == 'released')
+    assert 'released by posting' in report['planned']['message'] and 'releases this planned' in row['note']
     out = _post(admin, kind, doc)
-    assert out['created'] and doc.dt_journaled and doc.status == after
-    assert any('was planned: released and posted' in m for m in out['messages']) == (after == 'released')
+    assert out['created'] and doc.dt_journaled and doc.status == 'released'
+    assert any('was planned: released and posted' in m for m in out['messages'])
     assert unposted(kind)['planned']['count'] == 0
 
 
@@ -156,14 +156,13 @@ def test_each_blocks_at_every_door_with_what_to_do(admin, kind, status):
 
 
 @pytest.mark.parametrize('kind', journal_blocks.KINDS)
-def test_the_way_out_names_no_status_its_list_does_not_have(kind):
-    """A workorder's shipped list has no 'released' (which status it goes to is asked of Bill, Q832)."""
+def test_the_way_out_names_released_and_every_list_has_it(kind):
     [config] = [s['config'] for s in json.loads((BACKEND / 'init-bundle.json').read_text())['settings']
                 if s.get('purpose') == 'wc:model' and s.get('parent_model') == kind]
-    has = '"released"' in json.dumps(config['selectlists']['status'])
+    listed = [o['value'] for o in config['selectlists']['status']]
+    assert listed.count('released') == listed.count('signoff-request') == 1
     for block in journal_blocks.for_kind(kind):
-        assert '{' not in block['to_post'] and ('released' in block['to_post']) <= has, block
-    assert has == (kind != 'workorder')
+        assert 'released' in block['to_post'] or block['status'] == 'locked', block
 
 
 def test_a_deferred_invoice_posts_from_its_needed_date(admin):
