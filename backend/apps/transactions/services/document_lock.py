@@ -69,7 +69,8 @@ def locked_coaching(model_key: str, obj, lock: Dict[str, Any]) -> str:
     by = (lock.get('by') or {}).get('name') or 'someone'
     return (f'{model_key} {getattr(obj, "ida", None) or obj.pk} is locked — by {by} on '
             f'{_when(int(lock.get("dt") or 0))}: {lock.get("reason") or "no reason given"}. '
-            f'Comments and payments still go through, and what is paid stays on it; an admin or superuser can unlock it.')
+            f'Comments and payments still go through, and what is paid stays on it. To change anything else, unlock it first: '
+            f'an admin or superuser can.')
 
 
 def _reason(ctx) -> str:
@@ -163,5 +164,7 @@ def refuse_if_locked(ctx, document=None) -> None:
 def register() -> None:
     from apps.core.services.verbs import register_command
     for model_key in LOCKABLE_MODELS:
-        register_command(model_key, 'lock', lock, shows={'lock': 'metadata.health.lock'})
-        register_command(model_key, 'unlock', unlock, shows={'unlocked': 'metadata.health.lock_history'})
+        # Any save of a receipt writes its ledger row again, and the balances of its vendor.
+        posts = ('ledger', 'vendor') if model_key == 'receipt' else ()
+        register_command(model_key, 'lock', lock, shows={'lock': 'metadata.health.lock'}, posts=posts)
+        register_command(model_key, 'unlock', unlock, shows={'unlocked': 'metadata.health.lock_history'}, posts=posts)
