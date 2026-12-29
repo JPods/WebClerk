@@ -625,7 +625,7 @@ def check_gl_inventory() -> tuple[list, dict]:
 COST_LINE_DOCUMENTS = ('purchase', 'order', 'quote', 'workorder')
 #: Checks that list data for the users to fix and are no imbalance of the books. A ledger-sync left
 #: open says only that a refresh was not confirmed; a figure that is wrong is its own finding.
-ADVISORY = frozenset({'document.ended_but_standing', 'line_cost_zero', 'package.invoice_missing', 'package.more_than_ordered', 'pending.ledger_sync'})
+ADVISORY = frozenset({'document.ended_but_standing', 'line_cost_zero', 'package.invoice_missing', 'package.more_than_ordered', 'pending.ledger_sync', 'workorder.parts_by_hand'})
 
 
 def check_ended_documents() -> tuple[list, dict]:
@@ -636,6 +636,20 @@ def check_ended_documents() -> tuple[list, dict]:
                          f"to released first. {why}", ida=row.ida, field='status')
                 for row, why in ended_but_standing()]
     return findings, {'found': len(findings)}
+
+
+def check_hand_reversals() -> tuple[list, dict]:
+    """Negative workorders that name no original, whose returned parts are not worth what was taken out of stock: hand work,
+    listed so the difference is seen (workorder_bom.by_hand; Bill, Q846)."""
+    from apps.transactions.services.workorder_bom import by_hand
+    WorkOrder = dj_apps.get_model('transactions', 'WorkOrder')
+    rows = WorkOrder.objects.filter(status='complete', lines__line_type='build', lines__quantity__active__lt=0).distinct().order_by('pk')
+    done = [(wo, hand) for wo in rows if (hand := by_hand(wo))]
+    findings = [_finding('workorder.parts_by_hand', 'workorder', wo.pk, f"workorder {wo.ida or wo.pk} names no workorder it reverses. "
+                         f"{hand['said']} That is right when the parts are what came back; otherwise correct the stock with a count.",
+                         ida=wo.ida, field='variance', have=hand['back'], expect=hand['out'])
+                for wo, hand in done if hand['variance']]
+    return findings, {'found': len(done)}
 
 
 def check_line_costs(item_id=None) -> tuple[list, dict]:
@@ -727,6 +741,9 @@ def check_balances(scope=('inventory', 'cash', 'pending', 'gl', 'packages'), ite
             f, c = check_ended_documents()
             findings += f
             checked['ended_documents'] = c
+            f, c = check_hand_reversals()
+            findings += f
+            checked['hand_reversals'] = c
         f, c = check_line_costs(item_id)
         findings += f
         checked['line_costs'] = c
