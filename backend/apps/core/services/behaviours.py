@@ -18,9 +18,11 @@ Every verb has the same two moments (Bill, 2026-09-24, Channel_Inheritance.png):
     after_<verb>(ctx)    after the base succeeded and derived work is flushed
 
 A method that is not defined does nothing: the default class is WC2's ``Else``. A hook
-never has to be called — the verb calls it. Either moment may raise ``Refused`` to stop the
+never has to be called — the verb calls it. A before hook may raise ``Refused`` to stop the
 verb with a coached message and a code; an after hook may add a note to
-``ctx.messages`` for the caller. The user hooks (Report rules) run after the code hook at
+``ctx.messages`` for the caller, and one that fails leaves the save standing (verbs.after).
+What can be judged only on the record and lines as they are stored is ``judge_stored``: it is
+asked last in a save, in its transaction, and a ``Refused`` there takes the whole save back. The user hooks (Report rules) run after the code hook at
 each moment — see ``verbs.py``.
 """
 from __future__ import annotations
@@ -45,6 +47,7 @@ class HookContext:
     linked: bool = False                    # a communication record linked back to its contact
     costs_are_servers: bool = False         # this save's costs are the server's own copy (a clone)
     cost_watch: Any = None                  # cost_log.before's reading, for cost_log.after
+    received_before: Dict[int, float] = field(default_factory=dict)   # a receipt's lines before this save (reversal.before)
     messages: List[str] = field(default_factory=list)
 
     @property
@@ -101,6 +104,9 @@ class ModelBehaviour:
         of this model no field list can make safe for the reader are taken out here, so a list, a filter, a
         search, an ordering and a command all miss them alike. The default takes none out."""
         return rows
+
+    def judge_stored(self, ctx: HookContext) -> None:
+        """Raise Refused when what this save stored may not be; nothing of the save is kept. Writes nothing."""
 
     def hook(self, moment: str, ctx: HookContext) -> None:
         method = getattr(self, f'{moment}_{ctx.verb}', None)

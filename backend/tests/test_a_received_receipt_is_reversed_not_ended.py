@@ -21,6 +21,8 @@ from tests.test_workorder_build import _run, _wo, cart  # noqa: F401
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 ENDS = ('void', 'canceled', 'delete', ' Void ')
+#: The rest of what ends a document (validate_status.ENDED): no shipped list has them, and they end it all the same.
+ALSO = ('rejected', 'closed', 'cancelled', 'voided', 'inactive', 'archived')
 
 
 def _receipt(admin):  # noqa: F811
@@ -38,7 +40,7 @@ def _status(actor, document, status, **more):
 def _refusals(actor, document):
     """What each way of ending it answers; nothing of it may change."""
     kind, was, said = document._meta.model_name, document.status, []
-    ways = [lambda s=s: _status(actor, document, s) for s in ENDS] + [lambda: delete_record(actor, kind, document.pk)]
+    ways = [lambda s=s: _status(actor, document, s) for s in (*ENDS, *ALSO)] + [lambda: delete_record(actor, kind, document.pk)]
     if kind == 'workorder':
         ways.append(lambda: run_command(actor, 'close', kind, document.pk, {'status': 'canceled', 'reason': 'not wanted'}))
     for way in ways:
@@ -135,6 +137,54 @@ def test_a_receipt_is_not_made_at_an_ended_status_with_goods(admin):  # noqa: F8
             {'item': line.item, 'quantity': {'active': 5, 'staged': 5}, 'cost': {'unit': 10}, 'warehouse_id': line.warehouse_id}]},
             model_key='receipt')
     assert refused.value.code == 'must_be_reversed' and Receipt.objects.count() == 1
+
+
+@pytest.mark.parametrize('mark', [{'_dirty': False}, {'_dirty': 'false'}, {'_dirty': 0}, {}])
+@pytest.mark.parametrize('status', ['canceled', 'void', 'closed'])
+def test_a_line_that_is_not_saved_is_not_believed(admin, status, mark):  # noqa: F811
+    """The payload said received 0 on a line the save skips: the 5 stayed in stock and the receipt was canceled."""
+    item, line, receipt = _receipt(admin)
+    was = receipt.status
+    try:
+        _status(admin, receipt, status, lines=[{'id': line.pk, **mark, 'quantity': {'active': 0}}])
+    except Refused as refused:
+        assert (refused.status, refused.code) == (409, 'must_be_reversed')
+    receipt.refresh_from_db()
+    line.refresh_from_db()
+    held = line.quantity['active']                                     # an unmarked line may be saved: then nothing stands
+    assert (receipt.status, held, _stock(item)) in ((was, 5, (5, 5, 0)), (status, 0, (0, 0, 5)))
+    if mark:
+        assert receipt.status == was
+
+
+@pytest.mark.parametrize('status', [*ENDS, *ALSO])
+def test_a_receipt_that_has_ended_receives_nothing_and_is_not_journalized(admin, status):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    receive = lambda qty: save_record(admin, {'id': receipt.pk, 'lines': [  # noqa: E731
+        {'id': line.pk, '_dirty': True, 'quantity': {'active': qty}}]}, model_key='receipt')
+    receive(0)
+    _status(admin, receipt, status)
+    with pytest.raises(Refused) as refused:
+        receive(5)
+    assert (refused.value.status, refused.value.code) == (409, 'receipt_ended') and 'Make a new receipt' in refused.value.message
+    line.refresh_from_db()
+    assert line.quantity['active'] == 0 and _stock(item) == (0, 0, 5) and _owed(receipt.vendor) == 0      # all of it rolled back
+    with pytest.raises(Refused) as refused:
+        run_command(admin, 'journalize', 'receipt', receipt.pk, {})
+    assert refused.value.code == 'journal_held' and 'make a new receipt' in refused.value.message and _gl() == {}
+
+
+def test_one_that_ended_with_its_goods_in_takes_a_comment_and_gives_its_goods_back(admin):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    Receipt.objects.filter(pk=receipt.pk).update(status='canceled')             # as before the rule
+    save_record(admin, {'id': receipt.pk, 'purpose': 'looked at'}, model_key='receipt')
+    for qty, code in ((7, 'receipt_ended'), (0, None)):
+        try:
+            save_record(admin, {'id': receipt.pk, 'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': qty}}]}, model_key='receipt')
+            assert code is None
+        except Refused as refused:
+            assert refused.code == code
+    assert _stock(item) == (0, 0, 5) and check_balances()['balanced']
 
 
 # ── the workorder ──

@@ -46,8 +46,8 @@ BLOCKS: Dict[str, Dict[str, Any]] = {
                       'to_post': 'when it is signed off, {release}'},
     LOCKED: {'kinds': ('invoice', 'receipt'), 'why': 'a person locked it by hand',
              'to_post': 'unlock it first (an admin or superuser can)'},
-    # Not a receipt or a workorder, for these three. One whose goods moved can no longer be ended (reversal.py; Bill,
-    # Q834); one that was ended before that rule posts what moved, and the balance checker lists it.
+    # A receipt is held by every status that ends it (_ENDED_RECEIPT). Not a workorder: one whose goods moved can no longer
+    # be ended (reversal.py; Bill, Q834); one that was ended before that rule posts what moved, and the balance checker lists it.
     'void': {'kinds': ('invoice', 'cash'), 'why': 'it no longer stands', 'to_post': 'if it does stand, {release}'},
     'delete': {'kinds': ('invoice', 'cash'), 'why': 'it is marked to be deleted',
                'to_post': 'if it is to be kept, {release}'},
@@ -62,18 +62,34 @@ BLOCKS: Dict[str, Dict[str, Any]] = {
     'failed': {'kinds': ('cash',), 'why': 'the payment failed, so no money came',
                'to_post': 'if the money did come, {release}'},
 }
+#: What a receipt that has ended says, at any word of validate_status.ENDED: it takes no goods and no entry (Q834).
+_ENDED_RECEIPT = {'why': 'this receipt has ended',
+                  'to_post': 'make a new receipt; or, if its goods did come in on this one, {release}'}
 _NAMES = {'cash': 'cash record'}
+
+
+def _ended_receipt(kind: str) -> frozenset:
+    from apps.transactions.services.validate_status import ENDED      # it reads this module
+    return ENDED if kind == 'receipt' else frozenset()
+
+
+def _block(kind: str, status: str) -> Dict[str, Any]:
+    """The block this status is for this kind, or {}."""
+    if status in _ended_receipt(kind):
+        return _ENDED_RECEIPT
+    block = BLOCKS.get(status, {})
+    return block if kind in block.get('kinds', ()) else {}
 
 
 def to_post(kind: str, status: str) -> str:
     """What a person does to post a document of this kind that this status holds."""
-    return BLOCKS[status]['to_post'].format(release=_RELEASE)
+    return _block(kind, status)['to_post'].format(release=_RELEASE)
 
 
 def for_kind(kind: str) -> List[Dict[str, str]]:
     """The statuses that block this kind of document, each with why and what to do."""
-    return [{'status': status, 'why': block['why'], 'to_post': to_post(kind, status)}
-            for status, block in BLOCKS.items() if kind in block['kinds']]
+    return [{'status': status, 'why': _block(kind, status)['why'], 'to_post': to_post(kind, status)}
+            for status in dict.fromkeys((*BLOCKS, *sorted(_ended_receipt(kind)))) if _block(kind, status)]
 
 
 def blocked_by(document, kind: str) -> str:
@@ -83,7 +99,7 @@ def blocked_by(document, kind: str) -> str:
     if kind in BLOCKS[LOCKED]['kinds'] and lock_of(document):
         return LOCKED
     status = str(getattr(document, 'status', '') or '').strip().lower()
-    if status == LOCKED or kind not in BLOCKS.get(status, {}).get('kinds', ()):
+    if status == LOCKED or not _block(kind, status):
         return ''
     if status == 'deferred' and (getattr(document, 'dt_needed', None) or 0) <= int(time.time() * 1000):
         return ''
@@ -149,10 +165,10 @@ def said(kind: str, status: str, count: int) -> str:
     """The count of one blocking status in words, with what to do about it."""
     name = _NAMES.get(kind, kind)
     if not count:
-        return f"No {name} has status '{status}' ({BLOCKS[status]['why']})."
+        return f"No {name} has status '{status}' ({_block(kind, status)['why']})."
     who = f'1 {name} is' if count == 1 else f'{count} {name}s are'
     because = LOCKED if status == LOCKED else f"status '{status}'"
-    return (f"{who} not posted, {because}: {BLOCKS[status]['why']}. "
+    return (f"{who} not posted, {because}: {_block(kind, status)['why']}. "
             f"To post {'it' if count == 1 else 'one'}, {to_post(kind, status)}, then journalize.")
 
 
@@ -163,5 +179,5 @@ def coaching(document, kind: str) -> str:
         return ''
     name = f'{_NAMES.get(kind, kind).capitalize()} {document.ida or document.pk}'
     because = 'It is locked' if status == LOCKED else f"Its status is '{status}'"
-    return (f"{name} was not posted. {because}: {BLOCKS[status]['why']}. "
+    return (f"{name} was not posted. {because}: {_block(kind, status)['why']}. "
             f"To post it, {to_post(kind, status)}, then journalize.")

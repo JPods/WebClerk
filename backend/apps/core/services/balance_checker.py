@@ -629,7 +629,7 @@ ADVISORY = frozenset({'document.ended_but_standing', 'line_cost_zero', 'package.
 
 
 def check_ended_documents() -> tuple[list, dict]:
-    """Receipts and workorders at void, canceled or delete whose goods or entries stand (services/reversal.py)."""
+    """Receipts and workorders that have ended whose goods or entries stand (services/reversal.py)."""
     from apps.transactions.services.reversal import ended_but_standing
     findings = [_finding('document.ended_but_standing', row._meta.model_name, row.pk,
                          f"{row._meta.model_name} {row.ida or row.pk} is {row.status}, but it still stands. Set its status back "

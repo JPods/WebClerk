@@ -210,9 +210,8 @@ class InvoiceBehaviour(DocumentBehaviour):
 class WorkOrderBehaviour(DocumentBehaviour):
     """A workorder whose work was done, or whose goods were received, is reversed and not ended (Q834)."""
 
-    def before_save(self, ctx: HookContext) -> None:
-        super().before_save(ctx)
-        reversal.refuse_status(ctx)
+    def judge_stored(self, ctx: HookContext) -> None:
+        reversal.refuse_ended(ctx)
 
 
 class CashBehaviour(ModelBehaviour):
@@ -361,7 +360,7 @@ class ReceiptBehaviour(LockableBehaviour):
     SIGNALS = {'_totals_preview': dict, '_party_from': dict}
 
     def before_save(self, ctx: HookContext) -> None:
-        reversal.refuse_status(ctx)
+        reversal.before(ctx)
         take_party(ctx)
         take_party_from(ctx)
 
@@ -371,6 +370,9 @@ class ReceiptBehaviour(LockableBehaviour):
         release_when_received(ctx.obj)
         flag_over_receipts(ctx.obj)
         check_preview(ctx)
+
+    def judge_stored(self, ctx: HookContext) -> None:
+        reversal.refuse_ended(ctx)
 
 
 #: The statuses a receipt leaves on its own when goods arrive: the one convert writes and none.

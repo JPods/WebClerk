@@ -18,6 +18,7 @@ from apps.core.services.verbs import run_command
 from apps.orgs.models import Customer, Vendor
 from apps.transactions.models import Cash, Invoice, InvoiceLine, Receipt, ReceiptLine, WorkOrder, WorkOrderLine
 from apps.transactions.services import journal_blocks
+from apps.transactions.services.validate_status import ENDED
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 BACKEND = Path(__file__).resolve().parents[1]
@@ -174,11 +175,23 @@ def test_a_deferred_invoice_posts_from_its_needed_date(admin):
 
 
 @pytest.mark.parametrize('status', ['void', 'canceled', 'delete'])
-@pytest.mark.parametrize('kind', ['receipt', 'workorder'])
-def test_goods_that_moved_post_though_the_document_ended(admin, kind, status):
+def test_goods_a_workorder_moved_post_though_it_ended(admin, status):
     """One ended before Q834, which can no longer be done: it posts what moved, and its status stays."""
-    doc = _document(kind, status)
-    assert _post(admin, kind, doc)['created'] == 2 and doc.dt_journaled and doc.status == status
+    doc = _document('workorder', status)
+    assert _post(admin, 'workorder', doc)['created'] == 2 and doc.dt_journaled and doc.status == status
+
+
+@pytest.mark.parametrize('status', [*sorted(ENDED), ' Void '])
+def test_a_receipt_that_ended_is_held_at_every_door_and_released_posts(admin, status):
+    from apps.transactions.services.journal_preview import poster, preview_for
+    doc, word = _document('receipt', status), status.strip().lower()
+    refused = _refused(admin, 'receipt', doc)
+    assert (refused.code, refused.details['status']) == ('journal_held', word) and 'make a new receipt' in refused.message
+    assert poster('receipt')(doc.pk)['held'] == preview_for('receipt', doc.pk)['held'] == word
+    assert doc.pk not in {r['id'] for r in unposted('receipt')['rows']}
+    assert [r['id'] for r in unposted('receipt', held=word)['rows']] == [doc.pk]
+    type(doc).objects.filter(pk=doc.pk).update(status='released')           # its goods did come in
+    assert _post(admin, 'receipt', doc)['created'] == 2
 
 
 # ── a card outcome nobody knows is no block by its status ──

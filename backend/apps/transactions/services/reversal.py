@@ -7,20 +7,22 @@ A receipt stands while it is journalized or a line of it holds a received quanti
 journalized, while its own work has moved stock (what it makes is received on the workorder itself, there is no receipt
 for it), or while a receipt made for it stands: one received against the workorder, or against a purchase made from it.
 
-The save door asks refuse_status (behaviours), workorder~close asks refuse, and the delete guard asks standing
-(models/hard_delete). The balance checker lists the documents that ended this way before the rule (ended_but_standing).
+What has ended is validate_status.ENDED, every word of it. The save door asks refuse_ended last, when the lines of the
+save are stored, in its transaction (judge_stored), so what is judged is what is stored and never what the payload says of a line;
+a refusal takes the whole save back. workorder~close asks refuse, and so does the delete guard (models/hard_delete). A
+receipt that has ended receives nothing (refuse_ended) and is not journalized (journal_blocks). The balance checker lists the documents that ended this way before the rule (ended_but_standing).
 
 Reversing a receipt is three acts that exist: unapply what was paid on it, unjournalize it, set received to 0 on its
 lines. Then stock, what is owed and the GL are back, and nothing is left standing. No command reverses a workorder.
 """
 from __future__ import annotations
 
-from typing import Iterable, List, Optional
+from typing import Dict, List, Optional
 
 from django.db.models import Q
 
 from apps.core.services.door import Refused
-from apps.transactions.services.validate_status import GONE
+from apps.transactions.services.validate_status import ENDED, word
 
 KINDS = ('receipt', 'workorder')
 _ACT = {'void': 'voided', 'canceled': 'canceled', 'delete': 'deleted'}
@@ -30,15 +32,11 @@ def _active(quantity) -> float:
     return float((quantity if isinstance(quantity, dict) else {}).get('active') or 0)
 
 
-def _received(receipt, lines: Iterable = ()) -> bool:
-    """Whether a line holds a received quantity, once ``lines`` (the lines the same save carries) are saved."""
+def _received(receipt) -> Dict[int, float]:
+    """What each stored line holds received, those that hold something."""
     from apps.transactions.models import ReceiptLine
-    held = {str(pk): _active(q) for pk, q in
-            ReceiptLine.objects.filter(receipt_id=receipt.pk).values_list('pk', 'quantity')} if receipt.pk else {}
-    for i, line in enumerate(l for l in lines or () if isinstance(l, dict)):
-        if isinstance(line.get('quantity'), dict) and 'active' in line['quantity']:
-            held[str(line.get('id') or f'new-{i}')] = _active(line['quantity'])
-    return any(held.values())
+    held = ReceiptLine.objects.filter(receipt_id=receipt.pk).values_list('pk', 'quantity') if receipt.pk else ()
+    return {pk: _active(quantity) for pk, quantity in held if _active(quantity)}
 
 
 def _receipts_for(workorder) -> list:
@@ -63,12 +61,12 @@ def _name(document) -> str:
     return f'{document._meta.model_name.capitalize()} {document.ida or document.pk}'
 
 
-def standing(document, lines: Iterable = ()) -> Optional[str]:
+def standing(document) -> Optional[str]:
     """Why this receipt or workorder must be reversed, and how, in words; None when nothing of it stands."""
     kind = document._meta.model_name
     posted = bool(getattr(document, 'dt_journaled', 0))
     if kind == 'receipt':
-        received = _received(document, lines)
+        received = _received(document)
         if not (posted or received):
             return None
         if document.source_type == document.SOURCE_SMALL_STING:
@@ -96,25 +94,37 @@ def standing(document, lines: Iterable = ()) -> Optional[str]:
     return None
 
 
-def refuse(document, status: str, lines: Iterable = ()) -> None:
+def refuse(document, status: str) -> None:
     """Refuse to end a receipt or workorder that stands."""
-    why = standing(document, lines)
+    why = standing(document)
     if why:
-        raise Refused(409, 'must_be_reversed', f'Not {_ACT[status]}. {why}', {'status': status})
+        raise Refused(409, 'must_be_reversed', f'Not {_ACT.get(status) or f"set to {status}"}. {why}', {'status': status})
 
 
-def refuse_status(ctx) -> None:
-    """A save that sets the status to void, canceled or delete, on a receipt or a workorder."""
-    status = str(ctx.obj.status or '').strip().lower()
-    if status in GONE and ('status' in ctx.changed or not ctx.is_update):
-        refuse(ctx.obj, status, ctx.data.get('lines') or ())
+def before(ctx) -> None:
+    """What a receipt's lines hold before this save touches them, for refuse_ended."""
+    ctx.received_before = _received(ctx.obj)
+
+
+def refuse_ended(ctx) -> None:
+    """After the lines are stored: a receipt or workorder that stands is not ended, and a receipt that has ended receives
+    nothing. One that ended with its goods in before this rule can still be saved, and its goods taken out."""
+    status = word(ctx.obj.status)
+    if status not in ENDED:
+        return
+    if not ctx.is_update or word(ctx.was.get('status')) != status:
+        refuse(ctx.obj, status)
+    elif ctx.obj._meta.model_name == 'receipt' and any(
+            abs(now) > abs(ctx.received_before.get(pk, 0)) for pk, now in _received(ctx.obj).items()):
+        raise Refused(409, 'receipt_ended', f'Nothing was received: {_name(ctx.obj)} is {status}. Make a new receipt for '
+                                            f'these goods.', {'status': status})
 
 
 def ended_but_standing() -> list:
-    """The receipts and workorders at void, canceled or delete that still stand. A rejected Small-Sting is not one: its
+    """The receipts and workorders that have ended and still stand. A rejected Small-Sting is not one: its
     rejection reversed it."""
     from apps.transactions.models import Receipt, WorkOrder
-    gone = Q(status__iregex=r'^\s*(' + '|'.join(GONE) + r')\s*$')
+    gone = Q(status__iregex=r'^\s*(' + '|'.join(sorted(ENDED)) + r')\s*$')
     rows = [*Receipt.objects.filter(gone).exclude(source_type=Receipt.SOURCE_SMALL_STING).order_by('pk'),
             *WorkOrder.objects.filter(gone).order_by('pk')]
     return [(row, why) for row in rows if (why := standing(row))]

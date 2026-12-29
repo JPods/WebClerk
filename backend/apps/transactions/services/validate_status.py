@@ -37,6 +37,13 @@ TERMINAL = {'complete', 'canceled', 'paid', 'void'}
 #: spelled as the shipped status lists spell it (L2a-002: "void" here was "voided" there).
 GONE = ('void', 'delete', 'canceled')
 
+#: Every word for a document that does not stand, as a person or an import may spell it: the shipped ones and the rest.
+NOT_STANDING = frozenset({*GONE, 'cancelled', 'voided', 'deleted', 'rejected', 'declined'})
+#: What has ended: it does not stand, or it was put away. Complete and paid are not here: they are finished and stand.
+#: The rules that keep a document that ended still ask this (reversal.py, journal_blocks, email_documents). The figures of
+#: open documents ask _CLOSED below, where a word no shipped list has is an ordinary one (Bill, Q831).
+ENDED = NOT_STANDING | {'closed', 'expired', 'inactive', 'archived'}
+
 #: The special statuses that end a document. One in any other status is open: blank, new, planned, on-hold, a word
 #: of the company's own (Bill, Q831: "Only special values such as "no-journal" should exclude them"). Every figure
 #: and work flow of open documents asks this, through closed_statuses() or open_documents(); none lists the
@@ -57,7 +64,7 @@ def closed_statuses(model_type: str) -> frozenset:
     return _CLOSED | _CLOSED_ALSO.get(model_type, frozenset())
 
 
-def _word(status) -> str:
+def word(status) -> str:
     return str(status or '').strip().lower()
 
 
@@ -396,7 +403,7 @@ def _moves_from(model_type: str, status) -> tuple:
     """The statuses a document may go to from this one. A status the lifecycle does not list is an ordinary one, blank
     or a word of the company's own, and moves as a new document does (Bill, Q823, Q831); one that ended the
     document, or says it is under way, goes nowhere."""
-    lifecycle, status = TRANSITIONS.get(model_type, {}), _word(status)
+    lifecycle, status = TRANSITIONS.get(model_type, {}), word(status)
     if status not in lifecycle and status not in closed_statuses(model_type) | _UNDER_WAY:
         status = 'new'
     return tuple(lifecycle.get(status, ()))

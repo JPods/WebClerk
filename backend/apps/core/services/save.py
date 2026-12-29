@@ -24,7 +24,8 @@ Phases, in order:
     4 before     the model's code hook, then the user hook in <model>~save_pre
     5 persist    obj.save(); the tail every record gets (org links, lines, erosions)
     6 flush      derived work (a document's totals and ledger), so the after hooks see it
-    7 after      the model's code hook, then the user hook in <model>~save_post; keywords
+    7 after      the model's code hook, then the user hook in <model>~save_post; then the model
+                 judges what is stored (judge_stored), and may take it all back; keywords
     8 result     the record, its messages, and what the caller should be told
 
 Plan and review: Allie ``readmes/assessments/2026-09-22-save-door-steps-1-2.md``.
@@ -47,7 +48,7 @@ from django.db import models, transaction
 from common.models import JsonTooLarge
 
 from apps.core.services import verbs
-from apps.core.services.behaviours import HookContext
+from apps.core.services.behaviours import HookContext, behaviour_for
 from apps.core.services.door import Actor, Refused, SaveResult, resolve_model
 from apps.core.services.defaults import fill_defaults
 from apps.core.services.dt_fields import SYSTEM_DT_FIELDS, system_dt_coaching
@@ -626,7 +627,6 @@ def _enumerated_edit(actor: Actor, obj, model_key: str, data: dict):
     from common.schemas.carrier import read_carrier
 
     # A carrier signal is typed or refused, never a field; a model's own hooks declare theirs.
-    from apps.core.services.behaviours import behaviour_for
     read_carrier(data or {}, declared=behaviour_for(model_key).SIGNALS)
     allowed = _edit_list(actor, obj, model_key)
     admin = access.is_admin(actor)
@@ -1128,6 +1128,7 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     obj.refresh_from_db()
     _log_unlocked(actor, obj, model_key, snapshot)
     verbs.after(ctx)
+    behaviour_for(model_key).judge_stored(ctx)
     # Two-sided links: the records this one's action/document links changed list it back.
     from apps.core.services import reciprocal_links
     reciprocal_links.keep(model_key, snapshot.get('refs'), obj)
