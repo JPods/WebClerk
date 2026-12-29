@@ -22,6 +22,7 @@ from django.db import transaction
 
 from apps.core.services.access import EMPLOYEE_ROLES
 from apps.core.services.door import Refused
+from apps.transactions.services.validate_status import ENDED, word
 
 logger = logging.getLogger(__name__)
 
@@ -29,37 +30,43 @@ MODELS = ('invoice', 'order', 'quote')
 #: One request sends this many at most, so its answer comes back; the list sends a longer selection in parts.
 MOST = 10
 
-#: A document in one of these is not sent: it does not stand, or a person said wait. A blank status, or a word of
-#: the company's own, stops nothing.
-HELD = {'canceled': 'it was canceled', 'void': 'it no longer stands', 'delete': 'it is marked to be deleted',
-        'on-hold': 'a person put it on hold', 'signoff-request': 'it awaits sign-off'}
+#: A document in one of these is not sent: a person said wait. Nor is one that has ended (validate_status.ENDED). A blank
+#: status, or a word of the company's own, stops nothing.
+WAITS = {'on-hold': 'a person put it on hold', 'signoff-request': 'it awaits sign-off'}
 #: Their email says they were released, so a planned one is released first. An order's goes when it is made.
 SENT_WHEN_RELEASED = ('invoice', 'quote')
 
 
-def held(document, model: str) -> str:
-    """Why this document's status keeps its email back, or ''."""
-    status = str(document.status or '').strip().lower()
-    if status == 'planned' and model in SENT_WHEN_RELEASED:
+def held(document) -> str:
+    """Why this document is not emailed now, or ''. The one answer for an Email report, the unsent list and an automatic
+    email (notify_email.notify)."""
+    from apps.transactions.services.document_lock import lock_of
+    status = word(document.status)
+    if status in ENDED:
+        return f'its status is {status}, so it has ended'
+    if lock_of(document):
+        return 'a person locked it by hand. Unlock it first'
+    if status == 'planned' and document._meta.model_name in SENT_WHEN_RELEASED:
         return 'it is planned, not released. Release it first'
-    return HELD.get(status, '')
+    return WAITS.get(status, '')
 
 
-def _refuse(ctx, code: str, why: str) -> Refused:
-    return Refused(409, code, f'{ctx.model_key.title()} {ctx.obj.ida or ctx.obj.pk} was not emailed: {why}.', {})
+def refusal(document, code: str, why: str) -> Refused:
+    name = document._meta.model_name.title()
+    return Refused(409, code, f'{name} {document.ida or document.pk} was not emailed: {why}.', {})
 
 
 def email_document(ctx) -> Dict[str, Any]:
     """Email this document to its contact now. Held or unreleased documents, and one with nobody to send to, are refused."""
     from apps.transactions.services.notify_email import TransactionEmailService as service
-    document, model = ctx.obj, ctx.model_key
-    why = held(document, model)
+    document = ctx.obj
+    why = held(document)
     if why:
-        raise _refuse(ctx, 'email_held_status', why)
+        raise refusal(document, 'email_held_status', why)
     if not document.contact_id:
-        raise _refuse(ctx, 'email_no_contact', 'it names no contact to send it to')
+        raise refusal(document, 'email_no_contact', 'it names no contact to send it to')
     if not service.contact_addresses(document.contact_id):
-        raise _refuse(ctx, 'email_no_address', 'its contact has no email address')
+        raise refusal(document, 'email_no_address', 'its contact has no email address')
     letter = service.letter(document)
     out: Dict[str, Any] = {'sent': False, 'message': ''}
     # After the commit, as every document email goes: a mail server is not waited for with the document locked.

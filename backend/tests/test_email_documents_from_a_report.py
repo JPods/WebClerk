@@ -8,7 +8,7 @@ import pytest
 from django.core import mail
 from rest_framework.test import APIClient
 
-from apps.core.models import Contact
+from apps.core.models import Contact, Setting
 from apps.orgs.models import Customer
 from apps.transactions import models
 from apps.transactions.models import Invoice
@@ -295,3 +295,38 @@ def test_the_line_survives_a_form_that_was_open(ann):
     _answer(_send(ann, invoice))
     save_record(actor, {'id': invoice.pk, 'comments': {'public': [mine, emailed]}}, model_key='invoice')
     assert len(_notes(invoice)) == 2 and invoice.comments['public'][0]['mgs'] == 'typed while open'
+
+
+# ── one answer to "may this be emailed" ──
+
+@pytest.mark.parametrize('status', ['canceled', 'void', 'delete', 'on-hold', 'signoff-request', 'planned', 'locked', 'rejected',
+                                    'closed', 'expired', 'archived', ' Canceled '])
+def test_what_the_report_refuses_the_unsent_list_and_the_automatic_email_refuse_too(ann, status, monkeypatch):
+    """The unsent list sent every one of these; the report sent a rejected, closed, expired or archived invoice."""
+    from apps.core.services import caused_by
+    from apps.core.services.door import Actor
+    from apps.core.services.verbs import run_command
+    from apps.transactions.services.email_documents import held
+    from apps.transactions.services.notify_email import TransactionEmailService
+    actor = Actor(user=ann, kind='user', source='command')
+    invoice = _document(status='released' if status == 'locked' else status)
+    if status == 'locked':
+        run_command(actor, 'lock', 'invoice', invoice.pk, {'reason': 'x'})
+        invoice.refresh_from_db()
+    assert held(invoice) and _answer(_send(ann, invoice))['sent'] == []
+    entry = {'model': 'invoice', 'id': invoice.pk, 'ida': invoice.ida, 'why': 'mail_failed', 'detail': '', 'dt': 1}
+    Contact.objects.filter(pk=ann.pk).update(metadata={'unsent_emails': [entry]})
+    client = APIClient()
+    client.force_authenticate(user=ann)
+    said = client.post(f'/wcapi/contact/{ann.pk}/send_email/', {'model': 'invoice', 'record_id': invoice.pk}, format='json')
+    assert said.status_code == 409 and held(invoice) in said.json()['message']
+    assert _waiting(ann) == [('invoice', invoice.pk, 'mail_failed')]            # still there, to send later or dismiss
+    Contact.objects.filter(pk=ann.pk).update(metadata={})
+    company = Setting.objects.get(purpose='wc:company_profile')
+    company.config = {**(company.config or {}), 'email': {'automatic': {'invoice': True}}}
+    company.save()
+    monkeypatch.setattr(caused_by, 'person_id', lambda: ann.pk)
+    assert TransactionEmailService.notify(invoice) is False
+    waits = status in ('on-hold', 'signoff-request', 'planned', 'locked')
+    assert _waiting(ann) == ([('invoice', invoice.pk, 'held_status')] if waits else [])
+    assert mail.outbox == [] and _notes(invoice) == []

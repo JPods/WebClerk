@@ -100,10 +100,14 @@ def _me(ctx) -> int:
     return ctx.actor.user_id
 
 
-def _letter(entry: dict):
+def _record(entry: dict):
     from django.apps import apps
+    return apps.get_model('transactions', entry['model']).objects.filter(pk=entry['id']).first()
+
+
+def _letter(entry: dict):
     from apps.transactions.services.notify_email import TransactionEmailService
-    record = apps.get_model('transactions', entry['model']).objects.filter(pk=entry['id']).first()
+    record = _record(entry)
     return TransactionEmailService.letter(record) if record is not None else None
 
 
@@ -126,11 +130,17 @@ def unsent_emails(ctx) -> Dict[str, Any]:
 
 def send_email(ctx) -> Dict[str, Any]:
     """Sends one email from the person's unsent list. Taken off the list first, so a second press, or a second window, finds nothing to send. It
-    is sent after the commit, as a card is charged, and put back when it did not go."""
+    is sent after the commit, as a card is charged, and put back when it did not go. One that may not be emailed now
+    (email_documents.held) is refused and stays on the list."""
     me = _me(ctx)
     entry = _change(me, lambda entries, _m: _take(entries, str(ctx.data.get('model')), ctx.data.get('record_id')))
     if entry is None:
         raise Refused(409, 'not_waiting', 'That email is no longer waiting: it was sent or dismissed.', {})
+    from apps.transactions.services.email_documents import held, refusal
+    record = _record(entry)
+    why = held(record) if record is not None else ''
+    if why:
+        raise refusal(record, 'email_held_status', why)
     out: Dict[str, Any] = {'id': me}
 
     def send() -> None:

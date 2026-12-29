@@ -8,7 +8,8 @@ sent from a report (email_documents.py) go because a person asked for them, and 
 
 An email that would have gone and did not is kept for the person who caused it, who can send it
 with one press (unsent_emails.py): it is cash that is not money received from a customer (Bill,
-2026-12-20, Q443), or the mail server failed. While a company has a kind turned off, none of that
+2026-12-20, Q443), or the mail server failed, or the document waits on a person (on hold, sign-off, a hand lock). One that has ended
+by then is not kept. While a company has a kind turned off, none of that
 kind is kept or told: nobody expected it (Bill, Q836). It can still be sent from its Email report.
 
 Every document email that is sent, by itself, from an Email report or from the unsent list, goes through
@@ -47,6 +48,7 @@ from common import outbound_mail
 logger = logging.getLogger(__name__)
 
 NOT_FROM_CUSTOMER = 'not_from_customer'
+HELD_STATUS = 'held_status'
 MAIL_FAILED = 'mail_failed'
 
 
@@ -301,15 +303,19 @@ class TransactionEmailService:
         """After the save is committed: send this document's email, or keep it for the person who
         caused it and tell them why; do neither while the company has this kind off. Nothing here may fail the save, which has already succeeded."""
         from apps.transactions.services import unsent_emails
+        from apps.transactions.services.email_documents import held
+        from apps.transactions.services.validate_status import ENDED, word
         try:
             if record._meta.model_name == 'cash' and not cls._cash_is_news(record):
                 return False
             if not automatic_email_on(record._meta.model_name):
                 return False
             letter = cls.letter(record)
-            if letter is None:
+            if letter is None or word(record.status) in ENDED:
                 return False
-            why, detail = (NOT_FROM_CUSTOMER, letter.held) if letter.held else ('', '')
+            waits = held(record)
+            why, detail = ((HELD_STATUS, f'It was not emailed: {waits}.') if waits else
+                           (NOT_FROM_CUSTOMER, letter.held) if letter.held else ('', ''))
             if not why:
                 outcome = cls.send(letter)
                 if outcome.why != 'not_sent':       # gone, or the person was told why (demo data)
