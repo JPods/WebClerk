@@ -4,7 +4,7 @@
   "dt_exported": "2026-09-16T21:38:05.250085+00:00",
   "currencies_count": 10,
   "settings_count": 99,
-  "reports_count": 119,
+  "reports_count": 120,
   "currencies": [
     {
       "uuid": "785db897-c767-4a06-b4e2-697276946c01",
@@ -95722,6 +95722,8 @@
               "company.name",
               "conditions_description",
               "conditions_id",
+              "config.adjustment.account",
+              "config.adjustment.reason",
               "config.is_new",
               "config.signoff.action_id",
               "config.signoff.approvals",
@@ -95798,6 +95800,13 @@
               "lines.actions.what",
               "lines.actions.when",
               "lines.actions.who",
+              "lines.adjustment.account",
+              "lines.adjustment.change",
+              "lines.adjustment.cost",
+              "lines.adjustment.new_cost",
+              "lines.adjustment.new_quantity",
+              "lines.adjustment.on_hand",
+              "lines.adjustment.reason",
               "lines.comments.partner.key",
               "lines.comments.partner.mgs",
               "lines.comments.partner.source",
@@ -96623,6 +96632,143 @@
                     "prefs"
                   ],
                   "collapsed": true
+                }
+              ],
+              "edit_rules": {
+                "status_field": "status",
+                "open_statuses": [
+                  "",
+                  "planned",
+                  "open",
+                  "draft"
+                ],
+                "pend_statuses": [
+                  "journalized",
+                  "released",
+                  "received"
+                ],
+                "closed_statuses": [
+                  "complete",
+                  "canceled",
+                  "void"
+                ]
+              }
+            },
+            "adjustment": {
+              "model": "workorder",
+              "family": "exec",
+              "sections": [
+                {
+                  "type": "header",
+                  "layout": "three-column",
+                  "columns": [
+                    {
+                      "title": "adjustment",
+                      "title_ida": true,
+                      "fields": [
+                        {
+                          "type": "readonly",
+                          "field": "status",
+                          "label": "status"
+                        },
+                        {
+                          "field": "purpose",
+                          "label": "purpose"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "dt_created",
+                          "label": "dt_created"
+                        }
+                      ]
+                    },
+                    {
+                      "title": "every line",
+                      "fields": [
+                        {
+                          "field": "config.adjustment.reason",
+                          "label": "reason"
+                        },
+                        {
+                          "field": "config.adjustment.account",
+                          "label": "account"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "panel",
+                  "label": "lines",
+                  "content": "adjustment",
+                  "config": {
+                    "columns": [
+                      {
+                        "path": "item.ida_item"
+                      },
+                      {
+                        "path": "item.description"
+                      },
+                      {
+                        "path": "adjustment.on_hand",
+                        "type": "number",
+                        "group": "quantity"
+                      },
+                      {
+                        "path": "adjustment.new_quantity",
+                        "type": "number",
+                        "group": "quantity",
+                        "edit": true
+                      },
+                      {
+                        "path": "adjustment.change",
+                        "type": "number",
+                        "group": "quantity",
+                        "edit": true
+                      },
+                      {
+                        "path": "adjustment.cost",
+                        "type": "number",
+                        "group": "cost"
+                      },
+                      {
+                        "path": "adjustment.new_cost",
+                        "type": "number",
+                        "group": "cost",
+                        "edit": true
+                      },
+                      {
+                        "path": "adjustment.reason",
+                        "type": "text",
+                        "edit": true
+                      },
+                      {
+                        "path": "adjustment.account",
+                        "type": "account",
+                        "edit": true
+                      }
+                    ],
+                    "preview": [
+                      "account",
+                      "name",
+                      "debit",
+                      "credit"
+                    ]
+                  }
+                },
+                {
+                  "type": "panel",
+                  "label": "comments",
+                  "config": {
+                    "channels": [
+                      {
+                        "key": "process",
+                        "color": "var(--db-accent-green)",
+                        "label": "process"
+                      }
+                    ]
+                  },
+                  "content": "comments"
                 }
               ],
               "edit_rules": {
@@ -97954,6 +98100,13 @@
               "actions.what",
               "actions.when",
               "actions.who",
+              "adjustment.account",
+              "adjustment.change",
+              "adjustment.cost",
+              "adjustment.new_cost",
+              "adjustment.new_quantity",
+              "adjustment.on_hand",
+              "adjustment.reason",
               "comments.partner.key",
               "comments.partner.mgs",
               "comments.partner.source",
@@ -99157,6 +99310,10 @@
             {
               "label": "Scrap",
               "value": "scrap"
+            },
+            {
+              "label": "Restate",
+              "value": "restate"
             }
           ],
           "price_level": [
@@ -127900,6 +128057,116 @@
           },
           "modified": {
             "dt": 1798550000000,
+            "contact_id": 0
+          },
+          "verified": {
+            "dt": 0,
+            "contact_id": 0
+          }
+        },
+        "publish": "",
+        "version": "1.0",
+        "erosions": [],
+        "priority": "",
+        "security": "",
+        "documents": [],
+        "resources": {
+          "required": {},
+          "allocated": {}
+        },
+        "versioning": {},
+        "audit_trail": [],
+        "explanation": "",
+        "import_data": null,
+        "userdefined": {},
+        "foundational": true,
+        "small_stings": []
+      },
+      "prefs": {
+        "tags": [],
+        "pinned": false,
+        "search": [],
+        "userdefined": {}
+      },
+      "refs": {
+        "tags": [],
+        "links": {
+          "item": [],
+          "contact": []
+        },
+        "source": null,
+        "parents": [],
+        "keywords": [],
+        "categories": [],
+        "depends_on": {},
+        "related_ids": []
+      },
+      "editor_type": "plain",
+      "content": ""
+    },
+    {
+      "uuid": "652b0cdf-8b7b-5267-9bd8-8f1c43bc6997",
+      "ida": "RPT-ITEM-ADJUSTMENT-LIST",
+      "name": "Inventory Adjustment List",
+      "description": "Downloads the selected items, or the one that is open, as a spreadsheet file with blank columns for the new quantity, new cost, reason and account. You are asked whether to list each item's parts (BOM) beneath it.",
+      "target_model": "item",
+      "record_id": "",
+      "output_type": "export",
+      "category": "export",
+      "role_required": "",
+      "sort_order": 40,
+      "explanation": "Fill in the blank columns and have the file made into a bundle: one workorder of kind count with a restate line for each row you filled. Once imported it waits, open, for a person to preview and complete.",
+      "paths": {},
+      "config": {
+        "action": "inventory_adjustment_list",
+        "download": true,
+        "download_ext": "csv",
+        "download_mime": "text/csv",
+        "download_field": "content",
+        "params_from_record": {
+          "ids": "id"
+        }
+      },
+      "metadata": {
+        "flow": {},
+        "temp": [],
+        "flags": {
+          "schema_rev": 1,
+          "keywords_pending": false
+        },
+        "access": {
+          "edit": [],
+          "view": []
+        },
+        "health": {
+          "rating": 0,
+          "accuracy": 0,
+          "freshness": 0,
+          "consistency": 0,
+          "completeness": 0
+        },
+        "images": {
+          "hr": false,
+          "md": false,
+          "tn": false,
+          "source": ""
+        },
+        "source": {},
+        "history": {
+          "synced": {
+            "dt": 0,
+            "contact_id": 0
+          },
+          "created": {
+            "dt": 1798570000000,
+            "contact_id": 0
+          },
+          "accessed": {
+            "dt": 1798570000000,
+            "contact_id": 0
+          },
+          "modified": {
+            "dt": 1798570000000,
             "contact_id": 0
           },
           "verified": {

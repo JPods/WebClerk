@@ -27672,6 +27672,143 @@
       "void"
      ]
     }
+   },
+   "adjustment": {
+    "model": "workorder",
+    "family": "exec",
+    "sections": [
+     {
+      "type": "header",
+      "layout": "three-column",
+      "columns": [
+       {
+        "title": "adjustment",
+        "title_ida": true,
+        "fields": [
+         {
+          "type": "readonly",
+          "field": "status",
+          "label": "status"
+         },
+         {
+          "field": "purpose",
+          "label": "purpose"
+         },
+         {
+          "type": "readonly",
+          "field": "dt_created",
+          "label": "dt_created"
+         }
+        ]
+       },
+       {
+        "title": "every line",
+        "fields": [
+         {
+          "field": "config.adjustment.reason",
+          "label": "reason"
+         },
+         {
+          "field": "config.adjustment.account",
+          "label": "account"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "panel",
+      "label": "lines",
+      "content": "adjustment",
+      "config": {
+       "columns": [
+        {
+         "path": "item.ida_item"
+        },
+        {
+         "path": "item.description"
+        },
+        {
+         "path": "adjustment.on_hand",
+         "type": "number",
+         "group": "quantity"
+        },
+        {
+         "path": "adjustment.new_quantity",
+         "type": "number",
+         "group": "quantity",
+         "edit": true
+        },
+        {
+         "path": "adjustment.change",
+         "type": "number",
+         "group": "quantity",
+         "edit": true
+        },
+        {
+         "path": "adjustment.cost",
+         "type": "number",
+         "group": "cost"
+        },
+        {
+         "path": "adjustment.new_cost",
+         "type": "number",
+         "group": "cost",
+         "edit": true
+        },
+        {
+         "path": "adjustment.reason",
+         "type": "text",
+         "edit": true
+        },
+        {
+         "path": "adjustment.account",
+         "type": "account",
+         "edit": true
+        }
+       ],
+       "preview": [
+        "account",
+        "name",
+        "debit",
+        "credit"
+       ]
+      }
+     },
+     {
+      "type": "panel",
+      "label": "comments",
+      "config": {
+       "channels": [
+        {
+         "key": "process",
+         "color": "var(--db-accent-green)",
+         "label": "process"
+        }
+       ]
+      },
+      "content": "comments"
+     }
+    ],
+    "edit_rules": {
+     "status_field": "status",
+     "open_statuses": [
+      "",
+      "planned",
+      "open",
+      "draft"
+     ],
+     "pend_statuses": [
+      "journalized",
+      "released",
+      "received"
+     ],
+     "closed_statuses": [
+      "complete",
+      "canceled",
+      "void"
+     ]
+    }
    }
   },
   "list": {

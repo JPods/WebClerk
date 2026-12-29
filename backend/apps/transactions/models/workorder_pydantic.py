@@ -24,6 +24,20 @@ class AdjustmentDefaults(BaseModel):
         extra = 'forbid'
 
 
+class LineAdjustment(BaseModel):
+    """A restate line's ``adjustment``: what the item has now (the server's) and what it should have. None leaves it as it is."""
+    on_hand: float = 0
+    cost: float = 0
+    new_quantity: Optional[float] = None
+    change: Optional[float] = None
+    new_cost: Optional[float] = None
+    reason: str = ''
+    account: str = ''
+
+    class Config:
+        extra = 'forbid'
+
+
 class WorkorderConfig(ConfigBase):
     """WorkOrder config. Signoff written by validate_status.py."""
     signoff: Optional[TransactionSignoff] = None

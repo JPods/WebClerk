@@ -95649,6 +95649,8 @@
               "company.name",
               "conditions_description",
               "conditions_id",
+              "config.adjustment.account",
+              "config.adjustment.reason",
               "config.is_new",
               "config.signoff.action_id",
               "config.signoff.approvals",
@@ -95725,6 +95727,13 @@
               "lines.actions.what",
               "lines.actions.when",
               "lines.actions.who",
+              "lines.adjustment.account",
+              "lines.adjustment.change",
+              "lines.adjustment.cost",
+              "lines.adjustment.new_cost",
+              "lines.adjustment.new_quantity",
+              "lines.adjustment.on_hand",
+              "lines.adjustment.reason",
               "lines.comments.partner.key",
               "lines.comments.partner.mgs",
               "lines.comments.partner.source",
@@ -96550,6 +96559,143 @@
                     "prefs"
                   ],
                   "collapsed": true
+                }
+              ],
+              "edit_rules": {
+                "status_field": "status",
+                "open_statuses": [
+                  "",
+                  "planned",
+                  "open",
+                  "draft"
+                ],
+                "pend_statuses": [
+                  "journalized",
+                  "released",
+                  "received"
+                ],
+                "closed_statuses": [
+                  "complete",
+                  "canceled",
+                  "void"
+                ]
+              }
+            },
+            "adjustment": {
+              "model": "workorder",
+              "family": "exec",
+              "sections": [
+                {
+                  "type": "header",
+                  "layout": "three-column",
+                  "columns": [
+                    {
+                      "title": "adjustment",
+                      "title_ida": true,
+                      "fields": [
+                        {
+                          "type": "readonly",
+                          "field": "status",
+                          "label": "status"
+                        },
+                        {
+                          "field": "purpose",
+                          "label": "purpose"
+                        },
+                        {
+                          "type": "readonly",
+                          "field": "dt_created",
+                          "label": "dt_created"
+                        }
+                      ]
+                    },
+                    {
+                      "title": "every line",
+                      "fields": [
+                        {
+                          "field": "config.adjustment.reason",
+                          "label": "reason"
+                        },
+                        {
+                          "field": "config.adjustment.account",
+                          "label": "account"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "panel",
+                  "label": "lines",
+                  "content": "adjustment",
+                  "config": {
+                    "columns": [
+                      {
+                        "path": "item.ida_item"
+                      },
+                      {
+                        "path": "item.description"
+                      },
+                      {
+                        "path": "adjustment.on_hand",
+                        "type": "number",
+                        "group": "quantity"
+                      },
+                      {
+                        "path": "adjustment.new_quantity",
+                        "type": "number",
+                        "group": "quantity",
+                        "edit": true
+                      },
+                      {
+                        "path": "adjustment.change",
+                        "type": "number",
+                        "group": "quantity",
+                        "edit": true
+                      },
+                      {
+                        "path": "adjustment.cost",
+                        "type": "number",
+                        "group": "cost"
+                      },
+                      {
+                        "path": "adjustment.new_cost",
+                        "type": "number",
+                        "group": "cost",
+                        "edit": true
+                      },
+                      {
+                        "path": "adjustment.reason",
+                        "type": "text",
+                        "edit": true
+                      },
+                      {
+                        "path": "adjustment.account",
+                        "type": "account",
+                        "edit": true
+                      }
+                    ],
+                    "preview": [
+                      "account",
+                      "name",
+                      "debit",
+                      "credit"
+                    ]
+                  }
+                },
+                {
+                  "type": "panel",
+                  "label": "comments",
+                  "config": {
+                    "channels": [
+                      {
+                        "key": "process",
+                        "color": "var(--db-accent-green)",
+                        "label": "process"
+                      }
+                    ]
+                  },
+                  "content": "comments"
                 }
               ],
               "edit_rules": {
@@ -97881,6 +98027,13 @@
               "actions.what",
               "actions.when",
               "actions.who",
+              "adjustment.account",
+              "adjustment.change",
+              "adjustment.cost",
+              "adjustment.new_cost",
+              "adjustment.new_quantity",
+              "adjustment.on_hand",
+              "adjustment.reason",
               "comments.partner.key",
               "comments.partner.mgs",
               "comments.partner.source",
@@ -99084,6 +99237,10 @@
             {
               "label": "Scrap",
               "value": "scrap"
+            },
+            {
+              "label": "Restate",
+              "value": "restate"
             }
           ],
           "price_level": [

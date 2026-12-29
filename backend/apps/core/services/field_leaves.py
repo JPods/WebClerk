@@ -106,6 +106,7 @@ FIELD_SCHEMAS: dict[str, str] = {
     'catalog_line.scope': 'apps.products.models.catalog_line_pydantic:CatalogLineScope',
     'catalog_line.items': 'apps.products.models.catalog_line_pydantic:CatalogLineItems',
     'item_xref.cost': f'{_TE}:TransactionCost',
+    'workorder_line.adjustment': 'apps.transactions.models.workorder_pydantic:LineAdjustment',
     'workorder.cost': f'{_TE}:WorkOrderCost',      # the header cost, and its cost log
 }
 

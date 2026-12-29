@@ -43,6 +43,7 @@ Actions:
   Letter / Email Template:
     send_email                     — fill a letter's tokens from one record, as the sender reads it, and send it (Q627)
     get_available_templates        — list available templates
+    inventory_adjustment_list      — the items to adjust, as a spreadsheet file with blank new quantity, cost, reason and account (ids, with_bom; Q847)
     email_documents                — email each of these invoices, orders or quotes to its contact (model, ids); the answer is per document (Q835)
   Financial Reports (operational finance):
     get_aged_payables              — vendor aging by bucket (mirrors aged receivables)
@@ -919,6 +920,7 @@ _ACTION_DISPATCH = {
             model_name='item', record_id=str(p['item_id']),
         ).order_by('-dt_created').values('id', 'purpose', 'changes', 'dt_processed', 'dt_created')[:50]
     ),
+    "inventory_adjustment_list": lambda p: __import__('apps.products.services.inventory.adjustment_list', fromlist=['adjustment_list']).adjustment_list(_acting_actor(p), p.get('ids') or [], p.get('with_bom') is True),
     # ── Field Change Requests ──
     "request_field_change": lambda p: __import__('apps.ai_assistant.services.field_change_requests', fromlist=['request_field_change']).request_field_change(_acting_actor(p), p.get('model',''), p.get('field',''), p.get('change_type','select'), p.get('values_source','static'), p.get('options'), p.get('query_model',''), p.get('query_field',''), p.get('query_filter',''), p.get('setting_name',''), p.get('reason',''), p.get('field_label','')),
     "approve_field_change": lambda p: __import__('apps.ai_assistant.services.field_change_requests', fromlist=['approve_field_change']).approve_field_change(_acting_actor(p), p['action_id']),
@@ -1098,7 +1100,7 @@ STAFF_SCREEN_ACTIONS = frozenset({
 
 #: What the inventory dashboard reads beside the stock it allocates: employees plus agent.
 OPERATIONS_READ_ACTIONS = frozenset({
-    "get_pending_for_item", "allocation_history", "get_items_below_reorder",
+    "get_pending_for_item", "allocation_history", "get_items_below_reorder", "inventory_adjustment_list",
 })
 
 #: The whole address book as vCards (ruling 2): employees.

@@ -58,7 +58,8 @@ APPROVERS = ('alice', 'athena')
 #: approval and import all refuse any other) and by the commands' registration. A model is added
 #: here before a bundle of it is imported. Never on it: what carries authority or the books' own
 #: rows (NEVER_IMPORTED), which no file brings. Vendor and manufacturer: Bill, 2026-12-26, Q689.
-IMPORTABLE = ('action', 'bill_of_material', 'contact', 'customer', 'item', 'manufacturer', 'order', 'project', 'vendor')
+#: A workorder comes in only as an open inventory adjustment (Q847; _refuse_other_workorders).
+IMPORTABLE = ('action', 'bill_of_material', 'contact', 'customer', 'item', 'manufacturer', 'order', 'project', 'vendor', 'workorder')
 NEVER_IMPORTED = ('connection', 'bundle', 'setting', 'report', 'document', 'log', 'audit', 'pending', 'ledger',
                   'gl_journal', 'gl_account', 'journal_batch', 'inventory_layer')
 #: A row's pointers to other records, by uuid (see the module docstring).
@@ -92,6 +93,7 @@ def _records(bundle) -> List[Dict[str, Any]]:
     rows = settled(rows)                # once: every check below, and the write, read these rows
     _refuse_ways_in(rows)
     _refuse_what_no_file_brings(rows)
+    _refuse_other_workorders(rows)
     if bundle.direction == 'pull':
         _refuse_unfit_connection(bundle)
     return rows
@@ -116,6 +118,30 @@ def _refuse_unlisted(rows: List[Dict[str, Any]]) -> None:
                       f'A bundle brings in only {", ".join(IMPORTABLE)}. This one also carries: {named}. '
                       f'Take those rows out; such a record is made in WebClerk by a person whose role allows it.',
                       {'models': sorted(wrong), 'rows': sorted(i for at in wrong.values() for i in at)})
+
+
+def _refuse_other_workorders(rows: List[Dict[str, Any]]) -> None:
+    """A workorder row is an inventory adjustment that is still open: kind count, and every line a restate line, which moves
+    nothing until a person completes it (transactions/services/inventory_adjustment.py). A count or adjust line would move
+    stock as it is imported, and a build is made here."""
+    from apps.core.services.door import resolve_model
+    wrong: List[str] = []
+    for i, row in enumerate(rows):
+        model_cls, _, key = resolve_model(row['model_name'])
+        if key != 'workorder':
+            continue
+        here = model_cls.objects.filter(uuid=row['uuid']).first()
+        lines = row.get('lines') if isinstance(row.get('lines'), list) else []
+        types = {l.get('line_type') for l in lines if isinstance(l, dict)}
+        held = set(here.lines.values_list('line_type', flat=True)) if here else set()
+        if (row.get('kind', here.kind if here else None) != 'count' or (types | held) - {'restate'} or not (lines or here)
+                or str(row.get('status') or 'planned').lower() != 'planned' or (here and here.status == 'complete')):
+            wrong.append(f'Row {i} (workorder {row["uuid"]})')
+    if wrong:
+        raise Refused(409, 'workorder_not_an_adjustment',
+                      f'{", ".join(wrong[:20])}: a bundle brings a workorder in only as an open inventory adjustment: "kind": "count", '
+                      '"status" left out or "planned", and lines whose "line_type" is "restate". A person previews and '
+                      'completes it in WebClerk.', {'rows': len(wrong)})
 
 
 def _refuse_ways_in(rows: List[Dict[str, Any]]) -> None:
@@ -1025,7 +1051,7 @@ def register() -> None:
     # The first org or document saved on an installation with no account defaults brings the shipped ones
     # (installation_init.ensure_defined): the chart, and the WC_HQ Connection that bundle is kept on.
     FIRST_USE = ('connection', 'gl_account')
-    TAKEN_IN = tuple(dict.fromkeys((*IMPORTABLE, *CONTACT_POSTS, *NEW_DOCUMENT_POSTS, *FIRST_USE, 'order_line',
+    TAKEN_IN = tuple(dict.fromkeys((*IMPORTABLE, *CONTACT_POSTS, *NEW_DOCUMENT_POSTS, *FIRST_USE, 'order_line', 'workorder_line',
                                     'ai_assistant.episode')))
     register_command('bundle', 'preview', preview, says=('content_hash',),
                      shows={'summary': 'payload', 'rows': 'payload', 'left_out': 'payload'},
