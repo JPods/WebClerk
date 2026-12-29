@@ -7,8 +7,7 @@ vi.mock('@/context/FormattingContext', () => ({ useFormatting: () => ({}) }));
 vi.mock('@/components/print/UniversalPrint', () => ({ openUniversalPrint: vi.fn() }));
 vi.mock('@/apps/transactions/components/detail/TransactionPrint', () => ({ openPrintWindow: vi.fn() }));
 vi.mock('./PrintReportDropdown', () => ({ default: ({ onSelect }: any) => (
-  <><button onClick={() => onSelect({ name: 'Email Invoice', config: { action: 'email_documents', params: { model: 'invoice' }, params_from_record: { ids: 'id' } } })}>email</button>
-    <button onClick={() => onSelect({ name: 'Return', config: { action: 'return_to_bom', ask: { quantity: 'How many go back?' }, params_from_record: { ids: 'id' } } })}>return</button></>) }));
+  <button onClick={() => onSelect({ name: 'Email Invoice', config: { action: 'email_documents', params: { model: 'invoice' }, params_from_record: { ids: 'id' } } })}>email</button>) }));
 vi.mock('./WorkflowSelect', () => ({ WorkflowSelect: () => null }));
 vi.mock('@/api/wcapi', () => ({ manageAction: vi.fn(), getRecords: () => Promise.resolve({ results: [] }) }));
 import { manageAction } from '@/api/wcapi';
@@ -48,15 +47,5 @@ describe('DetailToolbar after a report that acts on the record', () => {
     fireEvent.click(screen.getByText('email'));
     await waitFor(() => expect(done).toHaveBeenCalledTimes(2));
     expect(refresh).toHaveBeenCalledTimes(1);
-  });
-  it('asks what only the person knows, and runs nothing without an answer', async () => {
-    vi.mocked(manageAction).mockReset().mockResolvedValue({ message: 'made' } as any);
-    render(<DetailToolbar modelName="item" data={{ id: 8 }} isEditing={false} />);
-    const asked = vi.spyOn(window, 'prompt').mockReturnValueOnce(null).mockReturnValueOnce(' 3 ');
-    fireEvent.click(screen.getByText('return'));
-    fireEvent.click(screen.getByText('return'));
-    await waitFor(() => expect(manageAction).toHaveBeenCalledTimes(1));
-    expect(asked).toHaveBeenCalledWith('How many go back?');
-    expect(manageAction).toHaveBeenCalledWith('return_to_bom', { ids: 8, quantity: '3' });
   });
 });

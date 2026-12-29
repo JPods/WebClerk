@@ -1,18 +1,18 @@
 {
  "package": "new",
  "what": "What every new installation starts from. No company, person or transaction is in it.",
- "version": 38,
- "commit": "cc1a8b659a40c10afbdaf3496f6e26d4ff552d4e",
- "dt_packed": "2026-12-29T18:00:33Z",
+ "version": 37,
+ "commit": "e2cb200bf982856907aca0f8ca27476cc596948a",
+ "dt_packed": "2026-12-29T15:35:45Z",
  "files": {
   "init-bundle.json": {
-   "sha256": "f8d3aca4804418dc9219dadcda712d2ea7ab3d29591d3bf3af0e2010e8042556",
-   "bytes": 3720495
+   "sha256": "93f16ce640ad2c4a859cae8059f182417e7620feea7c89a69924582de283023c",
+   "bytes": 3714474
   }
  },
  "counts": {
   "accounts.Currency": 10,
-  "core.Report": 121,
+  "core.Report": 119,
   "core.Setting": 99
  },
  "settings": {
@@ -223,14 +223,12 @@
    "RPT-EMAIL-NEW",
    "RPT-INVOICE-EMAIL",
    "RPT-INVOICE-PACKING",
-   "RPT-ITEM-RETURN-BOM",
    "RPT-ORDER-COMMISSION-INVOICE",
    "RPT-ORDER-EMAIL",
    "RPT-ORDER-SPLIT-VENDOR",
    "RPT-PACKAGE-SLIP",
    "RPT-PACKAGE-TAG",
    "RPT-QUOTE-EMAIL",
-   "RPT-WORKORDER-REVERSE",
    "admin-tool-audit-field-behaviors",
    "admin-tool-audit-select-lists",
    "admin-tool-journal-formatter",

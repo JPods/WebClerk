@@ -1,13 +1,13 @@
 {
  "package": "demo-baseline",
  "what": "SAMPLE DATA: an invented company, its people, items and transactions, for training. Not real.",
- "version": 34,
- "commit": "cc1a8b659a40c10afbdaf3496f6e26d4ff552d4e",
- "dt_packed": "2026-12-29T18:00:33Z",
+ "version": 33,
+ "commit": "e2cb200bf982856907aca0f8ca27476cc596948a",
+ "dt_packed": "2026-12-29T15:35:45Z",
  "files": {
   "demo-bundle.json": {
-   "sha256": "e28d115aacf7d520607ed59affd0435404c7c9c13d17b8521232efd1731dda9b",
-   "bytes": 11649423
+   "sha256": "51b2c3dfa5bbd128c713f58dbdaf6f26d270cb8db9965ff9aff0aa6fc5f0962c",
+   "bytes": 11641798
   }
  },
  "counts": {
@@ -21,7 +21,7 @@
   "communications.Touch": 47,
   "core.Contact": 62,
   "core.Pending": 263,
-  "core.Report": 138,
+  "core.Report": 136,
   "core.Setting": 84,
   "docs.Tag": 10,
   "orgs.OrgBase": 24,
@@ -252,12 +252,10 @@
    "RPT-CONTACT-WELCOME",
    "RPT-EMAIL-NEW",
    "RPT-INVOICE-EMAIL",
-   "RPT-ITEM-RETURN-BOM",
    "RPT-ORDER-COMMISSION-INVOICE",
    "RPT-ORDER-EMAIL",
    "RPT-ORDER-SPLIT-VENDOR",
    "RPT-QUOTE-EMAIL",
-   "RPT-WORKORDER-REVERSE",
    "SVG-CASH-001",
    "SVG-INVOICE-001",
    "SVG-ORDER-001",

@@ -136,7 +136,6 @@ class ReportConfig(ConfigBase):
     screen_url: Optional[str] = None        # output_type screen: the page that is the report (ReportsDialog)
     url: Optional[str] = None
     confirm: Optional[str] = None
-    ask: dict[str, str] = Field(default_factory=dict)    # {parameter: what the person is asked for it} before it runs
     params: dict = Field(default_factory=dict)
     params_from_record: dict[str, str] = Field(default_factory=dict)
     download: Optional[bool] = None
