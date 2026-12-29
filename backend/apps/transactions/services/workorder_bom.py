@@ -253,7 +253,6 @@ def complete(ctx) -> Dict[str, Any]:
     original = reversed_original(wo) if any(_active(l) < 0 for l in tops) else None
     done: List[int] = []
     said: List[str] = []
-    capped: List[str] = []
 
     def comes_back(line, item_id: int, qty: Decimal) -> List[Dict[str, Any]]:
         """Where a part a negative workorder gives back lands, and at what cost."""
@@ -338,56 +337,21 @@ def complete(ctx) -> Dict[str, Any]:
 
     def take_back(top) -> Optional[int]:
         """Each asks what is left to take back when it moves, so two lines of one workorder do not take the same units."""
-        parts = [l for l in lines if l not in tops and _bom(l).get('root_line_id', tops[0].pk) == top.pk]
-        layers = original.made(top, line_item_id(top), -_active(top), bool(children(top))) if original else ()
-        fewer = original.settle(top, parts) if original else []
-        less = _to_what_is_on_hand(top, parts)
-        if less:
-            capped.append(less)
-            fewer = original.settle(top, parts) if original else []
-        said.extend(fewer)
+        if original is None:
+            return build(top)
+        layers = original.made(top, line_item_id(top), -_active(top), bool(children(top)))
+        said.extend(original.settle(top, [l for l in lines if l not in tops and _bom(l).get('root_line_id', tops[0].pk) == top.pk]))
         return build(top, layers)
 
     made = [{'line_id': top.pk, 'layer_id': take_back(top) if _active(top) < 0 else build(top)} for top in tops]
     wo.status = 'complete'
     wo.save(update_fields=['status', 'dt_modified', 'version'])
+    out = {'workorder_id': wo.pk, 'made': made, 'lines_applied': len(done), 'messages': said}
     hand = by_hand(wo)
-    notes = [*(c.split(OVERRIDE)[0].strip() for c in capped), *([hand['said']] if hand else [])]
-    out = {'workorder_id': wo.pk, 'made': made, 'lines_applied': len(done), 'messages': [*capped, *said, *notes[len(capped):]]}
-    if notes:
-        out['process_note'] = f"workorder~complete: {' '.join(notes)}"
+    if hand:
+        out['process_note'] = f"workorder~complete: {hand['said']}"
+        said.append(hand['said'])
     return out
-
-
-def on_hand(item_id: int) -> Decimal:
-    """What is on the shelf of an item, 0 when it is short; its row held, so it stays so until this is done."""
-    from apps.products.models import Item
-    quantity = Item.objects.select_for_update().values_list('quantity', flat=True).get(pk=item_id)
-    return max(Decimal(str((quantity or {}).get('on_hand') or 0)), Decimal('0'))
-
-
-#: What someone with authority does when more is to be taken back than is on hand (Bill, Q845).
-OVERRIDE = ('To take back the rest, put it on hand first: a credit memo for units that were sold, or, with the authority to, a stock '
-            'count (Adjust Inventory) and its cost (Value Found Stock). A value alone is corrected by a manual journal '
-            'entry on the inventory account.')
-
-
-def _to_what_is_on_hand(top, parts) -> str:
-    """Bring a line that takes back more than is on hand to what is, its parts in proportion, and say so; '' when it is all
-    there. "allow only the quantity on hand and inform the user" (Bill, Q845). With none on hand nothing can be done."""
-    from apps.transactions.models.base_line_model import line_item_id
-    asked, held = -_active(top), on_hand(line_item_id(top))
-    if asked <= held:
-        return ''
-    if not held:
-        raise Refused(409, 'made_units_gone', f'{_named(top)}: asked {_n(asked)}, none on hand; nothing was taken back. {OVERRIDE}',
-                      {'line_id': top.pk, 'asked': float(asked), 'on_hand': 0.0, 'short': float(asked)})
-    for line, qty in [(top, -held), *((l, (_active(l) * held / asked).quantize(Decimal('0.0001'))) for l in parts)]:
-        line.quantity = {**line.quantity, 'active': float(qty)}
-        line._by_command = True
-        line.save()
-    return (f'{_named(top)}: asked {_n(asked)}, {_n(held)} on hand, took back {_n(held)}; {_n(asked - held)} not reversed. {OVERRIDE} '
-            'Then take it back on another negative workorder.')
 
 
 def by_hand(wo) -> Optional[Dict[str, Any]]:
@@ -457,13 +421,19 @@ def _landed_in(line) -> List:
 
 
 def _refuse_shortfall(line, qty: Decimal) -> None:
-    """What a negative workorder takes back came whole out of layers: its quantity was on hand (_to_what_is_on_hand), so a
-    layer that lacks it means the count and the layers differ. The refusal undoes the whole Complete."""
-    short = Decimal(str(((line.events or [{}])[-1].get('consumed') or {}).get('short') or 0))
+    """What a negative workorder takes back is on the shelf. Asked once the Pending has applied, under the
+    item's lock, so no sale slips between the question and the move; the refusal undoes the whole Complete."""
+    from apps.products.models import Item
+    on_hand = Decimal(str((Item.objects.values_list('quantity', flat=True).get(pk=line.item_fk_id or (
+        line.item or {}).get('item_id')) or {}).get('on_hand') or 0))
+    short = max(-on_hand, Decimal(str(((line.events or [{}])[-1].get('consumed') or {}).get('short') or 0)))
     if short > 0:
-        raise Refused(409, 'made_units_gone', f'{_named(line)}: {_n(qty)} are on hand, and the inventory layers hold {_n(short)} fewer. '
-                      'Count the item first (Adjust Inventory): that brings the two together.',
-                      {'line_id': line.pk, 'asked': float(qty), 'on_hand': float(qty - short), 'short': float(short)})
+        held = max(qty - short, Decimal('0'))
+        raise Refused(409, 'made_units_gone',
+                      f'{_named(line)}: this takes back {_n(qty)} and {_n(held)} are on hand, {_n(short)} short. Units already sold '
+                      'or used cannot be un-built: bring them back first (a credit memo for a sale, a negative workorder '
+                      f'for a build that used them), or take back {_n(held)}.',
+                      {'line_id': line.pk, 'asked': float(qty), 'on_hand': float(held), 'short': float(short)})
 
 
 # ── The workorder a negative one reverses ───────────────────────────────────────────────────
@@ -541,7 +511,7 @@ class Original:
             own = sent.get(key, [])
             should, does = due.get(key, Decimal('0')), sum((_active(l) for l in own), Decimal('0'))
             off = abs(does) - abs(should)
-            if abs(off) <= Decimal('0.0002') * len(own):              # a line cut to what is on hand is rounded twice
+            if abs(off) <= Decimal('0.0001') * len(own):
                 if off:
                     own[-1].quantity = {**own[-1].quantity, 'active': float(_active(own[-1]) + should - does)}
                     own[-1]._by_command = True
