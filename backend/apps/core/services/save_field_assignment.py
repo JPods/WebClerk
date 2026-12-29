@@ -111,6 +111,14 @@ def _delete_field(obj, field: str):
 
 
 
+def _to_name_none(link) -> str:
+    """How a link is emptied. A contact's customer, vendor, manufacturer or rep is not, by a save (Q111)."""
+    from apps.orgs.services.contact_linking import CONTACT_ROLES
+    if link.model._meta.model_name == 'contact' and link.name in CONTACT_ROLES:
+        return f'. To take the contact off its {link.name}, use "Delink from {link.name}" on the contact'
+    return ', or an empty text to name none'
+
+
 def record_id(value, link, held=None) -> int:
     """The id a link sent by a caller names: one reading, for a record's fields and a document's lines. Raises ValueError,
     in words for the person, for what is no id and for the id of no record (the database refused it at the commit, as a
@@ -118,7 +126,7 @@ def record_id(value, link, held=None) -> int:
     number = str(int(value)) if isinstance(value, float) and value.is_integer() else str(value).strip()
     if isinstance(value, (dict, list, bool)) or not (number.isascii() and number.isdigit()) or len(number) > 18 or int(number) < 1:
         raise ValueError(f'{str(value)[:40]!r} is not the id of a record. Send the id of one'
-                         + (', or an empty text to name none' if link.null else ''))
+                         + (_to_name_none(link) if link.null else ''))
     pk = int(number)
     if pk != held and link.db_constraint and not link.related_model._base_manager.filter(pk=pk).exists():
         raise ValueError(f'there is no {link.related_model._meta.verbose_name} {pk}. Send the id of one that exists')

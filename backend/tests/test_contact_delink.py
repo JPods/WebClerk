@@ -59,13 +59,13 @@ def _save(contact, values):
     return client.put(f'/wcapi/contact/{contact.pk}/', values, format='json')
 
 
-@pytest.mark.parametrize('value', [0, 'other'])
-def test_a_save_neither_clears_nor_moves_a_contacts_customer(value):
+@pytest.mark.parametrize('value, status, says', [(0, 400, b'Delink from customer'), ('', 409, b'delink_first'), ('other', 409, b'delink_first')])
+def test_a_save_neither_clears_nor_moves_a_contacts_customer(value, status, says):
     """Bill, 2026-12-10 (Q111): the delink command is the only way off."""
     org, contact = _linked()
     other = OrgBase.objects.create(company='Hannibal', org_type='customer')
-    refused = _save(contact, {'customer': other.pk if value else 0})
-    assert refused.status_code == 409 and b'delink_first' in refused.content, refused.content
+    refused = _save(contact, {'customer': other.pk if value == 'other' else value})
+    assert refused.status_code == status and says in refused.content, refused.content
     assert Contact.objects.get(pk=contact.pk).customer_id == org.pk
 
 

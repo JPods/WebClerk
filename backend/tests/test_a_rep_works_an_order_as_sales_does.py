@@ -259,7 +259,8 @@ RUNS = {('order', v) for v in ('clone', 'close', 'complete', 'hold', 'lock', 'pa
 #: What a rep is refused: it makes an invoice, packs and ships, or takes cash (Q742) ...
 NOT_A_REPS = {('order', 'to_invoice'), ('quote', 'to_invoice'), ('order', 'pack'), ('order', 'packing'), ('order', 'pick'),
               ('order', 'add_cash')} \
-    | {(m, 'acknowledge_credit') for m in KINDS}                                          # an employee's word
+    | {(m, 'acknowledge_credit') for m in KINDS} \
+    | {(m, 'email_document') for m in KINDS}                 # employees' (Q835); whether a rep may email its own is asked of the owner
 #: ... or it makes, changes or reads records of a kind a rep has no access to: purchases, hours.
 ANOTHER_KIND = {('order', 'to_purchase'), ('order', 'add_time'), ('order', 'time_waiting')}
 #: What reps are paid is accounting's, unless the company opens it to its employees (Q566): not sales' either.
@@ -297,6 +298,15 @@ def test_a_rep_is_refused_what_is_not_taking_the_order(desk, model, verb):
     assert run(desk['sales'], model, doc.pk, verb, {}).status_code != 403
     assert model == 'quote' or not Invoice.objects.filter(parent_id=doc.pk, rep_id=None).exists()
     assert Invoice.objects.count() <= before + 1                             # sales' own, if it was made
+
+
+@pytest.mark.parametrize('model', sorted(KINDS))
+def test_a_rep_emails_no_quote_or_order(desk, model, mailoutbox, django_capture_on_commit_callbacks):
+    doc, _line = _document(desk, model)
+    with django_capture_on_commit_callbacks(execute=True):
+        assert run(desk['client'], model, doc.pk, 'email_document', {}).status_code == 403
+    doc.refresh_from_db()
+    assert mailoutbox == [] and 'Emailed' not in str(doc.comments)
 
 
 # ── installed databases ──
