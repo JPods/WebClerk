@@ -18,7 +18,6 @@ Accounting programs consume them.
 """
 from __future__ import annotations
 
-from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 import logging

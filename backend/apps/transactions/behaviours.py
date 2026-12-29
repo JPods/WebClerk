@@ -217,11 +217,9 @@ class PurchaseBehaviour(DocumentBehaviour):
 
 
 class WorkOrderBehaviour(DocumentBehaviour):
-    """A workorder whose work was done, or whose goods were received, is reversed and not ended (Q834). The parent of
-    one that was done is frozen with it: on a negative workorder it says which build was taken back (Q840)."""
+    """A workorder whose work was done, or whose goods were received, is reversed and not ended (Q834)."""
 
     def judge_stored(self, ctx: HookContext) -> None:
-        reversal.refuse_moved(ctx)
         reversal.refuse_hidden(ctx)
         reversal.refuse_ended(ctx)
 
