@@ -191,5 +191,5 @@ def test_a_journalized_invoice_receipt_or_cash_cannot_be_deleted(django_user_mod
     model.objects.filter(pk=record.pk).update(dt_journaled=1792900000000)
     with pytest.raises(Refused) as caught:
         delete_record(actor, model_key, record.pk)
-    assert caught.value.code == 'delete_refused' and 'journalized' in caught.value.message
+    assert caught.value.code == ('must_be_reversed' if model_key == 'receipt' else 'delete_refused') and 'journalized' in caught.value.message
     assert model.objects.filter(pk=record.pk).exists()

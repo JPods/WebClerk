@@ -6,6 +6,7 @@ from collections import defaultdict
 import pytest
 
 from apps.accounts.models import GlJournal, Ledger
+from apps.core.models import Log
 from apps.core.services.balance_checker import check_balances
 from apps.core.services.delete import delete_record
 from apps.core.services.door import Actor, Refused
@@ -72,6 +73,8 @@ def test_a_received_receipt_is_not_ended_and_is_told_how_it_is_reversed(admin, p
         assert 'set received to 0 on each line' in message
         assert ('unjournalize it, with a reason' in message) == posted and 'unapply' not in message
     assert _stock(item) == (5, 5, 0) and _owed(receipt.vendor) == 50
+    tried = Log.objects.get(purpose='refused-edit', model_name='receipt', record_id=receipt.pk)   # the delete, as before
+    assert tried.config['details']['code'] == 'must_be_reversed'
 
 
 def test_the_way_back_leaves_no_stock_no_debt_and_no_entry(admin):  # noqa: F811
