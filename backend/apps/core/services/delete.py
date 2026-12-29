@@ -71,6 +71,10 @@ def delete_record(actor: Actor, model_key: str, record_id, *,
                           {'model_name': model_key, 'id': record_id})
 
     obj = _find(actor, model_cls, model_key, record_id, visible_only)
+    if obj is not None:
+        # The row lock journalize takes (verbs._command_record), and the copy read under it is the one judged: a document
+        # journalized since the read above is refused as journalized, not deleted with its GL rows left behind.
+        obj = model_cls.objects.select_for_update().filter(pk=obj.pk).first()
     if obj is None:
         if actor.is_guarded and visible_only:     # the save door's words: gone, or not one they may see
             raise Refused(404, 'not_found', 'Record not found', 'Record not found')
