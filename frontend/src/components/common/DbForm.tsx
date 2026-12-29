@@ -102,6 +102,12 @@ export interface DbFormProps {
   [key: string]: unknown;   // a host's extra props (DataBrowser: modeProp, id, dataProp, hideBreadcrumb)
 }
 
+/** An inventory adjustment (a count workorder of restate lines) has a form of its own; every other record has its
+ *  model's default. */
+export const formOfRecord = (modelName: string, record: any): string | undefined =>
+  modelName === 'workorder' && record?.kind === 'count' && (record.lines || []).some((l: any) => l.line_type === 'restate')
+    ? 'adjustment' : undefined;
+
 const badge = (tone: 'amber' | 'red' | 'slate', text: string, title?: string) => (
   <span title={title} className={`text-xs px-2 py-0.5 rounded-full ${
     tone === 'amber' ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400'
@@ -110,7 +116,7 @@ const badge = (tone: 'amber' | 'red' | 'slate', text: string, title?: string) =>
 );
 
 const DbFormView: React.FC<DbFormProps> = (props) => {
-  const { modelName: propModel, recordId: propId, formName, onClose, inline, onRegisterActions, onEditStateChange,
+  const { modelName: propModel, recordId: propId, formName: hostForm, onClose, inline, onRegisterActions, onEditStateChange,
           onCancelInline, onSaved, onAfterSave, onRegisterDraft, draft, onWorkflowComplete, onNavigate } = props;
   const params = useParams<{ model?: string; id?: string }>();
   const modelName = propModel || params.model || '';
@@ -126,6 +132,9 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
   const loggedInUserName = [authUser?.name_first, authUser?.name_last].filter(Boolean).join(' ') || authUser?.email || 'User';
 
   // ── Layout, design mode ──
+  // The form the host names, or the one the record itself calls for once it is read.
+  const [ownForm, setOwnForm] = useState<string | undefined>();
+  const formName = hostForm ?? ownForm;
   const { layout, loading: layoutLoading, error: layoutError, invalidate: invalidateLayout } = useDetailLayout(modelName, formName);
   const [designMode, setDesignMode] = useState(false);
   const [designLayout, setDesignLayout] = useState<DetailLayout | null>(null);
@@ -143,6 +152,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
     draft, onRegisterDraft, onRegisterActions, onEditStateChange, onAfterSave: afterSave,
   });
   const { data, currentData, isEditing } = form;
+  useEffect(() => { if (data) setOwnForm(formOfRecord(modelName, data)); }, [modelName, data]);
   const modelBehaviors = useModelBehaviors(modelName);
   const custSearch = useCustomerSearch(form.setField, partyOf(modelName));
 

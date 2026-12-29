@@ -119,7 +119,7 @@ export default function CycleCountPanel({ itemId }: Props) {
   const frameStatus = useMemo(() => ({
     ...status,
     empty: status.empty || (layers.length > 0 && !layers.some((l) => l.remaining > 0)),
-    emptyText: "No layer of this item holds stock, so there is nothing to count. Put stock you found in on Adjust Inventory.",
+    emptyText: "No layer of this item holds stock, so there is nothing to count. Put stock you found in with an inventory adjustment.",
   }), [status, layers]);
   usePanelFrame({ badge: rows.length, headerActions, status: frameStatus });
   if (rows.length === 0) return null;

@@ -6,6 +6,7 @@ const dispatch = vi.hoisted(() => vi.fn());
 vi.mock('@/api/wcapi', async (real) => ({ ...(await real<object>()), ...api }));
 vi.mock('react-redux', async (real) => ({ ...(await real<object>()), useDispatch: () => dispatch }));
 import AdjustmentPanel from './AdjustmentPanel';
+import { formOfRecord } from '@/components/common/DbForm';
 import layouts from '../../../../../backend/apps/core/layouts/layouts.json';
 
 // The columns are the shipped form's own.
@@ -56,4 +57,12 @@ it('writes an edit, a blank and a new item into the form for its one save', asyn
   fireEvent.click(await screen.findByText('BELL — Bell'));
   expect(c.onFieldChange.mock.calls[2][1][1]).toMatchObject({ _new: true, line_type: 'restate', item: { item_id: 4 } });
   expect((screen.getByText('Preview') as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('is the form an adjustment opens in at its own address, and no other workorder does', () => {
+  const lines = [{ line_type: 'restate' }];
+  expect(formOfRecord('workorder', { kind: 'count', lines })).toBe('adjustment');
+  expect(formOfRecord('workorder', { kind: 'count', lines: [{ line_type: 'count' }] })).toBeUndefined();
+  expect(formOfRecord('workorder', { kind: 'production', lines: [] })).toBeUndefined();
+  expect(formOfRecord('order', { lines })).toBeUndefined();
 });

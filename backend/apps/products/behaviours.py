@@ -30,7 +30,7 @@ def _stock_is_moved_not_typed(ctx: HookContext) -> None:
     if changed:
         raise Refused(409, 'stock_changes_with_movements',
                       f"Nothing was saved: {', '.join(changed)} cannot be typed on the item. Stock moves "
-                      "through a receipt, an invoice, a count workorder (Adjust Inventory) or an "
+                      "through a receipt, an invoice, a count workorder (an inventory adjustment) or an "
                       "allocation, and the average cost follows the receipts; each records what "
                       "explains the change. To give an item a cost before its first receipt, set "
                       "cost.standard. If you did not change these figures, stock moved while the "

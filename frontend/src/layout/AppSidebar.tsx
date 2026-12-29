@@ -125,7 +125,7 @@ const ROUTE_MAP: Record<string, string> = {
   "period-close": PageRoutes.periodClose,
   databrowser: "/databrowser",
   json: "/json-tree",
-  adjust: "/inventory-adjust",
+  adjust: "/transactions/work-order/detail",
   "parade-print": "/parade-print",
   "parade-list": "/parade-list",
   "parade-form": "/parade-form",
@@ -140,7 +140,7 @@ function routeFor(name: string): string {
 
 // Display names (capitalize, handle special cases)
 const DISPLAY_NAMES: Record<string, string> = {
-  adjust: "Adjust",
+  adjust: "Inventory Adjustment",
   products: "Products",
   transactions: "Transactions",
   orgs: "Orgs",

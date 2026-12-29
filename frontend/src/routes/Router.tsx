@@ -32,7 +32,7 @@ const WeekSheetPage = React.lazy(() => import("../pages/timesheet/WeekSheetPage"
 const ClockPage = React.lazy(() => import("../components/clock/ClockPage"));
 const JsonTreeApplet = React.lazy(() => import("../pages/tools/JsonTreeApplet"));
 const JsonSchemaReference = React.lazy(() => import("../pages/tools/JsonSchemaReference"));
-const InventoryAdjust = React.lazy(() => import("../apps/products/pages/InventoryAdjust"));
+const WorkOrderWindow = React.lazy(() => import("../apps/transactions/pages/WorkOrderWindow"));
 const ApplyCash = React.lazy(() => import("../apps/transactions/pages/ApplyCash"));
 const PackingPage = React.lazy(() => import("../apps/transactions/packing/PackingPage"));
 const CycleCountMobile = React.lazy(() => import("../apps/products/pages/CycleCountMobile"));
@@ -136,7 +136,6 @@ const Router: React.FC = () => {
           <Route path="operations" element={<DDCardDashboard dashboardName="operations" />} />
           <Route path="administration" element={<DDCardDashboard dashboardName="operations" />} />
           <Route path="inventory-dashboard" element={<S><InventoryDashboard /></S>} />
-          <Route path="inventory-adjust" element={<S><InventoryAdjust /></S>} />
           <Route path="transactions/apply-cash" element={<S><ApplyCash /></S>} />
           <Route path="cycle-count" element={<S><CycleCountMobile /></S>} />
           {/* page-designer removed — grapesjs dependency eliminated */}
@@ -167,6 +166,8 @@ const Router: React.FC = () => {
           {/* /td/:model/:id — alternate record route */}
           <Route path="td/:model/:id" element={<S><DbForm /></S>} />
 
+          {/* Where a workorder is started: a count, an inventory adjustment or a build */}
+          <Route path="transactions/work-order/detail" element={<S><WorkOrderWindow /></S>} />
           {/* Legacy nested paths → redirect to flat /{model}/{id} */}
           <Route path="transactions/:model/detail/:id" element={<AliasRedirect />} />
           <Route path="org/:model/detail/:id" element={<AliasRedirect />} />

@@ -3,6 +3,8 @@
 
 Use this when what is on the shelf, or what it is worth, is not what WebClerk says. You list the items, say what each should be and why, see the dollars by account, and complete it.
 
+Start one from **Inventory Adjustment** in the side menu, or add a workorder and choose **Make it an inventory adjustment**. The older quantity-only page, Adjust Inventory, is gone.
+
 It is a workorder of kind `count` with `restate` lines. Nothing moves until it is completed.
 
 ## One line

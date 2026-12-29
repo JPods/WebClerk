@@ -28,7 +28,6 @@ const ConnectionConsole = React.lazy(() => import("../pages/admin/ConnectionCons
 const HeldDocuments = React.lazy(() => import("../pages/admin/HeldDocuments"));
 const JournalizeReport = React.lazy(() => import("../pages/admin/JournalizeReport"));
 const PeriodClose = React.lazy(() => import("../pages/admin/PeriodClose"));
-const InventoryAdjust = React.lazy(() => import("../apps/products/pages/InventoryAdjust"));
 const CycleCountMobile = React.lazy(() => import("../apps/products/pages/CycleCountMobile"));
 const CustomPageLoader = React.lazy(() => import("./CustomPageLoader"));
 const TokenBuilderPage = React.lazy(() => import("./TokenBuilderPage"));
@@ -140,7 +139,6 @@ export const protectedRoutesConfig = [
   { path: PageRoutes.multiProjectGantt, element: <Navigate to="/gantt" replace /> },
 
   // Inventory tools — must be before /:model catch-all
-  { path: "/inventory-adjust", element: <S><InventoryAdjust /></S> },
   { path: "/cycle-count", element: <S><CycleCountMobile /></S> },
 
   // Token builder

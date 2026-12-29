@@ -210,7 +210,7 @@ class PendingBehaviour(ModelBehaviour):
             raise Refused(409, 'stock_pending_is_the_record',
                           f"Nothing was saved ({', '.join(changed)}): a stock Pending is the record of "
                           "a movement, written when the stock moves. To correct stock, change the "
-                          "document line that moved it or save a count workorder (Adjust Inventory); "
+                          "document line that moved it or save a count workorder (an inventory adjustment); "
                           "either writes a new Pending.", {'id': ctx.obj.pk, 'fields': changed})
 
     def before_delete(self, ctx: HookContext) -> None:
@@ -221,7 +221,7 @@ class PendingBehaviour(ModelBehaviour):
         raise Refused(409, 'pending_is_permanent',
                       "A Pending is permanent: it is the record of what changed, or of work still "
                       "to do. To undo a stock movement, change the document line that made it or "
-                      "save a count workorder (Adjust Inventory).",
+                      "save a count workorder (an inventory adjustment).",
                       {'id': ctx.obj.pk, 'purpose': ctx.obj.purpose})
 
 
