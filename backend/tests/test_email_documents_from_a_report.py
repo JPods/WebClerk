@@ -79,7 +79,7 @@ def test_a_selection_is_sent_and_noted_on_each(model, ann):
         note, = _notes(document)
         assert note['user_id'] == ann.pk and note['time'] and note['data']['dt'] > 0
         subject, = [m.subject for m in mail.outbox if document.ida in m.subject]
-        assert note['mgs'] == f'Emailed: {subject}, to Real Buyer'
+        assert note['mgs'] == f'Emailed: {subject}, to Real Buyer {Contact.objects.get(pk=document.contact_id).email}'
         assert not document.comments.get('process')         # one record of it, not two
     assert '@' not in json.dumps(answer)
 
@@ -272,14 +272,25 @@ def test_a_staff_member_with_no_name_is_their_role_to_the_customer(ann):
     _answer(_send(nameless, invoice))
     note, = _notes(invoice)
     assert note['user'] == 'admin' and note['user_id'] == nameless.pk
-    assert '@' not in json.dumps(invoice.comments) and '(address)' in note['mgs']
+    assert '@staff.test' not in json.dumps(invoice.comments) and '@elsewhere.test' not in note['mgs'] and '(address)' in note['mgs']
 
 
-@pytest.mark.parametrize('called', [{'name_first': 'who@customer.test'}, {'company': 'who@customer.test'}, {}])
-def test_a_contact_whose_name_is_an_address_is_not_named(ann, called):
-    invoice = _document(buyer=Contact.objects.create(email='who@customer.test', **called))
+@pytest.mark.parametrize('called, reads', [
+    ({'name_first': 'Pat', 'name_last': 'Lee', 'company': 'Acme'}, 'Pat Lee pat@example.com'),
+    ({'company': 'Acme'}, 'pat@example.com'), ({}, 'pat@example.com'), ({'name_first': 'pat@example.com'}, 'pat@example.com')])
+def test_the_line_names_the_contact_and_the_address_it_was_sent_to(ann, settings, called, reads):
+    """Q839: "name and email". The office's own copy is not the customer's address, and is not in the line."""
+    settings.EMAIL_ADDITIONAL_RECIPIENTS = 'office@example.com'
+    invoice = _document(buyer=Contact.objects.create(email='pat@example.com', **called))
     _answer(_send(ann, invoice))
-    assert _notes(invoice)[0]['mgs'].endswith(", to the customer's contact on file") and '@' not in json.dumps(invoice.comments)
+    assert _notes(invoice)[0]['mgs'].endswith(f', to {reads}') and 'office@' not in json.dumps(invoice.comments)
+
+
+@pytest.mark.parametrize('called, reads', [({'name_first': 'Sam', 'is_staff': True}, 'Sam'), ({'is_staff': True}, 'sales'), ({}, 'sales')])
+def test_an_employee_who_is_the_contact_is_named_without_an_address(ann, called, reads):
+    invoice = _document(buyer=Contact.objects.create(email='sam@example.com', role='sales', **called))
+    _answer(_send(ann, invoice))
+    assert _notes(invoice)[0]['mgs'].endswith(f', to {reads}') and '@' not in json.dumps(invoice.comments)
 
 
 def test_the_stamp_keeps_the_address_only_where_the_company_reads():

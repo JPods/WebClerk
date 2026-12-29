@@ -132,7 +132,7 @@ def test_an_automatic_email_is_written_in_the_public_comments(model, ann, django
     with django_capture_on_commit_callbacks(execute=True):
         document = _made(model)
     line, = _public(document)
-    assert line['mgs'] == f'Emailed: {mail.outbox[0].subject}, to Real Buyer' and '@' not in json.dumps(line)
+    assert line['mgs'] == f'Emailed: {mail.outbox[0].subject}, to Real Buyer {model}@customer.test'
     assert line['time'] and before <= line['data']['dt'] <= int(time.time() * 1000)
 
 
@@ -150,15 +150,6 @@ def test_an_email_that_did_not_go_is_not_written(why, model, ann, monkeypatch, d
     with django_capture_on_commit_callbacks(execute=True):
         document = _made(model)
     assert _public(document) == []
-
-
-def test_a_contact_with_no_name_is_not_called_by_their_address():
-    from apps.transactions.services.notify_email import to_whom
-    nameless = Contact.objects.create(email='nameless@customer.test')
-    assert to_whom(nameless) == to_whom(Contact(name_first='a@customer.test')) == "the customer's contact on file"
-    assert to_whom(Contact(company='a@customer.test')) == "the customer's contact on file"
-    assert to_whom(Contact(name_first='a@customer.test', company='Acme')) == 'Acme'
-    assert to_whom(Contact(email='a@customer.test', company='Acme')) == 'Acme'
 
 
 def test_a_line_that_cannot_be_written_does_not_call_the_email_unsent(ann, monkeypatch, django_capture_on_commit_callbacks):

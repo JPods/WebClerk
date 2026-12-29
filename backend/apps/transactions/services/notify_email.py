@@ -108,14 +108,20 @@ def log_failed(record, error: Exception) -> None:
                  type(error).__name__, f' {code}' if code else '')
 
 
-def to_whom(contact: Contact) -> str:
-    """Who the line in comments.public says an email went to: a name, never an address. The customer reads
-    that line and it prints on the document. A name or a company that is itself an address is no name."""
+def to_whom(contact: Contact, sent_to: List[str]) -> str:
+    """Who the line in comments.public says an email went to: the contact's name and the address of theirs it was sent
+    to, or the address alone when they have no name (Bill, Q839). ``sent_to`` is the letter's list; an address on it that
+    is not the contact's own is left out. An employee who is the contact is named without theirs, for the customer
+    reads this line."""
+    from apps.core.services.access import STAFF_ROLES
     from apps.core.services.comment_stamp import holds_address
-    for name in (Contact.names_joined(contact.name_first, contact.name_last), contact.company):
-        if name and not holds_address(name):
-            return name
-    return "the customer's contact on file"
+    name = Contact.names_joined(contact.name_first, contact.name_last)
+    name = '' if holds_address(name) else name
+    if contact.is_staff or contact.is_superuser or contact.role in STAFF_ROLES:
+        return name or contact.role or 'staff'
+    own = [a for a in dict.fromkeys(TransactionEmailService.contact_addresses(contact.pk))
+           if a in sent_to and not outbound_mail.is_internal(a)]
+    return ' '.join(filter(None, (name, ', '.join(own)))) or "the customer's contact on file"
 
 
 class TransactionEmailService:
@@ -290,11 +296,12 @@ class TransactionEmailService:
     @staticmethod
     def _say_sent(letter: Letter) -> None:
         """One line in the document's comments.public, stamped with who and when. Written without a save, as a
-        command's note is: a posted document takes it, and an open form stays current; the save door keeps the line when such a form saves its comments (hold_emailed). The email has gone, so
-        a line that cannot be written is logged and never reported as an email that failed."""
+        command's note is: a posted document takes it, and an open form stays current; the save door keeps the line when
+        such a form saves its comments (hold_emailed). The email has gone, so a line that cannot be written is logged,
+        without the error's own words, and never reported as an email that failed."""
         from apps.core.services.comment_stamp import EMAIL, append_comment, without_addresses
         Model, pk = type(letter.record), letter.record.pk
-        whom = (to_whom(letter.context['contact']) if outbound_mail.mode() == outbound_mail.REAL
+        whom = (to_whom(letter.context['contact'], letter.to) if outbound_mail.mode() == outbound_mail.REAL
                 else "the sender's own demo address, not the customer")
         try:
             with transaction.atomic():
@@ -306,7 +313,7 @@ class TransactionEmailService:
                 Model.objects.filter(pk=pk).update(comments=document.comments)
         except Exception as e:  # noqa: BLE001 — see above
             logger.error('%s %s was emailed, and its comments.public does not say so: %s', Model._meta.model_name, pk,
-                         type(e).__name__, exc_info=True)
+                         type(e).__name__)
 
     @classmethod
     def notify(cls, record) -> bool:
