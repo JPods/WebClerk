@@ -15,7 +15,6 @@ What was sent is on the document, in comments.public, as for every document emai
 """
 from __future__ import annotations
 
-import logging
 from typing import Any, Dict, List
 
 from django.db import transaction
@@ -23,8 +22,6 @@ from django.db import transaction
 from apps.core.services.access import EMPLOYEE_ROLES
 from apps.core.services.door import Refused
 from apps.transactions.services.validate_status import ENDED, word
-
-logger = logging.getLogger(__name__)
 
 MODELS = ('invoice', 'order', 'quote')
 #: One request sends this many at most, so its answer comes back; the list sends a longer selection in parts.
@@ -77,7 +74,7 @@ def email_document(ctx) -> Dict[str, Any]:
 def _send(person_id, document, letter) -> Dict[str, Any]:
     from apps.sync.services.connections import ConnectionUnavailable
     from apps.transactions.services import unsent_emails
-    from apps.transactions.services.notify_email import MAIL_FAILED
+    from apps.transactions.services.notify_email import MAIL_FAILED, log_failed
     from apps.transactions.services.notify_email import TransactionEmailService as service
     model, pk = document._meta.model_name, document.pk
     try:
@@ -86,7 +83,7 @@ def _send(person_id, document, letter) -> Dict[str, Any]:
     except ConnectionUnavailable as e:
         sent, message, failed = False, f'This WebClerk has no mail Connection it can use: {e}', True
     except Exception as e:  # noqa: BLE001 — said to the person; a mail server's words may hold the address
-        logger.error('[MAIL] %s %s: not sent, %s', model, pk, type(e).__name__)
+        log_failed(document, e)
         sent, message, failed = False, f'The mail server did not take it ({type(e).__name__}).', True
     if failed:                  # it waits on the person's list, as an automatic one that failed does (Q836)
         unsent_emails.keep(document, MAIL_FAILED, message)

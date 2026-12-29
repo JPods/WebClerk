@@ -98,6 +98,14 @@ class Letter:
     held: str = ''
 
 
+def log_failed(record, error: Exception) -> None:
+    """One line in the server log: which document, whose contact and what kind of failure. Not the error's own words or its
+    trace: a mail server's refusal names the address."""
+    code = getattr(error, 'smtp_code', None)
+    logger.error('[MAIL] %s %s to contact %s: not sent, %s%s', record._meta.model_name, record.pk, record.contact_id,
+                 type(error).__name__, f' {code}' if code else '')
+
+
 def to_whom(contact: Contact) -> str:
     """Who the line in comments.public says an email went to: a name, never an address. The customer reads
     that line and it prints on the document. A name or a company that is itself an address is no name."""
@@ -322,7 +330,7 @@ class TransactionEmailService:
                     return outcome.sent
                 why, detail = MAIL_FAILED, outcome.message
         except Exception as e:  # noqa: BLE001 — the document is saved; the person is told the email failed
-            logger.error('Email for %s %s failed: %s', record._meta.model_name, record.pk, e, exc_info=True)
+            log_failed(record, e)
             why, detail = MAIL_FAILED, 'The email could not be sent. The server log has the reason.'
         unsent_emails.keep(record, why, detail)
         return False

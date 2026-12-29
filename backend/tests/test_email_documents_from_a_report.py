@@ -330,3 +330,37 @@ def test_what_the_report_refuses_the_unsent_list_and_the_automatic_email_refuse_
     waits = status in ('on-hold', 'signoff-request', 'planned', 'locked')
     assert _waiting(ann) == ([('invoice', invoice.pk, 'held_status')] if waits else [])
     assert mail.outbox == [] and _notes(invoice) == []
+
+
+@pytest.mark.parametrize('door', ['automatic', 'unsent list', 'report'])
+def test_a_failed_email_logs_the_contact_and_no_address(ann, door, monkeypatch, caplog, django_capture_on_commit_callbacks):
+    import smtplib
+
+    from django.core.mail import EmailMultiAlternatives
+
+    from apps.core.services import caused_by
+    from apps.transactions.services.notify_email import TransactionEmailService
+
+    def refused(message, *_a, **_kw):
+        raise smtplib.SMTPRecipientsRefused({message.to[0]: (550, message.to[0].encode())})
+    monkeypatch.setattr(EmailMultiAlternatives, 'send', refused)
+    monkeypatch.setattr(caused_by, 'person_id', lambda: ann.pk)
+    invoice = _document()
+    company = Setting.objects.get(purpose='wc:company_profile')
+    company.config = {**(company.config or {}), 'email': {'automatic': {'invoice': True}}}
+    company.save()
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG):
+        if door == 'automatic':
+            assert TransactionEmailService.notify(invoice) is False
+        elif door == 'report':
+            assert _answer(_send(ann, invoice))['sent'] == []
+        else:
+            entry = {'model': 'invoice', 'id': invoice.pk, 'ida': invoice.ida, 'why': 'mail_failed', 'detail': '', 'dt': 1}
+            Contact.objects.filter(pk=ann.pk).update(metadata={'unsent_emails': [entry]})
+            client = APIClient()
+            client.force_authenticate(user=ann)
+            client.post(f'/wcapi/contact/{ann.pk}/send_email/', {'model': 'invoice', 'record_id': invoice.pk}, format='json')
+    assert _waiting(ann) == [('invoice', invoice.pk, 'mail_failed')]
+    assert '@customer.test' not in caplog.text
+    assert f'invoice {invoice.pk} to contact {invoice.contact_id}: not sent, SMTPRecipientsRefused' in caplog.text

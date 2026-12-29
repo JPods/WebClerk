@@ -144,7 +144,7 @@ def send_email(ctx) -> Dict[str, Any]:
     out: Dict[str, Any] = {'id': me}
 
     def send() -> None:
-        from apps.transactions.services.notify_email import TransactionEmailService
+        from apps.transactions.services.notify_email import TransactionEmailService, log_failed
         sent, message = False, ''
         try:
             letter = _letter(entry)
@@ -154,7 +154,7 @@ def send_email(ctx) -> Dict[str, Any]:
                 outcome = TransactionEmailService.send(letter)
                 sent, message = outcome.sent, outcome.message
         except Exception as e:  # noqa: BLE001 — said on screen, and the email is put back
-            logger.error('Email for %s %s failed: %s', entry['model'], entry['id'], e, exc_info=True)
+            log_failed(record, e)
             message = 'The email could not be sent. The server log has the reason.'
         if not sent:
             _put(me, entry)
