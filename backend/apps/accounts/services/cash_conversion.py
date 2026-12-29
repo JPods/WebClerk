@@ -25,6 +25,9 @@ from typing import Any, Dict, List, Optional
 from django.apps import apps as dj_apps
 from django.db.models import Avg, Count, F, Q, Sum
 
+from apps.transactions.services.validate_status import open_documents, standing_documents
+from common.json_lookups import totals_balance, totals_total
+
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -124,7 +127,8 @@ def _stage_order_to_invoice(start_ms, end_ms) -> Dict[str, Any]:
     value_stalled = Decimal('0')
     count_completed = 0
 
-    for order in order_qs.values('id', 'dt_created', 'total', 'status'):
+    still_open = set(order_qs.filter(open_documents('order')).values_list('id', flat=True))
+    for order in order_qs.annotate(total=totals_total()).values('id', 'dt_created', 'total'):
         oid = order['id']
         o_created = order['dt_created'] or 0
         if oid in fulfilled_map:
@@ -133,9 +137,8 @@ def _stage_order_to_invoice(start_ms, end_ms) -> Dict[str, Any]:
                 lag_days.append(_ms_to_days(lag))
             count_completed += 1
         else:
-            # Still in fulfillment — open orders only (not cancelled)
-            status = (order['status'] or '').lower()
-            if status not in ('canceled', 'complete'):
+            # Still in fulfillment — open orders only
+            if oid in still_open:
                 stalled_ids.append(oid)
                 age_ms = now_ms - o_created
                 if age_ms > STALL_THRESHOLD_DAYS * MS_PER_DAY:
@@ -193,7 +196,9 @@ def _stage_invoice_to_cash(start_ms, end_ms) -> Dict[str, Any]:
     value_stalled = Decimal('0')
     count_completed = 0
 
-    for inv in inv_qs.values('id', 'dt_created', 'total', 'balance', 'status'):
+    standing = set(inv_qs.filter(standing_documents()).values_list('id', flat=True))
+    for inv in inv_qs.annotate(total=totals_total(), balance=totals_balance()).values(
+            'id', 'dt_created', 'total', 'balance'):
         iid = inv['id']
         i_created = inv['dt_created'] or 0
         balance = Decimal(str(inv['balance'] or 0))
@@ -206,8 +211,7 @@ def _stage_invoice_to_cash(start_ms, end_ms) -> Dict[str, Any]:
             count_completed += 1
         else:
             # No cash yet — if balance > 0, it's stalled
-            status = (inv['status'] or '').lower()
-            if status not in ('canceled',) and balance > 0:
+            if iid in standing and balance > 0:
                 stalled_ids.append(iid)
                 age_ms = now_ms - i_created
                 if age_ms > STALL_THRESHOLD_DAYS * MS_PER_DAY:

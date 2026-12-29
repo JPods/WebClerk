@@ -454,7 +454,7 @@ def _work_out_figures(org) -> Dict[str, Any]:
         from apps.transactions.services.validate_status import open_documents
         from common.json_lookups import totals_total
         cust.balances.open_orders = float(Order.objects.filter(
-            open_documents(),
+            open_documents('order'),
             customer_id=org_id,
         ).annotate(_total=totals_total()).aggregate(total=models.Sum('_total'))['total'] or Decimal('0'))
         cust.balances.total_exposure = total + cust.balances.open_orders - cust.deposits.unapplied

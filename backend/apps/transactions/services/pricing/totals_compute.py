@@ -694,13 +694,13 @@ def compute_totals(header, lines, model_name: str) -> Dict[str, Any]:
 # update_received — cash-side balance update (PJPV single engine)
 # ---------------------------------------------------------------------------
 
-#: The statuses payment in full may move on: none, planned, released (release, receiving, release
+#: The statuses payment in full may move on: none, new (what a document is born with, no person's word), planned, released (release, receiving, release
 #: on post), open (what cash_door wrote on receipts until 2026-11-26). Planned is here by Bill's
 #: ruling of 2026-11-27 ("paid"): full payment moves a planned invoice straight to paid. A part
 #: payment leaves it planned, and the add-cash coaching of 2026-11-08 still says so.
 #: partially-paid is not here: the system never writes it, so a document holding it was set so by
 #: a person, like approved, on-hold, sent and complete.
-PAID_FROM = ('', 'planned', 'released', 'open')
+PAID_FROM = ('', 'new', 'planned', 'released', 'open')
 
 
 def settle_paid_status(header, was_state: Optional[str], now_state: str) -> bool:

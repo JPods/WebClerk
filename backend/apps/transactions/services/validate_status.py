@@ -37,19 +37,45 @@ TERMINAL = {'complete', 'canceled', 'paid', 'void'}
 #: spelled as the shipped status lists spell it (L2a-002: "void" here was "voided" there).
 GONE = ('void', 'delete', 'canceled')
 
-#: What the figures of open documents count (open orders, open purchases, the cash forecast): these, and a
-#: blank status, which is an ordinary open document (Bill, Q828). The one list; ask it through open_documents().
-OPEN = ('planned', 'released', 'in-progress')
+#: The special statuses that end a document. One in any other status is open: blank, new, planned, on-hold, a word
+#: of the company's own (Bill, Q831: "Only special values such as "no-journal" should exclude them"). Every figure
+#: and work flow of open documents asks this, through closed_statuses() or open_documents(); none lists the
+#: ordinary words it lets in.
+_CLOSED = frozenset({*TERMINAL, *GONE, 'closed', 'rejected'})
+#: What ends one kind only: its lines went on to other documents, or its offer ran out.
+_CLOSED_ALSO = {'quote': frozenset({'converted', 'expired'}), 'order': frozenset({'converted', 'split'})}
+#: A hand lock puts this word in status and keeps the document's own (document_lock); that one is judged.
+_LOCKED = 'locked'
 
 
-def status_or_blank(*statuses: str) -> Q:
-    """The documents with one of these statuses, or with none: null, empty or only spaces."""
-    return Q(status__in=statuses) | Q(status__isnull=True) | Q(status__regex=r'^\s*$')
+def closed_statuses(model_type: str) -> frozenset:
+    """The special statuses that end a document of this kind."""
+    return _CLOSED | _CLOSED_ALSO.get(model_type, frozenset())
 
 
-def open_documents(*also: str) -> Q:
-    """The open documents, for a figure that adds them up; ``also`` names any further status that figure counts."""
-    return status_or_blank(*OPEN, *also)
+def _word(status) -> str:
+    return str(status or '').strip().lower()
+
+
+def _without(statuses) -> Q:
+    """The documents whose status is none of these, however it is spelled; one locked by hand is judged by the status
+    it had before."""
+    pattern = r'^\s*(' + '|'.join(sorted(statuses)) + r')\s*$'
+    own, before = 'status', 'metadata__health__lock__status_before'
+    ended = Q(**{f'{own}__isnull': False, f'{own}__iregex': pattern})
+    locked = Q(**{f'{own}__isnull': False, f'{own}__iregex': rf'^\s*{_LOCKED}\s*$',
+                  f'{before}__isnull': False, f'{before}__iregex': pattern})
+    return ~ended & ~locked
+
+
+def open_documents(model_type: str) -> Q:
+    """The open documents of a kind, for a figure or a list of them."""
+    return _without(closed_statuses(model_type))
+
+
+def standing_documents() -> Q:
+    """The documents that stand, finished ones too: what was sold, for a figure of sales."""
+    return _without(GONE)
 
 
 #: 'new' is what a document is born with (core/services/defaults.SHIPPED_STATUS; Bill,
@@ -359,11 +385,24 @@ def _check_preconditions(instance, model_type: str, from_status: str, to_status:
 # Main validation entry point
 # ─────────────────────────────────────────────────────────────────────────────
 
+#: Under way, though no lifecycle lists it: not brought back to a start.
+_UNDER_WAY = frozenset({'partial'})
+
+
+def _moves_from(model_type: str, status) -> tuple:
+    """The statuses a document may go to from this one. A status the lifecycle does not list is an ordinary one, blank
+    or a word of the company's own, and moves as a new document does (Bill, Q823, Q831); one that ended the
+    document, or says it is under way, goes nowhere."""
+    lifecycle, status = TRANSITIONS.get(model_type, {}), _word(status)
+    if status not in lifecycle and status not in closed_statuses(model_type) | _UNDER_WAY:
+        status = 'new'
+    return tuple(lifecycle.get(status, ()))
+
+
 def may_move(model_type: str, from_status: str, to_status: str) -> bool:
     """Whether the lifecycle lets a document go from one status to the other (TRANSITIONS); staying
-    where it is moves nothing. No status yet is where a document starts, so a missing one refuses nothing
-    (Bill, Q823); a status that is there and is not listed (rejected, closed on an order) does."""
-    return from_status == to_status or to_status in TRANSITIONS.get(model_type, {}).get(from_status or 'new', ())
+    where it is moves nothing."""
+    return from_status == to_status or to_status in _moves_from(model_type, from_status)
 
 
 def validate_transition(
@@ -401,7 +440,7 @@ def validate_transition(
         return ValidationResult(True)
 
     # ── Check transition is allowed ──
-    allowed = TRANSITIONS.get(model_type, {}).get(from_status or 'new')
+    allowed = _moves_from(model_type, from_status)
 
     if not may_move(model_type, from_status, to_status):
         if from_status in TERMINAL:

@@ -195,7 +195,7 @@ def get_sales_dashboard(params):
 
 def get_purchasing_dashboard(params):
     from apps.transactions.models import Purchase, Receipt, WorkOrder
-    from apps.transactions.services.close_transaction import CLOSED_STATUSES
+    from apps.transactions.services.validate_status import open_documents
 
     period = params.get('period_days', 30)
     cutoff = _cutoff_ms(period)
@@ -206,9 +206,9 @@ def get_purchasing_dashboard(params):
     purchases = Purchase.objects.filter(base_q)
     workorders = WorkOrder.objects.filter(dt_created__gte=cutoff)
 
-    # Stale: made over 30 days ago, not closed, and goods still to come (the lines' own figure).
-    stale = Purchase.objects.filter(dt_created__lt=_cutoff_ms(30), lines__quantity__remaining__gt=0).exclude(
-        status__in=CLOSED_STATUSES).distinct()
+    # Stale: made over 30 days ago, still open, and goods still to come (the lines' own figure).
+    stale = Purchase.objects.filter(open_documents('purchase'), dt_created__lt=_cutoff_ms(30),
+                                    lines__quantity__remaining__gt=0).distinct()
     if params.get('vendor_id'):
         stale = stale.filter(vendor_id=params['vendor_id'])
     now_ms = int(timezone.now().timestamp() * 1000)

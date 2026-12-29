@@ -260,7 +260,7 @@ def aged_receivables_report(
 
     # Get open order totals per customer
     open_orders_qs = Order.objects.filter(
-        open_documents(),
+        open_documents('order'),
         customer_id__in=org_ids,
     ).values('customer_id').annotate(
         _total=Cast(KeyTextTransform('total', 'totals'), output_field=models.DecimalField(max_digits=18, decimal_places=6)),

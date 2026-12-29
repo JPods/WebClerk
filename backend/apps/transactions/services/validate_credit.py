@@ -31,13 +31,13 @@ def _get_nested(d: dict, *keys, default=None):
 
 
 def _open_order_backlog(customer_id: int, exclude_order_id: int = None) -> float:
-    """Sum of totals on open orders (not complete, not canceled) for a customer."""
+    """Sum of totals on a customer's open orders (validate_status.open_documents)."""
+    from apps.transactions.services.validate_status import open_documents
     from common.json_lookups import totals_total
     Order = dj_apps.get_model('transactions', 'Order')
     qs = Order.objects.filter(
+        open_documents('order'),
         customer_id=customer_id,
-    ).exclude(
-        status__in=['complete', 'canceled'],
     ).annotate(_total=totals_total()).exclude(_total__isnull=True)
     if exclude_order_id:
         qs = qs.exclude(pk=exclude_order_id)

@@ -91,7 +91,7 @@ def _po_exposure(
     Purchase = dj_apps.get_model("transactions", "Purchase")
     PurchaseLine = dj_apps.get_model("transactions", "PurchaseLine")
 
-    po_qs = Purchase.objects.filter(open_documents(Purchase.STATUS_HOLD))
+    po_qs = Purchase.objects.filter(open_documents('purchase'))
     if start_ms:
         po_qs = po_qs.filter(dt_created__gte=start_ms)
     if end_ms:

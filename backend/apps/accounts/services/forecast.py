@@ -182,7 +182,7 @@ def cash_flow_forecast(
 
     # ── Pipeline inflow: quotes × probability ──
     pipeline_quotes = Quote.objects.filter(
-        open_documents('signoff-request'),
+        open_documents('quote'),
         probability__gt=0,
     ).values('id', 'probability', 'totals')
 
@@ -198,7 +198,7 @@ def cash_flow_forecast(
 
     # ── Committed inflow: orders expected to collect ──
     open_orders = Order.objects.filter(
-        open_documents(),
+        open_documents('order'),
     )
 
     committed_by_month: dict[str, Decimal] = {}
@@ -213,7 +213,7 @@ def cash_flow_forecast(
 
     # ── Purchase outflow: POs expected to pay ──
     open_purchases = Purchase.objects.filter(
-        open_documents(),
+        open_documents('purchase'),
     )
 
     purchases_by_month: dict[str, Decimal] = {}
