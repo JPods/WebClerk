@@ -73,6 +73,13 @@ def _moved_stock(workorder) -> bool:
             or InventoryMovement.objects.filter(parent_model='workorder', parent_id=workorder.pk).exists())
 
 
+def _takes_back(workorder) -> bool:
+    """A negative workorder: every item it says is made has a − quantity."""
+    made = [_active(q) for q, refs in workorder.lines.filter(line_type='build').values_list('quantity', 'refs')
+            if not ((refs or {}).get('bom') or {}).get('parent_line_id')]
+    return bool(made) and all(q < 0 for q in made)
+
+
 def _name(document) -> str:
     return f'{document._meta.model_name.capitalize()} {document.ida or document.pk}'
 
@@ -103,6 +110,9 @@ def standing(document) -> Optional[str]:
         why = 'is journalized' if posted else 'has moved stock'
         how = ('save a count workorder (Adjust Inventory) with an adjust line for each item that went in or out, and its '
                'reason.' if document.is_count else
+               'make a new workorder that builds again what this one took back: a build line of that quantity as a positive, '
+               'and no parent. Expand it, complete it and journalize it. A negative workorder is corrected that way, not by '
+               'another negative.' if _takes_back(document) else
                'make a negative workorder, as a credit memo reverses an invoice: a new workorder that names this one as '
                f'its parent (parent_model workorder, parent_id {document.pk}), with a build line of the quantity to take '
                'back as a negative. Expand it, complete it and journalize it.')

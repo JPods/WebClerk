@@ -421,3 +421,23 @@ def test_an_open_workorder_may_change_its_parent(admin, bike):  # noqa: F811
     plan, _ = _negative(bike['bike'], -1)
     save_record(admin, {'id': plan.pk, 'parent_model': 'workorder', 'parent_id': wo.pk}, model_key='workorder')
     save_record(admin, {'id': plan.pk, 'parent_model': '', 'parent_id': None}, model_key='workorder')
+
+
+# ── a negative workorder is corrected by a new workorder ──
+
+def test_the_way_out_a_negative_is_told_works(admin, bike):  # noqa: F811
+    wo = _built(bike['bike'])
+    held = _stock(bike)
+    back, line = _negative(bike['bike'], -10, of=wo)
+    _done(back, line)
+    with pytest.raises(Refused) as refused:
+        delete_record(admin, 'workorder', back.pk)
+    said = refused.value.message
+    assert refused.value.code == 'must_be_reversed' and 'make a new workorder that builds again' in said and 'no parent' in said
+    assert 'names this one as its parent' not in said
+    again = _built(bike['bike'], 10)                                     # as it says: + the quantity, no parent, expand, complete, journalize
+    assert _stock(bike) == held and _gl(wo, back, again) == {INVENTORY: 100, LABOR: -100}
+    second, line = _negative(bike['bike'], -10, of=again)                # and that one is reversed like any build
+    _done(second, line)
+    assert _stock(bike) == START
+    _clean()
