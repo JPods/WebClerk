@@ -8,7 +8,7 @@ import { formatCurrency } from '@/utils/stringUtils';
 import { NOT_AVAILABLE, given, sumGiven } from '@/utils/given';
 import { SHIPPED_FORMATTING, number, type Formatting } from '@/utils/formatting';
 import { getActiveLines } from '../../services/lineItemService';
-import { companyText, esc, logReportPrint, intoPrintWindow } from '@/components/print/UniversalPrint';
+import { commentsHtml, companyText, esc, logReportPrint, intoPrintWindow } from '@/components/print/UniversalPrint';
 
 /**
  * Open a print-ready window rendering any transaction as clean HTML.
@@ -177,7 +177,7 @@ export function renderPrintHtml(
     <tbody>${lineRows}</tbody>
     <tfoot><tr style="border-top:2px solid #cbd5e1;font-weight:700"><td></td><td style="text-align:right">${esc(totalQty)}</td><td></td><td></td><td></td>${anyDiscount ? '<td></td>' : ''}<td style="text-align:right">${totalExt === undefined ? '' : esc(number(totalExt, fmt))}</td></tr></tfoot></table>
     <div class="footer">${extra('tax', totals.tax)}${extra('ship', totals.shipping)}${extra('other', totals.other)}${given(totals.finance_charge) ? extra('finance charge', totals.finance_charge) : ''}<span>|</span><span class="total">total: ${esc(documentTotal)}</span></div>
-    ${d.comments?.public ? `<div class="terms"><strong>Notes:</strong> ${esc(d.comments.public)}</div>` : ''}
+    ${commentsHtml(d.comments?.public) ? `<div class="terms"><strong>Notes:</strong> ${commentsHtml(d.comments.public)}</div>` : ''}
     ${d.conditions_description ? `<div class="terms"><strong>Conditions:</strong> <em>${esc(d.conditions_description)}</em><br>${esc(conditionsText)}</div>` : ''}
     ${d.terms || documentText?.invoice_comment ? `<div class="terms">${d.terms ? '<strong>Terms:</strong> ' + esc(d.terms) : ''}${documentText?.invoice_comment ? '<br>' + esc(documentText.invoice_comment) : ''}</div>` : ''}
     </body></html>`;

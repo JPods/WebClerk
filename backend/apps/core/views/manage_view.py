@@ -43,6 +43,7 @@ Actions:
   Letter / Email Template:
     send_email                     — fill a letter's tokens from one record, as the sender reads it, and send it (Q627)
     get_available_templates        — list available templates
+    email_documents                — email each of these invoices, orders or quotes to its contact (model, ids); the answer is per document (Q835)
   Financial Reports (operational finance):
     get_aged_payables              — vendor aging by bucket (mirrors aged receivables)
     get_cash_forecast              — projected cash inflows/outflows from operational data + budget entries
@@ -907,6 +908,7 @@ _ACTION_DISPATCH = {
     "reconcile_period": lambda p: __import__('apps.accounts.services.period_send', fromlist=['reconcile_period']).reconcile_period(p['close_id'], p.get('reconciled') is not False, p['_acted_by']),
     # ── Letter / Email Template ──
     "send_email": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['send_email']).send_email(_acting_actor(p), p['template_id'], p['record_model'], p['record_id'], p.get('to_email'), p.get('contact_id')),
+    "email_documents": lambda p: __import__('apps.transactions.services.email_documents', fromlist=['email_selected']).email_selected(_acting_actor(p), p['model'], p['ids']),
     "get_available_templates": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['get_available_templates']).get_available_templates(p.get('model_name')),
     # ── Clone / Duplicate ──
     "clone_record": lambda p: _door_command(p, 'clone', p['model_name'], p['record_id'],
@@ -1115,8 +1117,8 @@ OPERATIONS_WRITE_ACTIONS = frozenset({
 #: Carrier requests that spend money (ruling 4).
 CARRIER_SPEND_ACTIONS = frozenset({"create_carrier_shipment", "cancel_carrier_shipment"})
 
-#: Email to one person (ruling 5): employees.
-EMAIL_ACTIONS = frozenset({"send_email"})
+#: Email to a document's contact, or a letter to one person (ruling 5): employees.
+EMAIL_ACTIONS = frozenset({"send_email", "email_documents"})
 
 #: Answering and grading support questions, and Alice's observations (rulings 6, 7): employees
 #: plus agent.

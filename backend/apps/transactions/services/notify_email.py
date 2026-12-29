@@ -1,13 +1,19 @@
 """The emails a document sends by itself: a quote or an invoice released, an order made, cash complete
 or added to a document (add_cash).
 
-A company turns them off with one setting, ``email.automatic`` in its company profile
-(``automatic_email_on``). It governs these four and nothing else: a password link, an invitation
-and a letter are sent because a person asked for them, and always go.
+A company turns each kind on or off by itself: ``email.automatic.<model>`` in its company profile, for invoice,
+order, quote and cash (Bill, Q835; the defaults are setting_pydantic.AutomaticEmail's). ``automatic_email_on``
+reads it. It governs these four and nothing else: a password link, an invitation, a letter and a document email
+sent from a report (email_documents.py) go because a person asked for them, and always go.
 
 An email that would have gone and did not is kept for the person who caused it, who can send it
-with one press (unsent_emails.py): the company has them off, or it is cash that is not money
-received from a customer (Bill, 2026-12-20, Q442 and Q443), or the mail server failed.
+with one press (unsent_emails.py): it is cash that is not money received from a customer (Bill,
+2026-12-20, Q443), or the mail server failed. While a company has a kind turned off, none of that
+kind is kept or told: nobody expected it (Bill, Q836). It can still be sent from its Email report.
+
+Every document email that is sent, by itself, from an Email report or from the unsent list, goes through
+``send``, which adds one line to the document's comments.public: when, the subject and to whom (Bill,
+2026-12-29). That line is the one record of it; comments.process has none.
 
 A record loaded from elsewhere (caused_by.an_import) emails nobody. Cash emails only for a person's
 own act or a card the gateway charged: never for an agent, a seed or a bank file (Q447).
@@ -19,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -29,40 +36,47 @@ from django.conf import settings
 from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils.html import strip_tags
+from pydantic import ValidationError as PydanticError
 
 from apps.communications.models import Email
 from apps.core.models import Contact
+from apps.core.models.setting_pydantic import AutomaticEmail, CompanyEmail
 from apps.core.services import caused_by
 from common import outbound_mail
 
 logger = logging.getLogger(__name__)
 
-#: What a company that has not chosen gets (Bill, 2026-12-20, Q442). The one place it is said.
-AUTOMATIC_EMAIL_STARTS = True
-
-COMPANY_OFF = 'company_off'
 NOT_FROM_CUSTOMER = 'not_from_customer'
 MAIL_FAILED = 'mail_failed'
 
 
-def automatic_email_on() -> bool:
-    """The company profile's ``config.email.automatic``. Read from the database, not the cache:
-    once it is turned off, the next document sends nothing."""
+def automatic_email() -> AutomaticEmail:
+    """The company profile's ``config.email.automatic``. Read from the database, not the cache: once an
+    email is turned off, the next document sends nothing."""
     from apps.core.models import Setting
     config = (Setting.objects.filter(purpose='wc:company_profile', is_active=True)
               .values_list('config', flat=True).first()) or {}
-    return checked_automatic(config.get('email'))
+    return checked_email(config.get('email')).automatic
 
 
-def checked_automatic(block: Any) -> bool:
-    """What the company profile's ``config.email`` says, or ValueError. The block's other keys
-    (provider, from_name and the rest) are older, and nothing reads them."""
+def automatic_email_on(model: str) -> bool:
+    """Whether this kind of document emails by itself: the one question every automatic email asks. A
+    model with no switch has no automatic email, and asking for one is a fault in the code."""
+    if model not in AutomaticEmail.model_fields:
+        raise ValueError(f'{model} has no automatic email: config.email.automatic names {", ".join(AutomaticEmail.model_fields)}.')
+    return getattr(automatic_email(), model)
+
+
+def checked_email(block: Any) -> CompanyEmail:
+    """What the company profile's ``config.email`` says, or ValueError."""
     if not isinstance(block or {}, dict):
         raise ValueError('The company profile\'s config.email is an object.')
-    automatic = (block or {}).get('automatic', AUTOMATIC_EMAIL_STARTS)
-    if not isinstance(automatic, bool):
-        raise ValueError('The company profile\'s config.email.automatic is true or false.')
-    return automatic
+    try:
+        return CompanyEmail(**(block or {}))
+    except PydanticError as e:
+        wrong = ', '.join('config.email.' + '.'.join(str(part) for part in error['loc']) for error in e.errors())
+        raise ValueError(f'The company profile\'s config.email.automatic holds true or false for each of '
+                         f'{", ".join(AutomaticEmail.model_fields)}, and nothing else. Wrong: {wrong}.') from e
 
 
 def is_agent(person) -> bool:
@@ -75,27 +89,30 @@ class Letter:
     template: str
     subject: str
     to: List[str]
+    #: The document or cash it is about, whose comments.public says it was sent.
+    record: Any
     context: Dict[str, Any] = field(default_factory=dict)
     #: Why it never goes by itself; '' when it does.
     held: str = ''
+
+
+def to_whom(contact: Contact) -> str:
+    """Who the line in comments.public says an email went to: a name, never an address. The customer reads
+    that line and it prints on the document."""
+    return Contact.names_joined(contact.name_first, contact.name_last) or contact.company or f'contact {contact.ida or contact.pk}'
 
 
 class TransactionEmailService:
     """Service for sending email notifications for transaction events."""
 
     @staticmethod
-    def get_recipient_emails(contact_id: int) -> list[str]:
-        """Get all valid email addresses for a contact (primary + additional verified emails).
-
-        The person is the document's contact (contact_id). It was read from customer_id, the
-        customer organization's id, so the mail went to whichever person happened to carry
-        that number. A document with no contact mails no one."""
+    def contact_addresses(contact_id: int) -> list[str]:
+        """The contact's own addresses: their email, and those of their emails that are verified and
+        not opted out. Every person who gets a document's email gets it through these."""
         contact = Contact.objects.filter(id=contact_id).first() if contact_id else None
         if contact is None:
             return []
         emails = [contact.email] if contact.email else []
-
-        # Additional emails that are verified and not opted out
         # refs.links.email entries may be plain IDs or dicts with an 'id' key
         email_ids = [
             (e['id'] if isinstance(e, dict) else e)
@@ -104,6 +121,18 @@ class TransactionEmailService:
         ]
         for email_obj in Email.objects.filter(id__in=email_ids).filter(is_verified=True, opt_out=''):
             emails.append(email_obj.email)
+        return emails
+
+    @staticmethod
+    def get_recipient_emails(contact_id: int) -> list[str]:
+        """Everyone a document's email goes to: the contact's addresses, and the installation's additional recipients.
+
+        The person is the document's contact (contact_id). It was read from customer_id, the
+        customer organization's id, so the mail went to whichever person happened to carry
+        that number. A document with no contact mails no one."""
+        if not Contact.objects.filter(id=contact_id or 0).exists():
+            return []
+        emails = TransactionEmailService.contact_addresses(contact_id)
 
         # Add additional recipients from settings
         for email in settings.EMAIL_ADDITIONAL_RECIPIENTS.split(','):
@@ -138,7 +167,7 @@ class TransactionEmailService:
         if made is None:
             return None
         template, subject, extra, held = made
-        return Letter(template, subject, to, held=held, context={
+        return Letter(template, subject, to, record, held=held, context={
             kind: record, 'contact': Contact.objects.get(id=record.contact_id),
             'company_name': settings.COMPANY_NAME, **extra})
 
@@ -229,29 +258,54 @@ class TransactionEmailService:
     @staticmethod
     def send(letter: Letter) -> outbound_mail.Outcome:
         """Write the email and hand it to the one way out. On demo data it goes to the person who
-        caused it and to no one else; that is outbound_mail.send's. A failure raises."""
+        caused it and to no one else; that is outbound_mail.send's. A failure raises. One that was sent is
+        written on its document."""
         html = render_to_string(f'transactions/emails/{letter.template}.html', letter.context)
         # The plain text version: what the body says, without the style sheet
         words = unescape(strip_tags(re.sub(r'(?is)<head>.*?</head>', '', html)))
         text = '\n'.join(line for line in (x.strip() for x in words.splitlines()) if line)
         admin = settings.EMAIL_ADMIN_RECIPIENT if settings.EMAIL_BCC_ADMIN else ''
-        return outbound_mail.send(subject=letter.subject, text=text, html=html, to=letter.to,
-                                  bcc=[admin] if admin and admin not in letter.to else [])
+        outcome = outbound_mail.send(subject=letter.subject, text=text, html=html, to=letter.to,
+                                     bcc=[admin] if admin and admin not in letter.to else [])
+        if outcome.sent:
+            TransactionEmailService._say_sent(letter)
+        return outcome
+
+    @staticmethod
+    def _say_sent(letter: Letter) -> None:
+        """One line in the document's comments.public, stamped with who and when. Written without a save, as a
+        command's note is: a posted document takes it, and an open form stays current. The email has gone, so
+        a line that cannot be written is logged and never reported as an email that failed."""
+        from apps.core.services.comment_stamp import append_comment
+        Model, pk = type(letter.record), letter.record.pk
+        whom = (to_whom(letter.context['contact']) if outbound_mail.mode() == outbound_mail.REAL
+                else "the sender's own demo address, not the customer")
+        try:
+            with transaction.atomic():
+                document = Model.objects.select_for_update(of=('self',)).filter(pk=pk).first()
+                if document is None:            # deleted since: nothing is left to write on
+                    return
+                append_comment(document, 'public', f'Emailed: {letter.subject}, to {whom}', user=caused_by.person_id(),
+                               source='email', data={'dt': int(time.time() * 1000)})
+                Model.objects.filter(pk=pk).update(comments=document.comments)
+        except Exception as e:  # noqa: BLE001 — see above
+            logger.error('%s %s was emailed, and its comments.public does not say so: %s', Model._meta.model_name, pk,
+                         type(e).__name__, exc_info=True)
 
     @classmethod
     def notify(cls, record) -> bool:
         """After the save is committed: send this document's email, or keep it for the person who
-        caused it and tell them why. Nothing here may fail the save, which has already succeeded."""
+        caused it and tell them why; do neither while the company has this kind off. Nothing here may fail the save, which has already succeeded."""
         from apps.transactions.services import unsent_emails
         try:
             if record._meta.model_name == 'cash' and not cls._cash_is_news(record):
                 return False
+            if not automatic_email_on(record._meta.model_name):
+                return False
             letter = cls.letter(record)
             if letter is None:
                 return False
-            why, detail = ((NOT_FROM_CUSTOMER, letter.held) if letter.held else
-                           (COMPANY_OFF, 'Your company has automatic email turned off.') if not automatic_email_on() else
-                           ('', ''))
+            why, detail = (NOT_FROM_CUSTOMER, letter.held) if letter.held else ('', '')
             if not why:
                 outcome = cls.send(letter)
                 if outcome.why != 'not_sent':       # gone, or the person was told why (demo data)

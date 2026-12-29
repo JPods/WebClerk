@@ -1,5 +1,7 @@
 """Document emails that did not go by themselves, kept for the person who caused them until they
-send or dismiss each one (Bill, 2026-12-20, Q442 and Q443).
+send or dismiss each one (Bill, 2026-12-20, Q442 and Q443): the mail server failed, for an automatic
+email or one sent from a report, or the cash is not money received from a customer. An email the company
+has turned off is not here (Bill, Q836).
 
 They are on that person's own contact, ``metadata.unsent_emails``: {model, id, ida, why, detail,
 dt}, one for each document, so a page reload or another computer shows the same list and an email
@@ -71,6 +73,11 @@ def _put(person_id: int, entry: dict) -> None:
             metadata[OLDER] = int(metadata.get(OLDER) or 0) + len(entries) - KEPT
             del entries[KEPT:]
     _change(person_id, work)
+
+
+def no_longer_waiting(person_id: int, model: str, record_id) -> None:
+    """This document was emailed another way (email_documents.py), so it is not offered to be sent again."""
+    _change(person_id, lambda entries, _metadata: _take(entries, model, record_id))
 
 
 def keep(record, why: str, detail: str) -> None:
@@ -165,7 +172,8 @@ def register() -> None:
     from apps.core.services.verbs import Holds
     # The caller's own list (the command refuses any other contact): what they caused and why it waits.
     letters = Holds('contact', says=('model', 'id', 'ida', 'why', 'detail', 'dt', 'to', 'subject'))
-    for verb, base in (('unsent_emails', unsent_emails), ('send_email', send_email), ('dismiss_email', dismiss_email)):
+    for verb, base, posts in (('unsent_emails', unsent_emails, ()), ('dismiss_email', dismiss_email, ()),
+                              ('send_email', send_email, MODELS)):       # the sent line in its comments.public
         # one's own contact, which an employee may not edit; the command refuses any other
-        register_command('contact', verb, base, says=('older', 'sent', 'message'), holds={'emails': letters},
+        register_command('contact', verb, base, says=('older', 'sent', 'message'), holds={'emails': letters}, posts=posts,
                          admit=lambda actor: actor.kind in ('user', 'staff') and bool(actor.user_id))

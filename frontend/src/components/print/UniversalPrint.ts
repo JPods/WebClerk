@@ -176,19 +176,21 @@ function renderDetailFields(section: DetailFieldsSection, data: any): string {
   return `<div class="up-detail-fields">${items}</div>`;
 }
 
-function renderComments(section: CommentsSection, data: any): string {
-  // A channel is a list of entries {user, mgs, time} (comment_stamp.append_comment). Each one
-  // prints as "time — user: mgs"; an entry object handed to esc() threw (Fable L5 M-4).
-  const val = resolve(data, section.source);
-  if (!val) return '';
-  const entries: any[] = Array.isArray(val) ? val : [val];
-  const lines = entries
+/** A comments channel as printed, escaped: a list of entries {user, mgs, time} (comment_stamp.append_comment), each
+ *  one "time — user: mgs" on its own line. An entry object handed to esc() printed as [object Object]. */
+export function commentsHtml(channel: unknown): string {
+  const entries: any[] = Array.isArray(channel) ? channel : [channel];
+  return entries
     .map((e) => (e && typeof e === 'object'
       ? `${e.time ? `${e.time} — ` : ''}${e.user ? `${e.user}: ` : ''}${e.mgs ?? ''}`
       : String(e ?? '')))
-    .filter((line) => line.trim());
-  if (!lines.length) return '';
-  return `<div class="up-comments"><strong>${esc(section.label || 'Comments')}:</strong> ${lines.map((l) => esc(l)).join('<br>')}</div>`;
+    .filter((line) => line.trim())
+    .map((line) => esc(line)).join('<br>');
+}
+
+function renderComments(section: CommentsSection, data: any): string {
+  const lines = commentsHtml(resolve(data, section.source));
+  return lines && `<div class="up-comments"><strong>${esc(section.label || 'Comments')}:</strong> ${lines}</div>`;
 }
 
 function renderLineItems(section: LineItemsSection, data: any): string {

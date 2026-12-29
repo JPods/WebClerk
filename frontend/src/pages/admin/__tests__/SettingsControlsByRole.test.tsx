@@ -2,7 +2,7 @@
 // The server alone says who may save a Setting (may_edit on the record it returns). These screens
 // offer a control only where it said yes; everyone else reads the values.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
 import { configureStore } from '@reduxjs/toolkit';
@@ -21,11 +21,13 @@ vi.mock('@/api/wcapi', async (original) => ({
   ...(await original<typeof import('@/api/wcapi')>()),
   getRecords: async (model: string, query: any) => ({ results: model === 'setting' ? SETTINGS[query.purpose] || [] : [] }),
   mayEditRecord: async () => allowed,
+  saveRecord: saved,
 }));
-vi.mock('@/api/axios', () => ({ default: { get: async () => ({ data: { data: { automatic_email: true } } }) }, authClient: {} }));
+vi.mock('@/api/axios', () => ({ default: { get: async () => ({ data: { data: { automatic_email: { invoice: false, order: true, quote: true, cash: true } } } }) }, authClient: {} }));
 
 vi.mock('@/context/WindowManagerContext', () => ({ useWindowManager: () => ({ ensureWindow: () => {}, activateWindow: () => {} }) }));
 
+const saved = vi.hoisted(() => vi.fn(async () => ({})));
 import DefaultsConsole from '../DefaultsConsole';
 import AliceDashboard from '../AliceDashboard';
 
@@ -41,7 +43,8 @@ describe('company defaults', () => {
   it('are plain values for a person whose save the server refuses', async () => {
     show(<DefaultsConsole />);
     expect(await screen.findByText('Net 30')).toBeTruthy();
-    expect(await screen.findByText('Document emails are sent automatically: yes')).toBeTruthy();
+    expect(await screen.findByText('order, when it is made: yes')).toBeTruthy();
+    expect(screen.getByText('invoice, when it is released or posted: no')).toBeTruthy();
     expect(controls()).toBe(0);
   });
 
@@ -49,8 +52,11 @@ describe('company defaults', () => {
     allowed = true;
     show(<DefaultsConsole />);
     expect(await screen.findByLabelText('quote terms')).toBeTruthy();
-    expect(await screen.findByLabelText('Send document emails automatically')).toBeTruthy();
-    expect(controls()).toBe(5);
+    expect(await screen.findByLabelText('quote, when it is released')).toBeTruthy();
+    expect((screen.getByLabelText('invoice, when it is released or posted') as HTMLInputElement).checked).toBe(false);
+    expect(controls()).toBe(8);
+    fireEvent.click(screen.getByLabelText('invoice, when it is released or posted'));
+    await waitFor(() => expect(saved).toHaveBeenCalledWith('setting', expect.objectContaining({ config: { email: { automatic: { invoice: true } } } })));
   });
 });
 

@@ -18,7 +18,7 @@ Terms established 2026-08-18. See db-layout-schema.md.
 from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, Union
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from common.schemas.envelopes import ConfigBase, MetadataBase, RecordPrefsBase, RefsBase, SourceRef
 
@@ -218,6 +218,27 @@ class LayoutConfig(BaseModel):
 
 
 # -- .config ----------------------------------------------------------------
+
+class AutomaticEmail(BaseModel):
+    """Which documents email their contact by themselves, one switch per model (Bill, Q835). What a company that has
+    not chosen gets is said here and nowhere else in code. A model not named here has no automatic email."""
+    invoice: StrictBool = False     # when released or posted
+    order: StrictBool = True        # when made
+    quote: StrictBool = True        # when released
+    cash: StrictBool = True         # when received
+
+    class Config:
+        extra = 'forbid'
+
+
+class CompanyEmail(BaseModel):
+    """The company profile's ``config.email`` (transactions/services/notify_email.py). The block's other keys
+    (provider, from_name and the rest) are older, and nothing reads them."""
+    automatic: AutomaticEmail = Field(default_factory=AutomaticEmail)
+
+    class Config:
+        extra = 'allow'
+
 
 class SettingConfig(ConfigBase):
     layout: Optional[LayoutConfig] = None

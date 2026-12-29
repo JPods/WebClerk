@@ -8,6 +8,7 @@ import { usePermissions } from '../../context/PermissionsContext';
 import type { DraftGetter } from '../../hooks/useFormDraft';
 import { useDispatch } from 'react-redux';
 import { showToast } from '../../store/slices/toastSlice';
+import { answerText, emailDocuments, question } from './emailDocuments';
 import { pickedOne, readPrintedList } from './printedList';
 import { useDataBrowser, numId, toFieldNames, type FieldSpec } from '../../hooks/useDataBrowser';
 import { getDetailViewPref, isStaffUser, type DetailViewPref } from '../../layout/MacTopBar';
@@ -579,6 +580,18 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
       const { manageAction } = await import('@/api/wcapi');
       const res = await manageAction('email_quality_scan', {});
       alert(JSON.stringify(res, null, 2));
+      db.fetchRecords();
+    } else if (config.action === 'email_documents') {
+      // The rows picked, or the open record. Omitted rows are picked to be left out, so they are never sent.
+      const ids = showReportsDialog === 'detail' ? (db.selectedId ? [db.selectedId] : [])
+        : db.subsetMode === 'omit' ? [] : Array.from(db.selectedRowIds);
+      setShowReportsDialog(null);
+      if (!ids.length) {
+        dispatch(showToast({ message: `${report.name}: select the ${db.selectedModel}s to email first`, type: 'info' }));
+        return;
+      }
+      if (!confirm(question(db.selectedModel, ids.length))) return;
+      alert(answerText(db.selectedModel, await emailDocuments(db.selectedModel, ids)));
       db.fetchRecords();
     } else if (config.action === 'markdown_template' || (report.output_type || '').toLowerCase() === 'merge') {
       setShowReportsDialog(null);
@@ -1228,7 +1241,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         companyInfo={companyInfo}
         onExecuteReport={(report) => {
           const config = report.config as any || {};
-          const own = ['open_dedup_panel', 'normalize_phones', 'email_quality_scan', 'markdown_template'].includes(config.action)
+          const own = ['open_dedup_panel', 'normalize_phones', 'email_quality_scan', 'email_documents', 'markdown_template'].includes(config.action)
             || (report.output_type || '').toLowerCase() === 'merge';
           if (own) void runListAction(report);
           return own;

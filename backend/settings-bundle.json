@@ -3608,7 +3608,13 @@
           "provider": "smtp",
           "reply_to": "",
           "from_name": "",
-          "from_email": ""
+          "from_email": "",
+          "automatic": {
+            "invoice": false,
+            "order": true,
+            "quote": true,
+            "cash": true
+          }
         },
         "logos": {
           "icon": "",

@@ -229,7 +229,6 @@ COACHING = {
         },
         'actions': {
             'create': 'Select vendor, add line items with items and quantities.',
-            'email': 'Reports (🖨) → PO Email to Vendor sends the PO as PDF.',
             'receive': 'When goods arrive, record receiving against the PO lines.',
         },
         'warnings': ['Receiving more than ordered creates overstock. Check quantities.'],

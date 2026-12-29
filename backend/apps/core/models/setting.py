@@ -131,9 +131,9 @@ class Setting(BaseModel):
                 except ValueError as e:
                     raise ValidationError(str(e))
             if 'email' in self.config:        # whether documents email by themselves
-                from apps.transactions.services.notify_email import checked_automatic
+                from apps.transactions.services.notify_email import checked_email
                 try:
-                    checked_automatic(self.config['email'])
+                    checked_email(self.config['email'])
                 except ValueError as e:
                     raise ValidationError(str(e))
             if 'sign_off' in self.config:     # whether an agent login may sign off

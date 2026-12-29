@@ -133,6 +133,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'uninvite': _command('uninvite'),           # contact~uninvite: an unused invitation is withdrawn
     'delink': _command('delink'),               # contact~delink: off its customer or vendor, on a confirm (contact_delink.py)
     'serials': _command('serials'),               # <line>~serials: a serialized line's units (line_serials.py)
+    'email_document': _command('email_document'),   # invoice|order|quote~email_document: its email, now, because a person asked (Q835)
     'unsent_emails': _command('unsent_emails'),   # contact~unsent_emails: one's own; writes nothing (unsent_emails.py)
     'send_email': _command('send_email'),         # contact~send_email: send one of them
     'dismiss_email': _command('dismiss_email'),   # contact~dismiss_email: leave one, or all, unsent
@@ -476,7 +477,7 @@ def _may_run(actor: Actor, verb: str, model_key: str, spec: dict) -> None:
 
 
 #: Commands that write nothing, or that write their own process comment.
-NO_PROCESS_NOTE = frozenset({'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'charge_preview', 'refund_preview', 'applied', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
+NO_PROCESS_NOTE = frozenset({'email_document', 'unsent_emails', 'send_email', 'dismiss_email', 'comment', 'clocks', 'week', 'charge_preview', 'refund_preview', 'applied', 'time_waiting', 'shares', 'tally', 'hold', 'release', 'journal_preview', 'totals', 'packed', 'packing', 'pick', 'barcode', 'keys', 'parade_feedback', 'start',
                              'journalize', 'unjournalize', 'force_balance', 'reverse_entry'})
 
 

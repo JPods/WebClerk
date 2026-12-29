@@ -1,7 +1,7 @@
 /**
  * UnsentEmails — document emails that did not go by themselves, until the person sends or dismisses
- * each one (Bill, 2026-12-20: the company has automatic email off, or the cash is not money received
- * from a customer).
+ * each one (Bill, 2026-12-20: the mail server failed, or the cash is not money received from a customer). One
+ * the company has turned off is not here (Q836).
  *
  * One panel holds them all, newest first, so saving twenty documents makes one list and not twenty
  * boxes. It covers no more than a corner and takes no focus. Close puts it away; the button beside the

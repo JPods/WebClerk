@@ -412,6 +412,7 @@ def outside(monkeypatch, settings, scripts_run):
 def test_an_invoice_saved_on_a_copy_reaches_neither_bus_email_nor_redis(
         is_copy, outside, scripts_run, monkeypatch, django_capture_on_commit_callbacks):
     from django.contrib.auth import get_user_model
+    from apps.core.models import Setting
     from apps.orgs.models import Customer
     from apps.transactions.models import Invoice
     _connection('smtp', config={'endpoint': 'smtp.example.test', 'port': 587})
@@ -419,6 +420,9 @@ def test_an_invoice_saved_on_a_copy_reaches_neither_bus_email_nor_redis(
     buyer = get_user_model().objects.create_user(email='buyer@example.test', password=uuid.uuid4().hex)
     customer = Customer.objects.create(company='Copy Co')
     invoice = Invoice.objects.create(customer=customer, contact=buyer, status='draft')
+    company = Setting.objects.get(purpose='wc:company_profile')
+    company.config = {**(company.config or {}), 'email': {'automatic': {'invoice': True}}}
+    company.save()
     monkeypatch.setattr('apps.transactions.services.notify_email.render_to_string', lambda *a, **k: 'Invoice')
     if is_copy:
         _came_with_the_dump()
