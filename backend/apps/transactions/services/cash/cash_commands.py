@@ -26,11 +26,13 @@ and only through the cash door, once.
   Cash waits for the webhook, which settles it the same way; a charge whose answer never
   came is found by its order reference, ``wc3-<cash id>``. The webhook is off as shipped
   (receive, Q792): such a Cash then stays at processing, and says so in its comments.
-- **Refund** calls the gateway after the commit and records what it refunded in its own
-  commit — from then the money is spent (it never becomes available again) — and then
-  reverses applications through the cash door for whatever of it was applied, newest
-  first (Bill: a refund reverses). A reversal that fails is finished by the next refund. Where
-  the Cash is posted, the refund's journal entry posts too (Q814, accounts/services/refund_entry).
+- **Refund** calls the gateway after the commit, and then records in one commit what it refunded —
+  from then the money is spent (it never becomes available again) — reverses applications
+  through the cash door for whatever of it was applied, newest first (Bill: a refund
+  reverses), and where the Cash is posted posts the refund's journal entry (Q814,
+  accounts/services/refund_entry). A process that stops before that commit leaves none of them,
+  and the Cash at refund-unknown until a person settles it. A reversal that is refused is finished
+  by the next refund; an entry that is refused is said on the Cash, and by check_balances.
 """
 from __future__ import annotations
 
@@ -590,9 +592,18 @@ def refund_preview(ctx) -> Dict[str, Any]:
             'surcharge': surcharge / 100, 'choose': _is_split_chosen(ctx.obj, cents)}
 
 
+def _refuse_a_locked_invoice(ctx, refund_of) -> None:
+    """A refund opens the invoices it takes money off, so one locked by hand is unlocked first (Bill, 2026-12-28, Q829).
+    Asked before the refund is written on the Cash or sent to the gateway: a refused refund moves no money."""
+    from apps.transactions.services.cash.unapply_commands import refuse_a_locked_document
+    for application, _ in _comes_off(ctx.obj, refund_of)[0]:
+        refuse_a_locked_document(ctx, application)
+
+
 def refund(ctx) -> Dict[str, Any]:
     cash = ctx.obj
     for owed in [r for r in _refunds(cash) if not r.get('reversed')]:
+        _refuse_a_locked_invoice(ctx, owed)
         reverse_refund(cash.pk, owed['event_id'], acted_by=ctx.user_id)   # finish what failed
     cash.refresh_from_db()
     asked_before = _refund_asked(cash)
@@ -608,6 +619,7 @@ def refund(ctx) -> Dict[str, Any]:
                       f'payment can be refunded.', {'id': cash.pk, 'status': cash.status})
     cents = _refund_cents(ctx)
     surcharge_cents = _surcharge_chosen(ctx, cents)
+    _refuse_a_locked_invoice(ctx, {'amount_cents': cents, 'surcharge_cents': surcharge_cents})
 
     cash.add_audit_entry('refund_requested', {'amount_cents': cents, 'surcharge_cents': surcharge_cents, 'by': ctx.user_id})
     # Written before the gateway is asked and taken off by its answer, so a second click, a time-out or a
@@ -697,6 +709,16 @@ def refund_card(cash_id: int, cents: int, acted_by: Optional[int]) -> str:
         _refund_failed(cash_id, cents, txn.get('message', ''))
         return f"The card processor did not refund it: {txn.get('message', '')}"[:300]
     event_id = txn.get('token') or f'refund-{cash_id}-{timezone.now().timestamp()}'
+    logger.info('Cash %s: the card processor refunded %s cents (%s); recording it', cash_id, cents, event_id)
+    return _keep_refund(cash_id, cents, event_id, acted_by)
+
+
+@transaction.atomic
+def _keep_refund(cash_id: int, cents: int, event_id: str, acted_by: Optional[int]) -> str:
+    """What the gateway refunded, its reversal and its journal entry, in one transaction: a stop part way leaves none of
+    them, and the Cash still says a refund is out (refund-unknown), which a person settles. Recorded apart, a refund
+    could stand with no entry and nothing said so (review of release/next-20261228, S1). What is refused, and is no
+    stop, is kept without that part and said: the money did go back. Returns what the person is told."""
     record_refund(cash_id, cents, event_id=event_id, acted_by=acted_by)
     try:
         reverse_refund(cash_id, event_id, acted_by=acted_by)
@@ -763,39 +785,46 @@ def record_refund(cash_id: int, cents: int, *, event_id: str,
     return cash.status
 
 
+def _comes_off(cash, refund_of) -> tuple:
+    """([(application, how much of it)], what is on none of them): what a refund takes off the documents of its Cash,
+    newest first. Money the Cash still holds unapplied is refunded first; only the rest was on a document. The refund's
+    part of the surcharge was on none (cash_pending.refund_parts). ``refund_of``: an entry of metadata.refunds, or one
+    not made yet. The reversal does this, and the lock is asked about it before."""
+    from apps.transactions.services.cash import cash_door
+    from apps.transactions.services.cash.cash_pending import _applied, refund_parts, surcharge_in
+    from apps.transactions.services.cash.cash_pending_receipt import _applied as _applied_ap
+    before = sum(refund_parts(r)[0] for r in _refunds(cash) if r != refund_of) / Decimal(100)
+    unapplied = (_d(cash.signed_amount) - surcharge_in(cash) - _applied(cash_id=cash.pk)
+                 + _applied_ap(cash_id=cash.pk) - before)
+    left = refund_parts(refund_of)[0] / Decimal(100) - max(unapplied, Decimal('0'))
+    takes = []
+    for application in reversed(cash_door._applications(cash=cash)):
+        if left <= 0:
+            break
+        live = cash_door.live(application)
+        if live > 0:
+            takes.append((application, min(live, left)))
+            left -= takes[-1][1]
+    return takes, left
+
+
 @transaction.atomic
 def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = None) -> Decimal:
-    """Take a recorded refund off the documents it was applied to. Money the Cash still
-    held unapplied is refunded first; only the rest was on a document. The refund's part of
-    the surcharge was on none (cash_pending.refund_parts). Returns what was reversed."""
+    """Take a recorded refund off the documents it was applied to (_comes_off). Returns what was reversed."""
     from apps.transactions.models import Cash
     from apps.transactions.services.cash import cash_door
-    from apps.transactions.services.cash.cash_pending import (_applied,
-                                                              refresh_cash_available, refund_parts,
-                                                              surcharge_in)
-    from apps.transactions.services.cash.cash_pending_receipt import _applied as _applied_ap
+    from apps.transactions.services.cash.cash_pending import refresh_cash_available
 
     cash = Cash.objects.select_for_update().get(pk=cash_id)
     refunds = _refunds(cash)
     entry = next((r for r in refunds if r.get('event_id') == event_id), None)
     if entry is None or entry.get('reversed'):
         return Decimal('0')
-    before = sum(refund_parts(r)[0] for r in refunds if r is not entry) / Decimal(100)
-    owed = refund_parts(entry)[0] / Decimal(100)
-    unapplied = (_d(cash.signed_amount) - surcharge_in(cash) - _applied(cash_id=cash.pk)
-                 + _applied_ap(cash_id=cash.pk) - before)
-    left = owed - max(unapplied, Decimal('0'))
+    takes, left = _comes_off(cash, entry)
     reversed_total = Decimal('0')
-    for n, application in enumerate(reversed(cash_door._applications(cash=cash))):
-        if left <= 0:
-            break
-        live = cash_door.live(application)
-        if live <= 0:
-            continue
-        take = min(live, left)
+    for n, (application, take) in enumerate(takes):
         cash_door.reverse_application(application, 'card refund', acted_by=acted_by,
                                       amount=-take, gateway_event_id=f'{event_id}:{n}')
-        left -= take
         reversed_total += take
     if left > 0:
         raise cash_door.CashDoorError(
@@ -861,6 +890,8 @@ def settle_refund(ctx) -> Dict[str, Any]:
                       f'The card processor is still being asked for this refund. Look at cash {cash.pk} again in a few '
                       f'minutes, and settle it then if its outcome is still unknown.', cash.pk)
     cents, reference = int(asked['amount_cents']), _reference(ctx)
+    if said == 'refunded':
+        _refuse_a_locked_invoice(ctx, asked)
     shown = f' Its reference there: {reference}.' if reference else ''
     if said == 'refunded':
         event_id = f"settled-{cash.pk}-{asked['dt']}"

@@ -127,19 +127,24 @@ def stock_warnings(lines: List[Dict[str, Any]]) -> List[str]:
     return said
 
 
-class DocumentBehaviour(ModelBehaviour):
-    """Every document: takes its party's values when its customer or vendor is set
-    (services/party_fill.py; its company defaults are the save door's, core/services/defaults.py),
-    reprices its lines when its party or price level changed (services/reprice.py), a transfer
-    takes no more than its source has left, and a locked one refuses what its lock stops
-    (services/document_lock.py)."""
-    MADE_IN_NEEDS = ('customer', 'vendor')
+class LockableBehaviour(ModelBehaviour):
+    """A document a person can lock by hand: every verb on it asks the lock first
+    (services/document_lock.py). The one place the door asks, for a document and a receipt alike."""
 
     def hook(self, moment: str, ctx: HookContext) -> None:
         from apps.transactions.services.document_lock import LOCKABLE_MODELS, refuse_if_locked
         if moment == 'before' and ctx.model_key in LOCKABLE_MODELS:
             refuse_if_locked(ctx)
         super().hook(moment, ctx)
+
+
+class DocumentBehaviour(LockableBehaviour):
+    """Every document: takes its party's values when its customer or vendor is set
+    (services/party_fill.py; its company defaults are the save door's, core/services/defaults.py),
+    reprices its lines when its party or price level changed (services/reprice.py), a transfer
+    takes no more than its source has left, and a locked one refuses what its lock stops
+    (services/document_lock.py)."""
+    MADE_IN_NEEDS = ('customer', 'vendor')
 
     def before_save(self, ctx: HookContext) -> None:
         take_party(ctx)
@@ -247,6 +252,13 @@ class CashBehaviour(ModelBehaviour):
         from apps.transactions.services.cash.cash_pending import ADJUSTMENT_METHODS
         return (cash.method or '') in ADJUSTMENT_METHODS
 
+    def before_delete(self, ctx: HookContext) -> None:
+        """Deleting a Cash takes its money off what it paid (cash_door), so a document locked by hand is unlocked
+        first, as for an unapply (Q820)."""
+        from apps.transactions.services.cash.unapply_commands import refuse_a_locked_document
+        for application in self._standing(ctx.obj):
+            refuse_a_locked_document(ctx, application)
+
     def before_save(self, ctx: HookContext) -> None:
         # The party comes from the document when the save names only the document, so a Cash is
         # scoped like its invoice or receipt from its first save (Bill, 2026-09-26: fully populated).
@@ -318,11 +330,12 @@ class StatementLineBehaviour(ModelBehaviour):
                               f'A statement line names the cash it adjusts.', {'cash_id': cash.pk, 'method': cash.method})
 
 
-class ReceiptBehaviour(ModelBehaviour):
+class ReceiptBehaviour(LockableBehaviour):
     """A receipt may take more than its purchase line has left: a vendor's over-shipment is
     accepted and Alice is told (Bill, 2026-09-27, "accept and flag"). So a receipt carries no
     transfer check; after the save, each purchase line received past its active is flagged.
-    It takes its vendor's terms and bill-to like every document (party_fill)."""
+    It takes its vendor's terms and bill-to like every document (party_fill), and one locked by
+    hand refuses what an invoice's lock stops (LockableBehaviour)."""
     MADE_IN_NEEDS = ('customer', 'vendor')
 
     SIGNALS = {'_totals_preview': dict, '_party_from': dict}

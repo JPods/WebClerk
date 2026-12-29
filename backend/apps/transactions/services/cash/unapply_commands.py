@@ -42,10 +42,10 @@ def applied(ctx) -> Dict[str, Any]:
         'said': p.changes.get('reason') or ''} for p, left in _here(ctx)]}
 
 
-def _refuse_a_locked_document(ctx, application) -> None:
+def refuse_a_locked_document(ctx, application) -> None:
     """A document locked by hand is unlocked by an admin before money is taken back off it (Bill, 2026-12-28, Q820). An
-    unapply asked on the Cash changes the document it paid, so the lock stops it there too, in the same words (audit M5);
-    and on a receipt, whose own behaviour does not ask."""
+    unapply asked on the Cash changes the document it paid, so the lock stops it there too, in the same words (audit M5).
+    Deleting the Cash does the same, and asks here (CashBehaviour)."""
     from django.apps import apps as dj_apps
     from apps.transactions.services import document_lock
     if 'unapply' in document_lock.COMMANDS_WHILE_LOCKED:
@@ -77,7 +77,7 @@ def unapply(ctx) -> Dict[str, Any]:
                       f'Name one application on {name}: {{"application": n, "reason": "…"}}. '
                       + (f'It has: {", ".join(map(str, here))}.' if here else 'It has none to unapply.'),
                       {'applications': list(here)})
-    _refuse_a_locked_document(ctx, found[asked][0])
+    refuse_a_locked_document(ctx, found[asked][0])
     try:
         result = unapply_cash_application(asked, reason, acted_by=ctx.user_id)
     except (ValueError, CashDoorError) as e:
