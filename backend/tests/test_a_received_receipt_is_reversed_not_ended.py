@@ -308,6 +308,65 @@ def test_a_workorder_not_started_ends_as_before(admin, cart):  # noqa: F811
     assert not WorkOrder.objects.filter(pk=wo.pk).exists()
 
 
+# ── ended first, and the goods after ──
+
+def _receive(actor, line, qty):
+    save_record(actor, {'id': line.receipt_id, 'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': qty}}]}, model_key='receipt')
+
+
+@pytest.mark.parametrize('word', ['void', 'canceled', 'delete', 'rejected', ' Cancelled '])
+@pytest.mark.parametrize('what', ['purchase', 'workorder', 'workorder of its own'])
+def test_goods_are_not_received_for_what_did_not_happen(admin, what, word):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    purchase, wo = Purchase.objects.get(pk=receipt.parent_id), WorkOrder.objects.create(status='planned')
+    if what == 'workorder of its own':
+        Receipt.objects.filter(pk=receipt.pk).update(parent_model='workorder', parent_id=wo.pk)
+    else:
+        Purchase.objects.filter(pk=purchase.pk).update(parent_model='workorder', parent_id=wo.pk)
+    _receive(admin, line, 0)
+    source = purchase if what == 'purchase' else wo
+    _status(admin, source, word)
+    with pytest.raises(Refused) as refused:
+        _receive(admin, line, 5)
+    assert (refused.value.status, refused.value.code) == (409, 'source_ended') and 'back to released' in refused.value.message
+    assert _stock(item)[0] == 0 and _owed(receipt.vendor) == 0
+    save_record(admin, {'id': receipt.pk, 'purpose': 'a note'}, model_key='receipt')                 # it still takes a note
+    _status(admin, source, 'planned')                                                                # the way it names
+    _receive(admin, line, 5)
+    assert _stock(item) == (5, 5, 0)
+
+
+def test_no_receipt_is_made_from_a_canceled_purchase(admin):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    purchase = Purchase.objects.get(pk=receipt.parent_id)
+    _receive(admin, line, 0)
+    _status(admin, purchase, 'canceled')
+    with pytest.raises(Refused) as refused:
+        run_command(admin, 'to_receipt', 'purchase', purchase.pk, {})
+    assert refused.value.code == 'source_ended' and Receipt.objects.count() == 1 and _stock(item) == (0, 0, 5)
+    _status(admin, purchase, 'closed')                                          # finished, and more of it came
+    run_command(admin, 'to_receipt', 'purchase', purchase.pk, {})
+    assert _stock(item) == (5, 5, 0)
+
+
+def test_a_lock_does_not_hide_that_the_purchase_was_canceled(admin):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    purchase = Purchase.objects.get(pk=receipt.parent_id)
+    _receive(admin, line, 0)
+    _status(admin, purchase, 'canceled')
+    run_command(admin, 'lock', 'purchase', purchase.pk, {'reason': 'x'})
+    with pytest.raises(Refused) as refused:
+        _receive(admin, line, 5)
+    assert refused.value.code == 'source_ended'
+
+
+def test_the_balance_check_lists_a_canceled_purchase_with_its_goods_in(admin):  # noqa: F811
+    item, line, receipt = _receipt(admin)
+    Purchase.objects.filter(pk=receipt.parent_id).update(status='canceled')     # as before the rule
+    [found] = [f for f in check_balances()['findings'] if f['check'] == 'document.ended_but_standing']
+    assert (found['model'], found['record_id']) == ('purchase', receipt.parent_id) and f'on receipt {receipt.ida}' in found['message']
+
+
 # ── what ended before the rule ──
 
 @pytest.mark.parametrize('status', ['void', 'canceled', 'delete'])

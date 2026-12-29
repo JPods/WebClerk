@@ -26,7 +26,7 @@ from typing import Dict, List, Optional
 from django.db.models import Q
 
 from apps.core.services.door import Refused
-from apps.transactions.services.validate_status import NEGATING, word
+from apps.transactions.services.validate_status import NEGATING, own_word, word
 
 KINDS = ('receipt', 'purchase', 'workorder')
 _ACT = {'void': 'voided', 'canceled': 'canceled', 'delete': 'deleted'}
@@ -115,7 +115,7 @@ def refuse(document, status: str) -> None:
 
 
 def before(ctx) -> None:
-    """What a receipt's lines hold before this save touches them, for refuse_ended."""
+    """What a receipt's lines hold before this save touches them, for refuse_ended and refuse_ended_source."""
     ctx.received_before = _received(ctx.obj)
 
 
@@ -133,6 +133,35 @@ def refuse_ended(ctx) -> None:
                                             f'these goods.', {'status': status})
 
 
+def _sources(receipt) -> list:
+    """The purchases and workorders a receipt's goods are for: its parent, the purchases of its lines, and the workorder
+    each purchase was made for. Locked, so none of them ends while the goods come in."""
+    from apps.transactions.models import Purchase, PurchaseLine, ReceiptLine, WorkOrder
+    parent = {receipt.parent_model: receipt.parent_id}
+    lines = ReceiptLine.objects.filter(receipt_id=receipt.pk, parent_line_id__isnull=False).values('parent_line_id')
+    bought = list(Purchase.objects.select_for_update().filter(
+        Q(pk=parent.get('purchase')) | Q(pk__in=PurchaseLine.objects.filter(pk__in=lines).values('purchase_id'))).order_by('pk'))
+    made_for = [p.parent_id for p in bought if p.parent_model == 'workorder']
+    return [*bought, *WorkOrder.objects.select_for_update().filter(
+        pk__in=[pk for pk in (*made_for, parent.get('workorder')) if pk]).order_by('pk')]
+
+
+def refuse_ended_source(ctx) -> None:
+    """Goods are not received for a purchase or workorder that did not happen, and no receipt is made from one."""
+    receipt = ctx.obj
+    more = any(abs(now) > abs(ctx.received_before.get(pk, 0)) for pk, now in _received(receipt).items())
+    renamed = (ctx.was.get('parent_model'), ctx.was.get('parent_id')) != (receipt.parent_model, receipt.parent_id)
+    if ctx.is_update and not more and not renamed:
+        return
+    for source in _sources(receipt):
+        status = own_word(source)
+        if status in NEGATING:
+            kind = source._meta.model_name
+            raise Refused(409, 'source_ended', f'Nothing was received: {_name(source)} is {status}, and this receipt is for it. '
+                          f'If the goods did come, set the {kind} back to released, then receive them. If they are for '
+                          f'something else, receive them on a purchase for that.', {'model': kind, 'id': source.pk, 'status': status})
+
+
 def refuse_moved(ctx) -> None:
     """A purchase or receipt that stands keeps the parent it names: that is how its workorder is known to have goods in."""
     was = (ctx.was.get('parent_model'), ctx.was.get('parent_id'))
@@ -144,10 +173,10 @@ def refuse_moved(ctx) -> None:
 
 
 def ended_but_standing() -> list:
-    """The receipts and workorders that have ended and still stand. A rejected Small-Sting is not one: its
+    """The receipts, purchases and workorders that have ended and still stand. A rejected Small-Sting is not one: its
     rejection reversed it."""
-    from apps.transactions.models import Receipt, WorkOrder
+    from apps.transactions.models import Purchase, Receipt, WorkOrder
     gone = Q(status__iregex=r'^\s*(' + '|'.join(sorted(NEGATING)) + r')\s*$')
     rows = [*Receipt.objects.filter(gone).exclude(source_type=Receipt.SOURCE_SMALL_STING).order_by('pk'),
-            *WorkOrder.objects.filter(gone).order_by('pk')]
+            *Purchase.objects.filter(gone).order_by('pk'), *WorkOrder.objects.filter(gone).order_by('pk')]
     return [(row, why) for row in rows if (why := standing(row))]

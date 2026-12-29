@@ -69,6 +69,15 @@ def word(status) -> str:
     return str(status or '').strip().lower()
 
 
+def own_word(document) -> str:
+    """The document's own status: one locked by hand has the word it had before the lock."""
+    said = word(document.status)
+    if said != _LOCKED:
+        return said
+    health = (document.metadata or {}).get('health') or {}
+    return word((health.get('lock') or {}).get('status_before'))
+
+
 def _without(statuses) -> Q:
     """The documents whose status is none of these, however it is spelled; one locked by hand is judged by the status
     it had before."""
