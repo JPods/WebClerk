@@ -9,6 +9,9 @@ not here, never blocks. Read by the posters (accounts/services/journalize.py), t
 preview, the Journalize reports, the period close and GET /wcapi/<model>/fields/; the screens show what those
 answer and have no list of their own.
 
+A document locked by hand is held too, whatever its status says: the lock is asked of document_lock, as the door
+asks it, and an admin unlocks it first.
+
 ``no-journal`` holds the document out of the GL and changes nothing else: the customer still owes, the stock
 still moved, the balance and the aging still count it.
 
@@ -24,6 +27,8 @@ from typing import Any, Dict, List
 NO_JOURNAL = 'no-journal'
 #: A person has said wait: it is not posted until it is signed off (Bill, Q827).
 SIGNOFF_REQUEST = 'signoff-request'
+#: A person locked the document by hand. The lock itself says so (document_lock.lock_of), not the word in status.
+LOCKED = 'locked'
 #: Written down, not yet done. It is counted, and it blocks nothing.
 PLANNED = 'planned'
 #: Every kind of document that is journalized.
@@ -40,6 +45,8 @@ BLOCKS: Dict[str, Dict[str, Any]] = {
     NO_JOURNAL: {'kinds': KINDS, 'why': 'a person holds it out of the GL', 'to_post': '{release}'},
     SIGNOFF_REQUEST: {'kinds': KINDS, 'why': 'it awaits sign-off',
                       'to_post': 'when it is signed off, {release}'},
+    LOCKED: {'kinds': ('invoice', 'receipt'), 'why': 'a person locked it by hand',
+             'to_post': 'unlock it first (an admin or superuser can)'},
     # Not a receipt or a workorder, for these three: goods that came in or were used have moved, and it posts them
     # as it did before Q823. Whether it should is asked of Bill (Q834).
     'void': {'kinds': ('invoice', 'cash'), 'why': 'it no longer stands', 'to_post': 'if it does stand, {release}'},
@@ -71,10 +78,13 @@ def for_kind(kind: str) -> List[Dict[str, str]]:
 
 
 def blocked_by(document, kind: str) -> str:
-    """The status that keeps ``document`` out of the GL, or '' when nothing does. A deferred invoice is
-    blocked until its needed date."""
+    """What keeps ``document`` out of the GL, as BLOCKS names it, or '' when nothing does: its lock, else its
+    status. A deferred invoice is blocked until its needed date."""
+    from apps.transactions.services.document_lock import lock_of
+    if kind in BLOCKS[LOCKED]['kinds'] and lock_of(document):
+        return LOCKED
     status = str(getattr(document, 'status', '') or '').strip().lower()
-    if kind not in BLOCKS.get(status, {}).get('kinds', ()):
+    if status == LOCKED or kind not in BLOCKS.get(status, {}).get('kinds', ()):
         return ''
     if status == 'deferred' and (getattr(document, 'dt_needed', None) or 0) <= int(time.time() * 1000):
         return ''
@@ -82,28 +92,29 @@ def blocked_by(document, kind: str) -> str:
 
 
 def _split(rows, kind: str):
-    """(rows with the status as the list spells it, which of them are blocked)."""
-    from django.db.models import Q, Value
+    """The rows, each with what blocks it as ``_held``, or '': blocked_by, asked of the database."""
+    from django.db.models import Case, CharField, F, Q, Value, When
     from django.db.models.functions import Coalesce, Lower, Trim
-    rows = rows.annotate(_word=Lower(Trim(Coalesce('status', Value('')))))
-    plain = [b['status'] for b in for_kind(kind) if b['status'] != 'deferred']
-    blocked = Q(_word__in=plain)
+    from apps.transactions.services.document_lock import locked_rows
+    statuses = [b['status'] for b in for_kind(kind) if b['status'] not in (LOCKED, 'deferred')]
+    cases = [When(_word__in=statuses, then=F('_word'))]
+    if kind in BLOCKS[LOCKED]['kinds']:
+        cases.insert(0, When(locked_rows(), then=Value(LOCKED)))
     if kind in BLOCKS['deferred']['kinds']:
-        blocked |= Q(_word='deferred', dt_needed__isnull=False, dt_needed__gt=int(time.time() * 1000))
-    return rows, blocked
+        cases.append(When(Q(_word='deferred', dt_needed__gt=int(time.time() * 1000)), then=Value('deferred')))
+    return (rows.annotate(_word=Lower(Trim(Coalesce('status', Value('')))))
+            .annotate(_held=Case(*cases, default=Value(''), output_field=CharField())))
 
 
-def held(rows, kind: str, status: str = ''):
-    """Those of a queryset that a status keeps out of the GL; only one status's when it is named."""
-    rows, blocked = _split(rows, kind)
-    rows = rows.filter(blocked)
-    return rows.filter(_word=status) if status else rows
+def held(rows, kind: str, block: str = ''):
+    """Those of a queryset that something keeps out of the GL; only one block's when it is named."""
+    rows = _split(rows, kind)
+    return rows.filter(_held=block) if block else rows.exclude(_held='')
 
 
 def postable(rows, kind: str):
-    """Those of a queryset that no status keeps out of the GL."""
-    rows, blocked = _split(rows, kind)
-    return rows.exclude(pk__in=rows.filter(blocked).values('pk'))
+    """Those of a queryset that nothing keeps out of the GL."""
+    return _split(rows, kind).filter(_held='')
 
 
 def tally(rows, statuses) -> Dict[str, int]:
@@ -116,13 +127,14 @@ def tally(rows, statuses) -> Dict[str, int]:
 
 
 def counts(rows, kind: str) -> List[Dict[str, Any]]:
-    """How many of a queryset each blocking status keeps out of the GL, no-journal first:
-    [{status, count, why, to_post, message}]. A status that holds none is left out, except no-journal,
+    """How many of a queryset each block (its lock, a status) keeps out of the GL, no-journal first:
+    [{status, count, why, to_post, message}]. One that holds none is left out, except no-journal,
     which says zero, so a person learns the word."""
-    blocks = for_kind(kind)
-    found = tally(held(rows, kind), [block['status'] for block in blocks])
-    return [{**block, 'count': found[block['status']], 'message': said(kind, block['status'], found[block['status']])}
-            for block in blocks if found[block['status']] or block['status'] == NO_JOURNAL]
+    from django.db.models import Count
+    found = dict(held(rows, kind).order_by().values('_held').annotate(n=Count('pk')).values_list('_held', 'n'))
+    return [{**block, 'count': found.get(block['status'], 0),
+             'message': said(kind, block['status'], found.get(block['status'], 0))}
+            for block in for_kind(kind) if found.get(block['status']) or block['status'] == NO_JOURNAL]
 
 
 def said(kind: str, status: str, count: int) -> str:
@@ -131,15 +143,17 @@ def said(kind: str, status: str, count: int) -> str:
     if not count:
         return f"No {name} has status '{status}' ({BLOCKS[status]['why']})."
     who = f'1 {name} is' if count == 1 else f'{count} {name}s are'
-    return (f"{who} not posted, status '{status}': {BLOCKS[status]['why']}. "
+    because = LOCKED if status == LOCKED else f"status '{status}'"
+    return (f"{who} not posted, {because}: {BLOCKS[status]['why']}. "
             f"To post {'it' if count == 1 else 'one'}, {to_post(kind, status)}, then journalize.")
 
 
 def coaching(document, kind: str) -> str:
-    """Why this one document does not post and what to change; '' when no status blocks it."""
+    """Why this one document does not post and what to change; '' when nothing blocks it."""
     status = blocked_by(document, kind)
     if not status:
         return ''
     name = f'{_NAMES.get(kind, kind).capitalize()} {document.ida or document.pk}'
-    return (f"{name} was not posted. Its status is '{status}': {BLOCKS[status]['why']}. "
+    because = 'It is locked' if status == LOCKED else f"Its status is '{status}'"
+    return (f"{name} was not posted. {because}: {BLOCKS[status]['why']}. "
             f"To post it, {to_post(kind, status)}, then journalize.")

@@ -133,7 +133,9 @@ EXPECTED = {'no-journal': journal_blocks.KINDS, 'signoff-request': journal_block
 
 
 def test_the_list_is_these():
-    assert {status: block['kinds'] for status, block in journal_blocks.BLOCKS.items()} == EXPECTED
+    """And the hand lock, which is no status: test_journalize_holds_a_locked_document.py."""
+    assert ({status: block['kinds'] for status, block in journal_blocks.BLOCKS.items()}
+            == {**EXPECTED, 'locked': ('invoice', 'receipt')})
 
 
 @pytest.mark.parametrize('kind,status', [(k, s) for s, kinds in EXPECTED.items() for k in kinds])

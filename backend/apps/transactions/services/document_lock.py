@@ -54,6 +54,13 @@ def lock_of(obj) -> Optional[Dict[str, Any]]:
     return lock if isinstance(lock, dict) and lock else None
 
 
+def locked_rows():
+    """The rows lock_of answers for, as a query condition."""
+    from django.db.models import Q
+    path = 'metadata__health__lock'
+    return Q(**{f'{path}__isnull': False}) & ~Q(**{path: None}) & ~Q(**{path: {}})
+
+
 def _who(actor) -> Dict[str, Any]:
     user = getattr(actor, 'user', None)
     name = ' '.join(p for p in (getattr(user, 'name_first', ''), getattr(user, 'name_last', ''))
