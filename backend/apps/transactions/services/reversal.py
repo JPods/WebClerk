@@ -170,8 +170,15 @@ def refuse_ended_source(ctx) -> None:
                           f'something else, receive them on a purchase for that.', {'model': kind, 'id': source.pk, 'status': status})
 
 
+def _work_done(workorder) -> bool:
+    """Journalized, complete, or moved stock. A count that is still open moves as it is counted, and is not done."""
+    return bool(workorder.dt_journaled or own_word(workorder) == 'complete'
+                or (not workorder.is_count and _moved_stock(workorder)))
+
+
 def refuse_moved(ctx) -> None:
-    """A purchase or receipt that stands keeps the parent it names: that is how its workorder is known to have goods in."""
+    """A purchase or receipt that stands keeps the parent it names: that is how its workorder is known to have goods in.
+    A workorder that was done keeps the parent it has, or its having none."""
     if ctx.is_update and ctx.obj._meta.model_name == 'receipt':
         held, now = _received(ctx.obj), _received_for(ctx.obj)
         for pk, was in ctx.received_for.items():
@@ -179,6 +186,12 @@ def refuse_moved(ctx) -> None:
                 raise Refused(409, 'must_be_reversed', f'Not moved: line {pk} stays on purchase line {was}, which it received. '
                               f'{standing(ctx.obj)}', {'line_id': pk, 'parent_line_id': was})
     was = (ctx.was.get('parent_model'), ctx.was.get('parent_id'))
+    if ctx.is_update and ctx.obj._meta.model_name == 'workorder':
+        if tuple(v or None for v in was) != (ctx.obj.parent_model or None, ctx.obj.parent_id or None) and _work_done(ctx.obj):
+            named = f'{was[0]} {was[1]}' if all(was) else 'no parent'
+            raise Refused(409, 'must_be_reversed', f'Not moved: it stays on {named}. {standing(ctx.obj) or ""}'.strip(),
+                          {'parent_model': was[0], 'parent_id': was[1]})
+        return
     if ctx.is_update and all(was) and was != (ctx.obj.parent_model, ctx.obj.parent_id):
         why = standing(ctx.obj)
         if why:

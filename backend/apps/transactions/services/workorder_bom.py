@@ -330,6 +330,7 @@ def complete(ctx) -> Dict[str, Any]:
         return line.inventory_layer_id
 
     def take_back(top) -> Optional[int]:
+        """Each asks what is left to take back when it moves, so two lines of one workorder do not take the same units."""
         return build(top, original.made(top, line_item_id(top), -_active(top), bool(children(top))) if original else ())
 
     made = [{'line_id': top.pk, 'layer_id': take_back(top) if _active(top) < 0 else build(top)} for top in tops]
@@ -340,6 +341,10 @@ def complete(ctx) -> Dict[str, Any]:
 
 def _active(line) -> Decimal:
     return Decimal(str((line.quantity or {}).get('active') or 0))
+
+
+def _event_qty(event) -> Decimal:
+    return Decimal(str(event.get('qty') or 0))
 
 
 def _n(quantity: Decimal) -> str:
@@ -401,27 +406,35 @@ def reversed_original(wo) -> Optional['Original']:
 
 
 class Original:
-    """What a workorder made and used, less what earlier negative workorders that name it took back: read from
-    the events the applier wrote on their lines, never from the lines' own figures."""
+    """What a workorder made and used, less what the negative workorders that name it took back: read from the events
+    the applier wrote on their lines, never from the lines' own figures, and read again at each question, for the
+    workorder asking may have just moved some of it. The workorder is locked, so no other reversal of it comes between."""
 
     def __init__(self, wo):
         from apps.transactions.models import WorkOrderLine
-        from apps.transactions.models.base_line_model import line_item_id
         self.wo, self.name = wo, f'Workorder {wo.ida or wo.pk}'
-        back = WorkOrderLine.objects.filter(line_type='build', quantity__active__lt=0, workorder__parent_model='workorder',
-                                            workorder__parent_id=wo.pk).values_list('workorder_id', flat=True)
         self.lines = list(WorkOrderLine.objects.filter(workorder_id=wo.pk).order_by('line_number', 'id'))
-        events = [(line.line_type, line_item_id(line), event)
-                  for line in [*self.lines, *WorkOrderLine.objects.filter(workorder_id__in=set(back) - {wo.pk})]
-                  for event in line.events or [] if isinstance(event, dict)]
-        self.events: Dict[Any, List[Dict[str, Any]]] = {}
-        for line_type, item_id, event in sorted(events, key=lambda e: e[2].get('dt') or 0):
-            self.events.setdefault((line_type, item_id), []).append(event)
+
+    def _events(self, line_type: str, item_id: int, tops: bool = False) -> List[Dict[str, Any]]:
+        """Its events of an item, and what each workorder that names it did the other way, oldest first."""
+        from django.db.models import Q
+        from apps.transactions.models import WorkOrderLine
+        from apps.transactions.models.base_line_model import line_item_id
+        back = -1 if line_type == 'build' else 1                 # a unit taken back leaves stock; a part given back enters it
+        found = []
+        for line in WorkOrderLine.objects.filter(
+                Q(workorder_id=self.wo.pk) | Q(workorder__parent_model='workorder', workorder__parent_id=self.wo.pk),
+                line_type=line_type).order_by('workorder_id', 'line_number', 'id'):
+            if line_item_id(line) != item_id or (tops and _bom(line).get('parent_line_id')):
+                continue
+            found += [e for e in line.events or [] if isinstance(e, dict)
+                      and (line.workorder_id == self.wo.pk or _event_qty(e) * back > 0)]
+        return sorted(found, key=lambda e: e.get('dt') or 0)
 
     def made(self, line, item_id: int, qty: Decimal, has_parts: bool) -> List:
         """[(layer, quantity)] this workorder made of the item and still stands for, newest first."""
         held: Dict[int, Decimal] = {}
-        for event in self.events.get(('build', item_id), []):
+        for event in self._events('build', item_id, tops=True):
             for e in (event.get('consumed') or {}).get('layers') or []:
                 held[e['layer_id']] = held.get(e['layer_id'], Decimal('0')) - Decimal(str(e['qty']))
         left = sum(held.values(), Decimal('0'))
@@ -437,17 +450,18 @@ class Original:
 
     def used(self, line, item_id: int) -> List[Dict[str, Any]]:
         """What it took of a part, for give_back; [] for one it never took."""
-        history = [e['consumed'] for e in self.events.get((line.line_type, item_id), []) if isinstance(e.get('consumed'), dict)]
+        history = [e['consumed'] for e in self._events(line.line_type, item_id) if isinstance(e.get('consumed'), dict)]
         if any(float(h.get('short') or 0) for h in history):
             raise Refused(409, 'original_was_short', f'{self.name} used more {_named(line)} than was in stock, so part of it '
                           'never came from a layer and has no layer to go back to. Receive the missing goods first, then '
-                          'make this workorder without naming the one it reverses: the parts come back at average cost.',
+                          'make this workorder without naming the one it reverses, and enter its parts by hand: they come '
+                          'back at average cost.',
                           {'line_id': line.pk})
         return history
 
     def rate(self, line, item_id: int) -> Optional[Decimal]:
         """What it paid for one of an item that holds no stock (labor)."""
-        for e in self.events.get((line.line_type, item_id), []):
+        for e in self._events(line.line_type, item_id):
             if 'cost' in e and e.get('qty'):
                 return abs(Decimal(str(e['cost'])) / Decimal(str(e['qty'])))
         return None
