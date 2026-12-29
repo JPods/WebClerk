@@ -43,6 +43,13 @@ def _received(receipt) -> Dict[int, float]:
     return {pk: _active(quantity) for pk, quantity in held if _active(quantity)}
 
 
+def _received_for(receipt) -> Dict[int, int]:
+    """The purchase line each stored line is for, those that are for one."""
+    from apps.transactions.models import ReceiptLine
+    return dict(ReceiptLine.objects.filter(receipt_id=receipt.pk, parent_line_id__isnull=False)
+                .values_list('pk', 'parent_line_id')) if receipt.pk else {}
+
+
 def _receipts_for(document) -> list:
     """The receipts made for a purchase, or for a workorder: against it, or against a purchase made from it."""
     from apps.transactions.models import Purchase, PurchaseLine, Receipt, ReceiptLine
@@ -115,8 +122,9 @@ def refuse(document, status: str) -> None:
 
 
 def before(ctx) -> None:
-    """What a receipt's lines hold before this save touches them, for refuse_ended and refuse_ended_source."""
-    ctx.received_before = _received(ctx.obj)
+    """What a receipt's lines hold before this save touches them, for refuse_ended and refuse_ended_source, and which
+    purchase lines they are for (refuse_moved)."""
+    ctx.received_before, ctx.received_for = _received(ctx.obj), _received_for(ctx.obj)
 
 
 def refuse_ended(ctx) -> None:
@@ -164,12 +172,39 @@ def refuse_ended_source(ctx) -> None:
 
 def refuse_moved(ctx) -> None:
     """A purchase or receipt that stands keeps the parent it names: that is how its workorder is known to have goods in."""
+    if ctx.is_update and ctx.obj._meta.model_name == 'receipt':
+        held, now = _received(ctx.obj), _received_for(ctx.obj)
+        for pk, was in ctx.received_for.items():
+            if pk in held and now.get(pk) != was:
+                raise Refused(409, 'must_be_reversed', f'Not moved: line {pk} stays on purchase line {was}, which it received. '
+                              f'{standing(ctx.obj)}', {'line_id': pk, 'parent_line_id': was})
     was = (ctx.was.get('parent_model'), ctx.was.get('parent_id'))
     if ctx.is_update and all(was) and was != (ctx.obj.parent_model, ctx.obj.parent_id):
         why = standing(ctx.obj)
         if why:
             raise Refused(409, 'must_be_reversed', f'Not moved: it stays on {was[0]} {was[1]}. {why}',
                           {'parent_model': was[0], 'parent_id': was[1]})
+
+
+def refuse_line(line, was: Dict, now: Optional[Dict]) -> None:
+    """A purchase line whose goods came in is the record of what they were bought as: it is not deleted (``now`` None), its
+    item is not changed, and its quantity is not cut below what was received. ``was`` and ``now`` are what the line holds
+    (BaseLineCore._held_values). A quantity already below what came in, an over-shipment, is not cut further."""
+    from apps.transactions.models import ReceiptLine
+    if line.pk is None or not was:
+        return
+    if now and now['item_id'] == was['item_id'] and abs(now['active']) >= abs(was['active']) and now['active'] * was['active'] >= 0:
+        return
+    lines = [l for l in ReceiptLine.objects.filter(parent_line_id=line.pk).select_related('receipt').order_by('pk') if _active(l.quantity)]
+    received = sum(_active(l.quantity) for l in lines)
+    same_item = now and now['item_id'] == was['item_id']
+    if not lines or (same_item and received * now['active'] >= 0 and abs(now['active']) >= abs(received)):
+        return
+    act = ('deleted' if now is None else 'cut' if same_item else 'changed to another item')
+    named = ', '.join(dict.fromkeys(l.receipt.ida or f'#{l.receipt_id}' for l in lines))
+    raise Refused(409, 'must_be_reversed', f'Not {act}: {received:g} of purchase line {line.line_number or line.pk} came in on '
+                  f'receipt {named}' + (f', and {now["active"]:g} is less' if same_item else '') + f'. Reverse that first: {standing(lines[0].receipt)}',
+                  {'line_id': line.pk, 'received': received})
 
 
 def ended_but_standing() -> list:

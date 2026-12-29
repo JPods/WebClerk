@@ -252,6 +252,9 @@ def _refuse_identity_change(line_obj, held: dict, model_key: str) -> None:
                      and not (k == 'item_fk_id' and held[k] in (None, '')
                               and _same(now[k], held['item_id'])))
     if changed:
+        if line_obj._meta.model_name == 'purchaseline':
+            from apps.transactions.services import reversal
+            reversal.refuse_line(line_obj, line_obj._loaded, line_obj._held_values())
         raise Refused(
             400, 'line_item_change',
             f"Line {line_obj.pk} of this {model_key} is item {held['item_id'] or held['item_fk_id']}; "
