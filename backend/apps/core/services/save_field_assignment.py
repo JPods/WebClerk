@@ -112,7 +112,8 @@ def _delete_field(obj, field: str):
 
 
 def _set_fk_field(obj, field: str, model_field, value) -> bool:
-    """Handle FK field assignment. Returns True if handled."""
+    """Handle FK field assignment. Returns True if handled. An emptied link names no record; one the model
+    requires is refused, and so is text that is no id: never a made-up id."""
     if not isinstance(model_field, (models.ForeignKey, models.OneToOneField)):
         return False
 
@@ -124,6 +125,15 @@ def _set_fk_field(obj, field: str, model_field, value) -> bool:
         setattr(obj, id_attr, int(value) if isinstance(value, str) else value)
         return True
     if value is None:
+        setattr(obj, id_attr, None)
+        return True
+    if isinstance(value, str):
+        if value.strip():
+            if not isinstance(model_field.target_field, INT_FIELD_TYPES):      # an action's parent, by its uuid
+                return False
+            raise ValueError(f'{value[:40]!r} is not the id of a record')
+        if not model_field.null:
+            raise ValueError('is empty, and this record must name one. Send the id of a record')
         setattr(obj, id_attr, None)
         return True
     return False

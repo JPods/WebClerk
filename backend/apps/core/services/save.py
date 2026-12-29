@@ -780,33 +780,9 @@ def _assign(obj, data: dict, model_cls, model_key: str, norm_key: str,
             logger.info("validation_failed model=%s errors=%s", model_key, errors)
             raise Refused(400, 'validation_failed', 'Validation failed', errors)
 
-    _normalize_contact_id(obj, data)
     empty = assignment['not_cleared']
     return [f'Not cleared: {", ".join(empty)}. An empty value (null) changes nothing; {{"mode": "delete"}} clears a '
             f'field.'] if empty else []
-
-
-def _normalize_contact_id(obj, data: dict) -> None:
-    """A contact_id arriving as text is either a number or a name the model resolves."""
-    if not hasattr(obj, 'contact_id'):
-        return
-    cid = getattr(obj, 'contact_id')
-    if not isinstance(cid, str):
-        return
-    s = cid.strip()
-    if s.isdigit():
-        setattr(obj, 'contact_id', int(s))
-        return
-    resolved = None
-    assigned = data.get('assigned_to')
-    if isinstance(assigned, list) and assigned and isinstance(assigned[0], dict):
-        first = assigned[0]
-        aid, name = first.get('id'), first.get('name')
-        if isinstance(aid, str) and aid.isdigit():
-            resolved = int(aid)
-        elif isinstance(name, str) and name.strip().isdigit():
-            resolved = int(name.strip())
-    setattr(obj, 'contact_id', resolved or 0)
 
 
 def _terms_are_named(obj, snapshot: Dict[str, Any]) -> None:
