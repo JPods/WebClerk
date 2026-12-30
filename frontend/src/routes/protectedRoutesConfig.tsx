@@ -2,7 +2,7 @@
 /* Routes for WindowManager — /:model catch-all renders databrowser */
 /* Record pages (/{model}/:id) come from recordRoutes.tsx — shared with Router.tsx */
 import React from "react";
-import { Navigate, Route, Routes } from "react-router";
+import { matchPath, Navigate, Route, Routes } from "react-router";
 import { PageRoutes } from "./Routes";
 import { recordRoutes } from "./recordRoutes";
 import {
@@ -215,11 +215,10 @@ export const resolveWindowElement = (path: string) => {
     r.path && !r.path.includes(":") && r.path === cleanPath
   );
   if (exact) return exact.element;
-  const paramMatch = protectedRoutesConfig.find((r) => {
-    if (!r.path?.includes(":")) return false;
-    const base = r.path.split(":")[0];
-    return cleanPath.startsWith(base) && cleanPath.length > base.length;
-  });
+  // The router's own match, so a route with an optional part (/transactions/work-order/detail/:id?) is found
+  // without it. Matching by the text before the first ":" missed it, the path fell to /:model, and the window
+  // was blank (scrub F1, 2026-12-29).
+  const paramMatch = protectedRoutesConfig.find((r) => !!r.path?.includes(":") && !!matchPath(r.path, cleanPath));
   if (!paramMatch?.path) return null;
   // The window's own route: its useParams() reads its path, not the browser's. Without it a
   // window behind a newly opened one read the new window's id (2026-10-30: a contact's panels
