@@ -13,7 +13,7 @@ import { useNavigate } from 'react-router-dom';
 import { usePermissions } from '@/context/PermissionsContext';
 import { PageRoutes } from '@/routes/Routes';
 import { requestReset } from '@/api/auth';
-import { isAccountingLogin, isAdminLogin, type Login } from '@/utils/adminLogin';
+import { isAccountingLogin, isAdminLogin, isOperationsLogin, type Login } from '@/utils/adminLogin';
 import OrderOpenLinesDialog, { OrderCompleteReport, type CompleteReport, type OpenLines } from './OrderOpenLinesDialog';
 import SerialIssueDialog from './SerialIssueDialog';
 import ProductionNoteDialog from './ProductionNoteDialog';
@@ -127,6 +127,16 @@ const unjournalize = (model: string): ActionDef => ({
 });
 
 export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
+  // package~void_label (fulfillment/packages.py; Bill, Q872): the way out the server names, "open the package and
+  // choose Workflow, Void label", for a package whose carrier label stands (requested or bought) and for the invoice
+  // or order that label keeps from ending. The carrier voids it where it can; otherwise the person's reason is the record.
+  package: [
+    { key: 'void_label', label: 'Void label', command: 'void_label', reload: true,
+      when: (r, user) => ['requested', 'bought'].includes(r?.label?.state) && isOperationsLogin(user),
+      ask: { field: 'reason', words: "Why is this label void? For example: voided on the carrier's site, refund requested. "
+        + 'The reason is kept on the package with your name and the time.' },
+      done: (result) => (result?.asked_carrier ? 'Label voided by the carrier' : 'Label voided') },
+  ],
   // alice_observation~confirm / ~refuse: the only way a proposed correction is decided, one row at a time.
   alice_observation: [
     { key: 'confirm_correction', label: 'Confirm', command: 'confirm', reload: true, when: isOpenCorrection,
