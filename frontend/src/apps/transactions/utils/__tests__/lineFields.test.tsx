@@ -61,7 +61,8 @@ describe.each(documents)('a %s line', (doc) => {
   });
 
   it('changed in any column shown, sends only fields it has', () => {
-    const { _dirty, ...rest } = made(doc);
+    const rest: Record<string, unknown> = { ...made(doc) };
+    delete rest._dirty;
     const loaded: any = { ...rest, id: 41, version: 2 };
     const onLinesChange = vi.fn();
     const { result } = renderHook(() => useLineCard({

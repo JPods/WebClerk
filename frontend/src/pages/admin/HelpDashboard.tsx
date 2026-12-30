@@ -131,7 +131,7 @@ export default function HelpDashboard() {
     } catch (err) {
       // Not recorded: take the vote back off the screen rather than show it as counted.
       console.error('[Help] feedback not recorded', err);
-      setFeedback((p) => { const { [itemId]: _gone, ...rest } = p; return rest; });
+      setFeedback((p) => { const rest = { ...p }; delete rest[itemId]; return rest; });
     }
   }, [context, model]);
 

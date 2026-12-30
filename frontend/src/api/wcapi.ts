@@ -507,7 +507,8 @@ export function savesField(model_name: string, field: string): boolean {
 export async function saveRecord(model_name: string, payload: any) {
   const resolved = resolveModelName(model_name);
   // id goes in the path; mode is not a REST concept (PUT and PATCH merge) — neither is sent.
-  const { id, mode: _mode, ...record } = payload;
+  const { id, ...record } = payload;
+  delete record.mode;
   for (const k of NOT_SAVED) {
     if (!savesField(resolved, k)) delete record[k];
   }
@@ -602,7 +603,9 @@ async function addUnlistedIfAsked(err: any): Promise<boolean> {
 export async function saveTransactionWithLines(model_name: string, payload: any) {
   const resolved = resolveModelName(model_name);
   const cleanPayload = transactionBody(payload);
-  const { id: docId, model_name: _model, mode: _mode, ...docFields } = cleanPayload;
+  const { id: docId, ...docFields } = cleanPayload;
+  delete docFields.model_name;
+  delete docFields.mode;
   const body = docFields;                                   // flat: model and id are the path
 
   try {

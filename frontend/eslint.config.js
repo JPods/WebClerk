@@ -36,6 +36,12 @@ export default tseslint.config(
           format: ["snake_case", "camelCase", "PascalCase"],
           leadingUnderscore: "allow",
         },
+        {
+          // What the build writes in (vite.config.ts define), declared where it is read: __APP_VERSION__, __DATA_SET__.
+          selector: "variable",
+          filter: { regex: "^__[A-Z][A-Z_]*__$", match: true },
+          format: null,
+        },
       ],
     },
   },

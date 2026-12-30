@@ -50,7 +50,8 @@ export function putIn(box: OpenBox, line: PackLine, quantity: number): { box: Op
 }
 
 export function takeOut(box: OpenBox, lineId: number): OpenBox {
-  const { [lineId]: _gone, ...rest } = box;
+  const rest = { ...box };
+  delete rest[lineId];
   return rest;
 }
 

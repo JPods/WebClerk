@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const data: Record<string, any[]> = {};
-const getRecords = vi.fn((model: string, ..._rest: any[]) => Promise.resolve({ results: data[model] || [] }));
+const getRecords = vi.fn((...asked: any[]) => Promise.resolve({ results: data[asked[0]] || [] }));
 vi.mock('../../../api/wcapi', () => ({
   getRecords: (m: string, ...a: any[]) => getRecords(m, ...a),
   refusedFrom: (e: any, fallback: string) => ({ message: e?.response?.data?.message || e?.message || fallback }),
