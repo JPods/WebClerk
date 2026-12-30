@@ -232,6 +232,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
     const gone = await deleteFromPage(modelName, Number(recordId), `${modelName} ${data?.ida || `#${recordId}`}`,
       (toast) => dispatch(showToast(toast)));
     if (!gone) return;
+    form.forgetHold();          // the hold went with the record: closing the page gives nothing back
     if (onClose) { onClose(); return; }
     windowManager.closeWindow(`/${modelName}/${recordId || ''}`);
   };

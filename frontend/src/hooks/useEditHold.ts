@@ -120,7 +120,11 @@ export function useEditHold(modelName: string | undefined, recordId: number | st
     if (!heldBy && lastTaken.current && Date.now() - lastTaken.current > EXTEND_EVERY_MS) take();
   }, [heldBy, take]);
 
-  return { heldBy, touch };
+  /** The record was deleted: its hold went with it, so nothing is given back when the form closes. A release was
+   *  sent for it and answered 404 "Record not found" (browser walk 2026-12-30, defect 31). */
+  const forget = useCallback(() => { if (target) mine.current.delete(target); }, [target]);
+
+  return { heldBy, touch, forget };
 }
 
 /** "Bill James is editing until 3:42 PM" — the notice, in the viewer's local time. */

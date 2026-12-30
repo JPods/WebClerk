@@ -531,7 +531,7 @@ export function useRecordForm(opts: RecordFormOptions) {
 
   return {
     data, editData, currentData, isEditing, loading, saving, saveBlocked, hasChanges,
-    editTier, canEdit, mayEdit, mayChecklist, locked, howReversed, notFoundWhy, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null,
+    editTier, canEdit, mayEdit, mayChecklist, locked, howReversed, notFoundWhy, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null, forgetHold: hold.forget,
     withLines, preview, previewError,
     fetchData, startEdit, cancel, setField, setLines, pickPartyFrom, save, addNew, setData, setEditData,
     comm: { card: commCard, spec: commCard && communicationField(modelName, commCard.field),

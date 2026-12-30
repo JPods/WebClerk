@@ -133,4 +133,15 @@ describe('useEditHold', () => {
     await act(async () => { answer(mine); await vi.runOnlyPendingTimersAsync(); });
     expect(calls()).toEqual(['/wcapi/order/188/hold/', '/wcapi/order/188/release/']);
   });
+
+  // Browser walk 2026-12-30, defect 31: after Delete on a record's own page the closing form gave back the hold of
+  // a record that was gone, and the answer was 404 "Record not found".
+  it('sends no release for a record that was deleted', async () => {
+    const hook = renderHook(() => useEditHold('invoice', 171), strict);
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    act(() => hook.result.current.forget());
+    hook.unmount();
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    expect(calls()).toEqual(['/wcapi/invoice/171/hold/']);
+  });
 });
