@@ -31,6 +31,7 @@ import {
 import { readEveryPage } from '@/api/everyRecord';
 import type { PjpvFieldMeta } from '@/api/wcapi';
 import { useSchemaFormats, type SchemaFormatMap } from '@/hooks/useSchemaFormats';
+import { useMayView } from '@/context/PermissionsContext';
 import apiClient from "@/api/axios";
 
 // ---------------------------------------------------------------------------
@@ -394,6 +395,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   const authUser = useSelector((s: RootState) => s.auth?.user);
   const dispatch = useDispatch();
   const isSuperuser = !!(authUser?.is_superuser);
+  const { mayView } = useMayView();
   const [searchParams, setSearchParams] = useSearchParams();
   const routeParams = useParams<{ model?: string }>();
   const navigate = useNavigate();
@@ -840,9 +842,10 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
           const settingAssignTo = faRec?.prefs?.assigned_to;
           let assignOptions: { label: string; value: string }[] = [];
 
-          // Tier 1: try active project — refs.links (full roster) then prefs.assign_to (curated)
+          // Tier 1: try active project — refs.links (full roster) then prefs.assign_to (curated).
+          // A login that does not view projects (a rep) is not sent to ask: the server would refuse it.
           try {
-            const projRes = await getRecords('project', {
+            const projRes = !mayView('project') ? null : await getRecords('project', {
               status__in: 'open,in-progress',
               order_by: '-dt_modified',
               limit: 1,

@@ -13,6 +13,7 @@
  */
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useAppSelector } from '@/store/hooks';
+import { isEmployeeLogin } from '@/utils/adminLogin';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -156,10 +157,11 @@ export const AliceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       } catch { /* silent */ }
 
-      // 4. Check agent messages for Alice coaching messages
+      // 4. Check agent messages for Alice coaching messages. They are the employees' to read: the server refuses a
+      //    rep (403 role_required), so a rep's pages do not ask.
       try {
         const { manageAction } = await import('@/api/wcapi');
-        const inbox = await manageAction('check_agent_inbox', { agent: 'alice', unread_only: true });
+        const inbox = isEmployeeLogin(user) ? await manageAction('check_agent_inbox', { agent: 'alice', unread_only: true }) : null;
         if (Array.isArray(inbox)) {
           inbox.forEach((msg: any) => {
             if (msg.category === 'coaching' || msg.category === 'observation') {
@@ -183,7 +185,7 @@ export const AliceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       /* silent — don't break the app if Alice is unavailable */
     }
     setLoading(false);
-  }, [isAuthenticated, user?.id, portal]);
+  }, [isAuthenticated, user?.id, user?.role, user?.is_superuser, portal]);
 
   // Load on mount and refresh every 5 minutes
   useEffect(() => {

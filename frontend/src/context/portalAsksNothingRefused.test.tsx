@@ -13,9 +13,9 @@ import { PermissionsProvider, usePermissions } from './PermissionsContext';
 import { StaffBadgePrefsProvider, useStaffBadgePrefs } from './StaffBadgePrefsContext';
 
 /** What /wcapi/_permissions/ says of the contact model, by role. */
-const VIEWS = { sales: ['id', 'attention', 'is_staff', 'config'], customer: ['id', 'attention'] };
+const VIEWS = { sales: ['id', 'attention', 'is_staff', 'config'], rep: ['id', 'attention', 'is_staff', 'config'], customer: ['id', 'attention'] };
 const signIn = (role: keyof typeof VIEWS) => {
-  auth.user = { id: 7, roles: [role], is_portal: role === 'customer' };
+  auth.user = { id: 7, role, roles: [role], is_portal: role === 'customer' };      // as the sign-in answers (authSlice)
   auth.isAuthenticated = true;
   get.mockResolvedValue({ data: { data: { user_id: 7, roles: [role], is_superuser: false, models: {
     contact: { view: true, view_fields: VIEWS[role], edit: false, create: false, delete: false } } } } });
@@ -50,6 +50,13 @@ it('a staff login still has its colleagues\' badges and the agents\' messages', 
   expect(await screen.findByText('ready #123456 hints read')).toBeTruthy();
   expect(getRecords).toHaveBeenCalledWith('contact', { is_staff: true, limit: 500 });
   await waitFor(() => expect(manageAction).toHaveBeenCalledWith('check_agent_inbox', { agent: 'alice', unread_only: true }));
+});
+
+it('a rep has the hints and is not asked for the agents\' messages, which the server keeps for employees (browser pass m21, defect 17)', async () => {
+  signIn('rep');
+  page();
+  expect(await screen.findByText('ready #123456 hints read')).toBeTruthy();
+  expect(manageAction).not.toHaveBeenCalledWith('check_agent_inbox', expect.anything());
 });
 
 it('nobody signed in is not asked about', async () => {

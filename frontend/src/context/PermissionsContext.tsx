@@ -241,6 +241,17 @@ export const usePermissions = () => {
  * );
  * ```
  */
+/** For a widget that reads another model on its own (a lookup's name, a list of choices): may this login view that
+ *  model at all. The server has said no only where its answer holds view: false; with no answer yet, or no provider
+ *  (a widget rendered alone), nothing is known and the read is made as before. `loading` is true until the answer is
+ *  in, so the read waits for it: a rep's quote form asked for the terms record and was answered 400 on every page
+ *  (browser pass m21, defect 17). */
+export const useMayView = (): { mayView: (model: string) => boolean; loading: boolean } => {
+  const context = useContext(PermissionsContext);
+  const mayView = useCallback((model: string) => !context?.viewRefusal(model), [context]);
+  return { mayView, loading: context?.loading ?? false };
+};
+
 export const useModelPermissions = (model: string) => {
   const { hasModelAccess, getModelPermissions, loading, permissions } =
     usePermissions();
