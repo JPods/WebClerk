@@ -13,6 +13,10 @@ for; the lead, readme 106). A vendor gives a purchase or receipt its terms and
 source, and a purchase its ``vendor`` block (who we buy from); the bill-to and ship-to of a
 purchase are the company's own.
 
+A customer also gives a quote, an order or an invoice that names no contact yet its primary contact as the
+document's contact (Bill, 2026-12-30, Q886: "yes"; ``_take_primary_contact``). Never over a contact a person
+chose; a customer with no primary contact is said, with where a contact is chosen.
+
 Three more fills (Bill, 2026-11-11 and 11-12):
 - ``take_party_from``: the form's ship-to search and its contacts button send the signal
   ``_party_from: {role, model, id}`` (contact or customer) with a save; that block (bill_to,
@@ -32,6 +36,8 @@ from common.schemas.aspects import party_roles, roles_filled_by
 
 #: What each party gives: the document fields and the org fields they come from.
 SCALARS = {'customer': ('terms', 'price_level', 'source_name'), 'vendor': ('terms', 'source_name')}
+#: The documents that take their customer's primary contact as their own when they name none (Q886).
+TAKES_PRIMARY_CONTACT = ('quote', 'order', 'invoice')
 #: What the person is told by name when a change of party changes it.
 SAID = {'terms': 'Terms', 'price_level': 'Price level'}
 ASPECTS = ('addresses', 'emails', 'phones')
@@ -278,6 +284,39 @@ def _take(ctx, org, party: str, names: set) -> None:
             setattr(obj, field, value)
     if party == 'customer' and 'finance' in names and 'finance' not in data:
         _tax(ctx, org, blocks.get('ship_to', party_block)['addresses'].get('full_address', ''))
+    if party == 'customer' and model_key in TAKES_PRIMARY_CONTACT and 'contact' in names:
+        _take_primary_contact(ctx, org)
+
+
+def _take_primary_contact(ctx, org) -> None:
+    """The customer's primary contact becomes the document's contact, when the document names none (Bill,
+    2026-12-30, Q886). The person's own choice stands: a contact this save names (it is on the document by now),
+    the "contact" button's signal in it, or one the document already names (a change of customer keeps it, and
+    says so when that person is not one of the new customer's). The automatic emails go to the document's contact, at their own events and no
+    other (notify_email): this fill sends nothing."""
+    from apps.core.models import Contact
+    from apps.transactions.services.email_documents import WHERE_THE_CONTACT_IS_CHOSEN as where
+    obj, data = ctx.obj, ctx.data
+    signal = data.get('_party_from')
+    if isinstance(signal, dict) and signal.get('role') == CONTACT_ROLE:
+        return                              # the "contact" button in this same save (take_party_from)
+    company = org.company or f'customer #{org.pk}'
+    if obj.contact_id:
+        from apps.orgs.services.contact_linking import contacts_of
+        if _was_party(ctx, 'customer') and not contacts_of(org).filter(pk=obj.contact_id).exists():
+            kept = Contact.objects.filter(pk=obj.contact_id).first()
+            name = ((kept.attention or kept.get_full_name() or '').strip() if kept else '') or f'#{obj.contact_id}'
+            ctx.messages.append(f"The contact is still {name}, who is not one of {company}'s contacts. To change "
+                                f'who this {ctx.model_key} goes to: {where}.')
+        return
+    primary = Contact.objects.filter(pk=org.contact_id).first() if org.contact_id else None
+    if primary is None:
+        ctx.messages.append(f'{company} has no primary contact, so this {ctx.model_key} names no contact and is '
+                            f'not emailed. {where}.')
+        return
+    obj.contact_id = primary.pk
+    name = (primary.attention or primary.get_full_name() or '').strip() or f'#{primary.pk}'
+    ctx.messages.append(f"Contact set to {name}, {company}'s primary contact.")
 
 
 def _listed(model_key: str, field: str, value: Any) -> Optional[str]:
