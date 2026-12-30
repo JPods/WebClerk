@@ -46,6 +46,53 @@ describe('the workflow list by role', () => {
     post.mockResolvedValue({ data: { data: { result: { clone_id: 8 } } } });
     offered('order', REP, true);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'clone_record' } });
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/order/7/clone/', { include_children: true }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/order/7/clone/', { include_children: true, include_comments: false }));
+  });
+});
+
+// Bill, 2026-12-30, Q885: "when a transaction is cloned users should be asked if comments are to be cloned."
+describe('Clone asks whether the comments go along', () => {
+  const COMMENTS = { public: [{ mgs: 'Leave at the side door', user: 'Sam Sales' }], process: [] };
+  const clone = (modelName: string, record: Record<string, unknown>, answers: boolean[]) => {
+    const asked = vi.spyOn(window, 'confirm');
+    asked.mockReset();
+    answers.forEach((answer) => asked.mockReturnValueOnce(answer));
+    post.mockReset();
+    post.mockResolvedValue({ data: { data: { result: { clone_id: 8, model_name: modelName, comments_cloned: 0 } } } });
+    role.rights = SALES;
+    render(<MemoryRouter><Provider store={configureStore({ reducer: { auth: () => ({ user: { role: 'sales' } }) } })}>
+      <WorkflowSelect modelName={modelName} record={record} mayEdit /></Provider></MemoryRouter>);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'clone_record' } });
+    return asked;
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['order', 'quote', 'invoice'])('asks on a %s with comments, and sends yes', async (model) => {
+    const asked = clone(model, { id: 7, comments: COMMENTS }, [true, true]);
+    await waitFor(() => expect(post).toHaveBeenCalledWith(`/wcapi/${model}/7/clone/`, { include_children: true, include_comments: true }));
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(String(asked.mock.calls[0][0])).toContain("today's costs and prices");
+    expect(String(asked.mock.calls[0][0])).toContain("each line's discount is kept");
+    expect(String(asked.mock.calls[1][0])).toContain(`Copy the comments of this ${model}`);
+  });
+  it('sends no when the person answers no, and still makes the copy', async () => {
+    const asked = clone('order', { id: 7, comments: COMMENTS }, [true, false]);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/order/7/clone/', { include_children: true, include_comments: false }));
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    ['no comments field', { id: 7 }],
+    ['empty channels', { id: 7, comments: { public: [], private: [] } }],
+    ['only the line that says it was emailed', { id: 7, comments: { process: [{ mgs: 'Emailed', source: 'email' }] } }],
+  ])('does not ask when there is nothing to copy: %s', async (_what, record) => {
+    const asked = clone('order', record, [true]);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/order/7/clone/', { include_children: true, include_comments: false }));
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+  it('makes nothing when the person cancels the copy itself, and does not ask about comments', async () => {
+    const asked = clone('order', { id: 7, comments: COMMENTS }, [false]);
+    await new Promise((done) => setTimeout(done, 20));
+    expect(post).not.toHaveBeenCalled();
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 });

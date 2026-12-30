@@ -45,6 +45,9 @@ interface ActionDef {
   dialog?: 'serial_issue' | 'production_note' | 'invoice_time' | 'connection_keys' | 'unapply' | 'refund' | 'settle_refund' | 'settle_charge' | 'journal_entry' | 'reverse_entry';
   /** One value the person types first, sent as params[field]; Cancel or nothing typed runs nothing. */
   ask?: { field: string; words: string };
+  /** A yes or no the person answers first, sent as params[field] true or false. Asked only when `when` holds for
+   *  the record; when it does not, false is sent and nothing is asked. */
+  yesNo?: { field: string; words: string; when: (record: any) => boolean };
   /** What the toast says the command did, from its result; `<label> completed` when absent. */
   done?: (result: any) => string;
   /** The command was taken and what it tells is no success (a refund the card processor declined). */
@@ -125,14 +128,34 @@ const unjournalize = (model: string): ActionDef => ({
   done: (result) => `Unjournalized: ${result?.reversed ?? 0} journal rows reversed`,
 });
 
-/** What Clone tells: the copy by its number, which the form then opens (madeDocument), and what of the source it
- *  does not carry. The server names every field the copy did not take (not_saved); comments are the ones a person
- *  would look for. */
-export const cloneDone = (r: any): string => {
-  const copy = `${r?.model_name ?? 'record'} ${r?.clone_ida || `#${r?.clone_id}`}`;
-  const noComments = Array.isArray(r?.not_saved) && r.not_saved.some((path: unknown) => String(path).split('.')[0] === 'comments');
-  return `Copied: this is the copy, ${copy}` + (noComments ? '. Its comments were not copied' : '');
+/** A document has comments a copy could carry: any channel with an entry a person or a command wrote. The line
+ *  that says the document was emailed is never copied (record_clone), so it alone is nothing to ask about. */
+export const hasComments = (r: { comments?: unknown } | null | undefined): boolean => {
+  const comments = r?.comments;
+  return !!comments && typeof comments === 'object'
+    && Object.values(comments).some((said) => Array.isArray(said)
+      && said.some((entry: { source?: unknown } | null) => entry?.source !== 'email'));
 };
+
+/** Workflow, Clone on a document (Bill, 2026-12-30, Q885 and Q891): the person is told what the copy's lines will
+ *  be and asked whether the comments go along; the server does as answered, the same for every role. */
+const cloneOf = (model: string): Pick<ActionDef, 'command' | 'confirm' | 'yesNo' | 'done' | 'params'> => ({
+  command: 'clone',
+  confirm: `Copy this ${model}? The copy is a new ${model} at status planned. Its lines are set at today's costs and `
+    + "prices, and each line's discount is kept.",
+  yesNo: { field: 'include_comments', when: hasComments,
+    words: `Copy the comments of this ${model} to the new one as well?\n\nOK: the comments are copied.\nCancel: the copy is made without them.` },
+  done: cloneDone,
+  params: () => ({ include_children: true }),
+});
+
+/** What Clone tells: the copy by its number, which the form then opens (madeDocument), and whether its comments
+ *  came along. What the server says of the lines (today's costs and prices, discounts kept) follows from its messages. */
+export function cloneDone(r: any): string {
+  const copy = `${r?.model_name ?? 'record'} ${r?.clone_ida || `#${r?.clone_id}`}`;
+  const count = Number(r?.comments_cloned) || 0;
+  return `Copied: this is the copy, ${copy}` + (count ? `, with the ${count === 1 ? 'comment' : `${count} comments`}` : '');
+}
 
 export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
   // package~void_label (fulfillment/packages.py; Bill, Q872): the way out the server names, "open the package and
@@ -182,9 +205,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     // sends the count the person saw (OrderOpenLinesDialog; Bill, 2026-11-29).
     { key: 'complete_order', label: 'Complete', command: 'complete', reload: true, edits: true,
       params: () => ({}) },
-    { key: 'clone_record', label: 'Clone', command: 'clone', needs: ['order', 'create'], edits: true,
-      confirm: 'Duplicate this order with fresh dates?', done: cloneDone,
-      params: () => ({ include_children: true }) },
+    { key: 'clone_record', label: 'Clone', needs: ['order', 'create'], edits: true, ...cloneOf('order') },
     ...lockAndUnlock('order'),
   ],
   invoice: [
@@ -199,9 +220,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     // Its packages, on its order's packing screen: where a tracking number is corrected.
     { key: 'packages', label: 'Packages', saveFirst: true, when: (r) => r?.parent_model === 'order' && !!r?.parent_id,
       opens: (r) => `${PageRoutes.packing}?order=${r.parent_id}` },
-    { key: 'clone_record', label: 'Clone',
-      confirm: 'Duplicate this invoice with fresh dates?', done: cloneDone,
-      params: (r) => ({ model_name: 'invoice', record_id: r.id, include_children: true }) },
+    { key: 'clone_record', label: 'Clone', ...cloneOf('invoice') },
     ...lockAndUnlock('invoice'),
     unjournalize('invoice'),
   ],
@@ -219,9 +238,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'to_invoice', label: 'To Invoice', command: 'to_invoice', needs: ['invoice', 'create'], edits: true,
       confirm: 'Post directly to invoice (over-the-counter)?',
       params: () => ({}) },
-    { key: 'clone_record', label: 'Clone', command: 'clone', needs: ['quote', 'create'], edits: true,
-      confirm: 'Duplicate this quote with fresh dates?', done: cloneDone,
-      params: () => ({ include_children: true }) },
+    { key: 'clone_record', label: 'Clone', needs: ['quote', 'create'], edits: true, ...cloneOf('quote') },
     ...lockAndUnlock('quote'),
   ],
   receipt: [
@@ -440,9 +457,11 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     if (action.confirm && !confirm(action.confirm)) return;
     const typed = action.ask ? window.prompt(action.ask.words)?.trim() : '';
     if (action.ask && !typed) return;
+    const answered = action.yesNo
+      ? { [action.yesNo.field]: action.yesNo.when(record) && confirm(action.yesNo.words) } : {};
     if (action.saveFirst && onSaveFirst && !(await onSaveFirst())) return;
     if (action.opens) { navigate(action.opens(record)); return; }
-    await run(action, action.ask ? { [action.ask.field]: typed } : {});
+    await run(action, { ...(action.ask ? { [action.ask.field]: typed } : {}), ...answered });
   }, [actions, record, dispatch, run, onSaveFirst, navigate]);
 
   const handleChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {

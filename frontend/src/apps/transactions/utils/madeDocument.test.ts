@@ -25,15 +25,19 @@ describe('Clone says which record the copy is', () => {
     expect(cloneDone(cloned)).toBe('Copied: this is the copy, order 1094-so');
     expect(cloneDone({ ...cloned, clone_ida: '' })).toBe('Copied: this is the copy, order #233');
   });
-  it('says when the copy did not take the comments', () => {
-    expect(cloneDone({ ...cloned, not_saved: ['comments.public', 'prefs.search'] }))
-      .toBe('Copied: this is the copy, order 1094-so. Its comments were not copied');
-    expect(cloneDone({ ...cloned, not_saved: ['prefs.search'] })).toBe('Copied: this is the copy, order 1094-so');
+  it('says the comments came along when the server copied them, and nothing of them otherwise', () => {
+    expect(cloneDone({ ...cloned, comments_cloned: 3 })).toBe('Copied: this is the copy, order 1094-so, with the 3 comments');
+    expect(cloneDone({ ...cloned, comments_cloned: 1 })).toBe('Copied: this is the copy, order 1094-so, with the comment');
+    expect(cloneDone({ ...cloned, comments_cloned: 0 })).toBe('Copied: this is the copy, order 1094-so');
+    // No role's copy drops them any more, so nothing is read from not_saved (Bill, 2026-12-30, Q885).
+    expect(cloneDone({ ...cloned, not_saved: ['comments.public'] })).toBe('Copied: this is the copy, order 1094-so');
   });
   it('on an order, a quote and an invoice alike', () => {
     for (const model of ['order', 'quote', 'invoice']) {
       const [entry] = ACTION_CONFIGS[model].filter((a) => a.label === 'Clone');
       expect(entry.done).toBe(cloneDone);
+      expect(entry.command).toBe('clone');                 // POST /wcapi/<model>/<id>/clone/, an invoice too
+      expect(entry.yesNo?.field).toBe('include_comments');
     }
   });
 });
