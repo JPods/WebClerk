@@ -55,6 +55,7 @@ import PrimaryContactCard from '@/components/common/PrimaryContactCard';
 import CollapsiblePanel from '@/apps/common/components/CollapsiblePanel';
 import { isAdminLogin } from '@/utils/adminLogin';
 import { renderPanel } from './panelRegistry';
+import { formOfRecord } from '@/utils/formOfRecord';
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
 
 /** The values a receipt's Spread reads, as one string: charges, methods, and each line's quantity,
@@ -101,12 +102,6 @@ export interface DbFormProps {
   onNavigate?: (model: string, id: number) => void;
   [key: string]: unknown;   // a host's extra props (DataBrowser: modeProp, id, dataProp, hideBreadcrumb)
 }
-
-/** An inventory adjustment (a count workorder of restate lines) has a form of its own; every other record has its
- *  model's default. */
-export const formOfRecord = (modelName: string, record: any): string | undefined =>
-  modelName === 'workorder' && record?.kind === 'count' && (record.lines || []).some((l: any) => l.line_type === 'restate')
-    ? 'adjustment' : undefined;
 
 const badge = (tone: 'amber' | 'red' | 'slate', text: string, title?: string) => (
   <span title={title} className={`text-xs px-2 py-0.5 rounded-full ${

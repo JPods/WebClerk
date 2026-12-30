@@ -6,7 +6,7 @@ const dispatch = vi.hoisted(() => vi.fn());
 vi.mock('@/api/wcapi', async (real) => ({ ...(await real<object>()), ...api }));
 vi.mock('react-redux', async (real) => ({ ...(await real<object>()), useDispatch: () => dispatch }));
 import AdjustmentPanel from './AdjustmentPanel';
-import { formOfRecord } from '@/components/common/DbForm';
+import { formOfRecord } from '@/utils/formOfRecord';
 import layouts from '../../../../../backend/apps/core/layouts/layouts.json';
 
 // The columns are the shipped form's own.
@@ -64,5 +64,9 @@ it('is the form an adjustment opens in at its own address, and no other workorde
   expect(formOfRecord('workorder', { kind: 'count', lines })).toBe('adjustment');
   expect(formOfRecord('workorder', { kind: 'count', lines: [{ line_type: 'count' }] })).toBeUndefined();
   expect(formOfRecord('workorder', { kind: 'production', lines: [] })).toBeUndefined();
+  // Before it has a line, its mark says so; a mark does not turn a count that has count lines into one.
+  expect(formOfRecord('workorder', { kind: 'count', lines: [], config: { adjustment: {} } })).toBe('adjustment');
+  expect(formOfRecord('workorder', { kind: 'count', lines: [], config: {} })).toBeUndefined();
+  expect(formOfRecord('workorder', { kind: 'count', lines: [{ line_type: 'count' }], config: { adjustment: {} } })).toBeUndefined();
   expect(formOfRecord('order', { lines })).toBeUndefined();
 });

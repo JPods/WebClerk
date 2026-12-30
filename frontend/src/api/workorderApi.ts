@@ -67,6 +67,15 @@ export async function createWorkorder(kind: 'count' | 'production'): Promise<num
   return made.id;
 }
 
+/** An inventory adjustment is started: a new workorder, or the empty one named, becomes a count that carries the mark
+ *  of an adjustment (config.adjustment, the reason and account its lines take). The record then says what it is
+ *  before it has a line (utils/formOfRecord). Returns its id. */
+export async function startAdjustment(workorderId?: number): Promise<number> {
+  const id = workorderId ?? (await newRecord('workorder')).id;
+  await wcapiSave<any>('workorder', { kind: 'count', config: { adjustment: {} } }, id);
+  return id;
+}
+
 /** A new workorder of this kind with these lines; returns the saved record. */
 async function newWorkorder(kind: 'count' | 'production', lines: Record<string, unknown>[]) {
   const made = await newRecord('workorder');
