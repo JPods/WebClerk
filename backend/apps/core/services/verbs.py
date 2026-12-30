@@ -97,6 +97,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'allocate': _command('allocate'),
     'unallocate': _command('unallocate'),
     'value_found': _command('value_found'),     # item~value_found: the cost of found stock in at 0 (found_stock_cost.py)
+    'publish': _command('publish'),             # item~publish: an unpublished item released to general view (item_publish.py)
     'apply_balance': _command('apply_balance'),
     'add_cash': _command('add_cash'),
     'populate_commission': _command('populate_commission'),   # quote|order|invoice~populate_commission: from its customer's reps

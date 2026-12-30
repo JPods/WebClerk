@@ -98,6 +98,12 @@ const invitation: ActionDef[] = [
     params: () => ({}) },
 ];
 
+/** Who publishes an item, as the server holds it (access.PUBLISH_ROLES): production, an admin, a superuser. */
+export const isPublisherLogin = (user?: Login | null): boolean => isAdminLogin(user) || user?.role === 'production';
+
+/** item~publish answers that an item was published already; it is said as that, not as a success of its own. */
+export const publishDone = (result: any): string => (result?.already_published ? 'Already published' : 'Published');
+
 /** Commands of the accounting roles (Bill, 2026-12-28, Q787-Q789). */
 const ofAccounting = (_r: any, user?: Login | null): boolean => isAccountingLogin(user);
 
@@ -317,6 +323,14 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       confirm: 'Put the unit this Action is for in service?', params: () => ({}) },
   ],
   item: [
+    // An item starts unpublished, at security_level 0, seen by production and an admin; this releases it to
+    // everyone whose role reads items (item~publish; the lead's decision, 2026-12-30). The form shows the level read only.
+    { key: 'publish', label: 'Publish', command: 'publish', saveFirst: true, reload: true,
+      when: (r, user) => Number(r?.security_level) === 0 && isPublisherLogin(user),
+      confirm: 'Publish this item? Until now only production and an admin see it. Published, everyone whose role '
+        + 'reads items sees it, and it can be sold and bought.',
+      done: publishDone,
+      params: () => ({}) },
     // One name, one meaning: the commerce dashboard's get_inventory_summary is the company's; this is the item's.
     { key: 'get_item_inventory_summary', label: 'Inventory Summary',
       params: (r) => ({ item_id: r.id }) },

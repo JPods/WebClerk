@@ -290,10 +290,13 @@ def _take(ctx, org, party: str, names: set) -> None:
 
 def _take_primary_contact(ctx, org) -> None:
     """The customer's primary contact becomes the document's contact, when the document names none (Bill,
-    2026-12-30, Q886). The person's own choice stands: a contact this save names (it is on the document by now),
-    the "contact" button's signal in it, or one the document already names (a change of customer keeps it, and
-    says so when that person is not one of the new customer's). The automatic emails go to the document's contact, at their own events and no
-    other (notify_email): this fill sends nothing."""
+    2026-12-30, Q886), and when its customer is changed and the contact it names is not one of the new customer's
+    (Q895, Bill: "switch."): a contact of another customer does not stay on the document. With no primary contact
+    to switch to, the old customer's contact is taken off and that is said. The person's own choice stands: a
+    contact this save names (it is on the document by now, and is not the one it had), the "contact" button's
+    signal in it, one the document already names while its customer stays, and one who is also a contact of the
+    new customer. The automatic emails go to the document's contact, at their own events and no other
+    (notify_email): this fill sends nothing."""
     from apps.core.models import Contact
     from apps.transactions.services.email_documents import WHERE_THE_CONTACT_IS_CHOSEN as where
     obj, data = ctx.obj, ctx.data
@@ -306,14 +309,15 @@ def _take_primary_contact(ctx, org) -> None:
     say = (lambda _words: None) if ctx.servers & {'customer', 'customer_id'} else ctx.messages.append
     if obj.contact_id:
         from apps.orgs.services.contact_linking import contacts_of
-        if _was_party(ctx, 'customer') and not contacts_of(org).filter(pk=obj.contact_id).exists():
-            kept = Contact.objects.filter(pk=obj.contact_id).first()
-            name = ((kept.attention or kept.get_full_name() or '').strip() if kept else '') or f'#{obj.contact_id}'
-            say(f"The contact is still {name}, who is not one of {company}'s contacts. To change who this "
-                f'{ctx.model_key} goes to: {where}.')
-        return
+        had_customer = _was_party(ctx, 'customer')
+        had_contact = _was_party(ctx, CONTACT_ROLE)
+        if (not had_customer or had_customer == org.pk          # the customer stays, or is the document's first
+                or obj.contact_id != had_contact                # a contact this save names
+                or contacts_of(org).filter(pk=obj.contact_id).exists()):
+            return
     primary = Contact.objects.filter(pk=org.contact_id).first() if org.contact_id else None
     if primary is None:
+        obj.contact_id = None
         say(f'{company} has no primary contact, so this {ctx.model_key} names no contact and is not emailed. '
             f'{where}.')
         return

@@ -54,10 +54,10 @@ def test_production_and_admin_add_an_item_open_it_and_publish_it(shipped_access,
     assert saved.status_code == 200, saved.content
     assert client.get(f'/wcapi/item/{item_id}/').json()['data']['record']['name'] == 'zz found stock'
 
-    # Publishing is the save that raises the level; then every employee opens it.
+    # Publishing is Workflow, Publish (tests/test_an_item_is_published.py); then every employee opens it.
     other = login('accounting')[1]
     assert other.get(f'/wcapi/item/{item_id}/').json()['data']['record'] is None
-    published = client.put(f'/wcapi/item/{item_id}/', {'id': item_id, 'security_level': 1}, format='json')
+    published = run(client, 'item', item_id, 'publish')
     assert published.status_code == 200, published.content
     assert Item.objects.get(pk=item_id).security_level == 1
     assert other.get(f'/wcapi/item/{item_id}/').json()['data']['record']['name'] == 'zz found stock'
@@ -106,21 +106,6 @@ def test_nobody_outside_the_company_is_told_an_unpublished_item_is_there(shipped
     # A record that is not there is still "Record not found" to an employee.
     gone = login('accounting')[1].put('/wcapi/item/999999999/', {'id': 999999999, 'name': 'zz'}, format='json')
     assert gone.status_code == 404 and gone.json()['error']['code'] == 'not_found'
-
-
-def test_the_one_switch_lets_the_person_who_made_an_item_open_it(shipped_access, monkeypatch):  # noqa: F811
-    """Whether its maker opens an unpublished item is with the owner; it is one switch (access.MAKER_READS_UNPUBLISHED),
-    off as shipped. On, the maker opens, holds and saves it, and nobody else of their role does."""
-    from apps.core.services import access
-    monkeypatch.setattr(access, 'MAKER_READS_UNPUBLISHED', True)
-    client = login('accounting')[1]
-    made = _add(client)
-    assert 'not_published' not in made
-    assert client.get(f"/wcapi/item/{made['id']}/").json()['data']['record']['id'] == made['id']
-    assert run(client, 'item', made['id'], 'hold').status_code == 200
-    saved = client.put(f"/wcapi/item/{made['id']}/", {'id': made['id'], 'name': 'zz mine'}, format='json')
-    assert saved.status_code == 200, saved.content
-    assert NOT_YET in login('accounting')[1].get(f"/wcapi/item/{made['id']}/").json()['data']['not_published']
 
 
 def test_accounting_journalizes_an_invoice_then_opens_its_gl_rows(released):  # noqa: F811

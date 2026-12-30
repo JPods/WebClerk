@@ -241,9 +241,11 @@ from common.levels import NEW_RECORD_LEVEL, UNPUBLISHED_LEVEL  # noqa: E402  (th
 #: Who reads an unpublished record of a published model, with the admin and the superuser, who read every
 #: level (Bill, 2026-12-30, Q889: "Should be viewable by production and admin").
 UNPUBLISHED_READERS = ('production',)
-#: The one switch: may the person who made an unpublished record open it while nobody has published it
-#: (accounting or sales adding an item)? Asked of the owner and not answered, so his words stand: no.
-MAKER_READS_UNPUBLISHED = False
+#: Who publishes one (item~publish; Workflow, Publish): those who read it while it is unpublished. Nobody else
+#: sees it until then (Bill, 2026-12-30: "They cannot be seen by others until published ... the purpose of
+#: unpublished items is so they can be properly organized before being released to general view"), its maker
+#: included.
+PUBLISH_ROLES = ('superuser', 'admin', *UNPUBLISHED_READERS)
 
 
 def level_ceiling(actor) -> Optional[int]:
@@ -288,9 +290,6 @@ def unpublished_q(actor, name: Optional[str]) -> Optional[Q]:
         return None
     if actor.role in UNPUBLISHED_READERS:
         return Q(security_level=UNPUBLISHED_LEVEL)
-    if MAKER_READS_UNPUBLISHED and actor.user_id and actor.role in EMPLOYEE_ROLES:
-        # Who made a record is the door's stamp on it (common.models.MetadataMixin.save).
-        return Q(security_level=UNPUBLISHED_LEVEL, metadata__history__created__contact_id=actor.user_id)
     return None
 
 
@@ -312,8 +311,7 @@ def not_published_yet(actor, name: str, record, made: bool = False) -> Optional[
     if not actor.is_guarded or actor.kind == 'public' or actor.role not in OPERATIONS_ROLES:
         return None
     label = getattr(record, 'ida', None) or f'#{record.pk}'
-    how = (f'they open the {key} and set its security_level above 0 (1 shows it to everyone, '
-           f'{EMPLOYEE_LEVEL} to employees only)')
+    how = f'they open the {key} and choose Workflow, Publish'
     if made:
         return (f'{key.capitalize()} {label} was added and is waiting to be published. Your role is shown an {key} '
                 f'once it is published, so it is not opened here. {who_publishes().capitalize()} fills it in and '
@@ -324,7 +322,7 @@ def not_published_yet(actor, name: str, record, made: bool = False) -> Optional[
 
 def new_record_level(name: str) -> int:
     """The level the save door gives a record a person makes: one that person can then see, except a published
-    model's, which starts unpublished (UNPUBLISHED_READERS see it; MAKER_READS_UNPUBLISHED)."""
+    model's, which starts unpublished (UNPUBLISHED_READERS see it)."""
     return UNPUBLISHED_LEVEL if model_key(name) in PUBLISHED_MODELS else NEW_RECORD_LEVEL
 
 

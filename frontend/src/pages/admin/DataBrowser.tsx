@@ -24,7 +24,7 @@ import MarkdownEditor, { type FieldPath } from '../../components/common/Markdown
 import DataGrid from '../../components/common/DataGrid';
 import { getRecords, savesField } from '../../api/wcapi';
 import ToolbarIcon from '../../components/common/ToolbarIcon';
-import { WorkflowSelect } from '../../components/common/WorkflowSelect';
+import { WorkflowSelect, callCommand, isPublisherLogin } from '../../components/common/WorkflowSelect';
 import { madeDocument, type MadeDocument } from '../../apps/transactions/utils/madeDocument';
 import { TB } from '../../components/common/toolbarActions';
 import DedupPanel from '../../components/common/DedupPanel';
@@ -760,6 +760,16 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                   return;
                 }
 
+                if (field === '__publish__') {
+                  // item~publish on each selected item; one published already is counted, a refusal is listed.
+                  const count = db.selectedRowIds.size;
+                  if (!confirm(`Publish ${count} selected ${count === 1 ? 'item' : 'items'}? Everyone whose role reads items then sees them.`)) return;
+                  await onSelection(Array.from(db.selectedRowIds), labelsOf(db.records), 'published',
+                    (rid) => callCommand('item', rid, 'publish', {}), (toast) => dispatch(showToast(toast)));
+                  db.fetchRecords();
+                  return;
+                }
+
                 if (field === '__set_field__') {
                   const fieldName = prompt('Field name:');
                   if (!fieldName) return;
@@ -795,6 +805,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                 </optgroup>
               )}
               <optgroup label="Custom">
+                {db.selectedModel === 'item' && isPublisherLogin(user) && <option value="__publish__:1">Publish</option>}
                 <option value="__reassign_project__:1">Reassign to Project...</option>
                 <option value="__set_field__">Set any field...</option>
               </optgroup>

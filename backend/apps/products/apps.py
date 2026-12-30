@@ -11,6 +11,9 @@ class ProductsConfig(AppConfig):
         # item~value_found: the cost of found stock that came in at 0 (found_stock_cost.py).
         from .services.inventory import found_stock_cost
         found_stock_cost.register()
+        # item~publish: an unpublished item released to general view (services/item_publish.py).
+        from .services import item_publish
+        item_publish.register()
         from .behaviours import register_products
         register_products()
         # serial~issue and serial~return (services/serial/serial_commands.py, 2026-11-29).
