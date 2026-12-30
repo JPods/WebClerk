@@ -60,3 +60,20 @@ def test_a_receipt_unjournalized_and_journalized_again_posts_the_same():
     assert _books() == (0.0, 0.0, 0.0)
     _run('journalize', 'receipt', receipt.pk)
     assert _books() == (0.0, 50.0, 20.0) and _inventory_agrees() == 50.0
+
+
+@pytest.mark.parametrize('status', ['complete', 'completed', 'closed', ' Closed '])
+def test_every_word_for_finished_clears_wip(status):
+    """Bill, Q874: "yes, both": a workorder finished as completed or closed posts its WIP variance as one at complete
+    does, and a receipt that fills its shortage afterwards posts the difference there too."""
+    frame, wo = _built_short()
+    type(wo).objects.filter(pk=wo.pk).update(status='released')
+    _run('journalize', 'workorder', wo.pk)
+    first = _receive(frame, 4, 7.0)
+    _run('journalize', 'receipt', first.pk)                # under way: 4 x (7.00 - 5.00) into WIP
+    assert _books() == (8.0, 20.0, 0.0)
+    type(wo).objects.filter(pk=wo.pk).update(status=status)
+    _run('journalize', 'workorder', wo.pk)
+    assert _books() == (0.0, 20.0, 8.0)
+    _run('journalize', 'receipt', _receive(frame, 6, 7.0).pk)      # finished: the other 6 x 2.00 is variance at once
+    assert _books() == (0.0, 50.0, 20.0) and _inventory_agrees() == 50.0

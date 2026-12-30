@@ -834,8 +834,10 @@ def receipt_payable(lines) -> Decimal:
 
 
 def _wip_is_closed(wo) -> bool:
-    """A production workorder that is complete carries nothing in WIP: what is left there is its cost variance."""
-    return wo is not None and getattr(wo, 'kind', '') != 'count' and (wo.status or '') == 'complete'
+    """A production workorder that is finished (complete, completed or closed: validate_status.FINISHED) carries
+    nothing in WIP: what is left there is its cost variance."""
+    from apps.transactions.services.validate_status import FINISHED, word
+    return wo is not None and getattr(wo, 'kind', '') != 'count' and word(wo.status) in FINISHED
 
 
 def _short_workorder(deficit_id):
