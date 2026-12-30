@@ -86,11 +86,17 @@ export function refusedFrom(err: any, fallback = 'Request failed'): Refusal {
   return {
     status: err?.response?.status ?? null,
     code: (error && typeof error === 'object' && error.code) || null,
-    // A cause that already holds the sentence ("terms: <sentence>") is said alone, not twice.
-    message: !cause || message.includes(cause) ? message : cause.includes(message) ? cause : `${message}: ${cause}`,
+    // A cause that already holds the sentence ("terms: <sentence>") is said alone, not twice. A message that is
+    // itself a sentence is whole: its details (ids, a status, who holds it) are for the program, and stay in
+    // `details`. Only a bare label ("Invalid field values") is given its cause.
+    message: !cause || message.includes(cause) ? message : cause.includes(message) ? cause
+      : isSentence(message) ? message : `${message}: ${cause}`,
     details,
   };
 }
+
+/** Ends as a sentence does: a full stop, question or exclamation mark, a closing quote or bracket after it allowed. */
+const isSentence = (message: string): boolean => /[.!?]["')\]]*$/.test(message.trim());
 
 function describeDetails(details: unknown): string {
   if (typeof details === 'string') return details;
