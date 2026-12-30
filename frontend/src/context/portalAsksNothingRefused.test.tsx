@@ -9,7 +9,7 @@ vi.mock('@/api/axios', () => ({ default: { get } }));
 vi.mock('@/store/hooks', () => ({ useAppSelector: (pick: any) => pick({ auth }) }));
 vi.mock('@/api/wcapi', () => ({ getRecord, getRecords, manageAction }));
 import { AliceProvider, useAlice } from './AliceContext';
-import { PermissionsProvider, usePermissions } from './PermissionsContext';
+import { PermissionsProvider, useMayView, usePermissions } from './PermissionsContext';
 import { StaffBadgePrefsProvider, useStaffBadgePrefs } from './StaffBadgePrefsContext';
 
 /** What /wcapi/_permissions/ says of the contact model, by role. */
@@ -63,4 +63,20 @@ it('nobody signed in is not asked about', async () => {
   page();
   expect(await screen.findByText('ready plain no hints')).toBeTruthy();
   expect(getRecords).not.toHaveBeenCalled();
+});
+
+// A rep reads the projects that list them (Bill, Q893, 2026-12-30), so the server's answer says a rep views projects
+// and a page that waits on it (the action list's newest open project, useDataBrowser) asks again. Terms stay unasked.
+it('a page asks for projects when the answer says the login views them, and not for a model it says is not viewed', async () => {
+  auth.user = { id: 7, role: 'rep', roles: ['rep'], is_portal: false };
+  auth.isAuthenticated = true;
+  get.mockResolvedValue({ data: { data: { user_id: 7, roles: ['rep'], is_superuser: false, models: {
+    project: { view: true, edit: false, create: false, delete: false },
+    term: { view: false, edit: false, create: false, delete: false } } } } });
+  const Asks = () => {
+    const { mayView, loading } = useMayView();
+    return <p>{loading ? 'loading' : `project ${mayView('project')} term ${mayView('term')}`}</p>;
+  };
+  render(<PermissionsProvider><Asks /></PermissionsProvider>);
+  expect(await screen.findByText('project true term false')).toBeTruthy();
 });
