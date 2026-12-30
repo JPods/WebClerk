@@ -220,6 +220,32 @@ def test_a_row_does_not_reach_a_completed_adjustment_whatever_its_status_says_no
     assert wo.lines.get().adjustment['change'] == -1 and _on_hand(item) == 9
 
 
+def test_what_is_stored_decides_a_workorders_kind_not_the_row():
+    """A row naming a production workorder with no lines and saying "kind": "count" passed, and the door then changed its
+    kind (merged12 review, S12)."""
+    from apps.sync.services import bundle_import
+    from apps.transactions.models import WorkOrder
+    item = _posted_stock((10, 4.0))
+    restate = [{'uuid': str(uuid.uuid4()), 'line_type': 'restate', '_points_to': {'item': str(item.uuid)}, 'adjustment': {'new_quantity': 9}}]
+    made = WorkOrder.objects.create()                         # a production workorder, no line on it yet
+    assert made.kind != 'count'
+    for says in ({'kind': 'count'}, {}):
+        refused = _refused_row({'model_name': 'workorder', 'uuid': str(made.uuid), **says, 'lines': restate})
+        assert refused.code == 'workorder_not_an_adjustment' and 'not an inventory adjustment' in refused.message
+    # A stock count (kind count, count lines) is not an adjustment either.
+    from tests.test_stock_count_workorder import _count, _count_wo
+    count = _count_wo()
+    _count(count, item, 10)
+    assert _refused_row({'model_name': 'workorder', 'uuid': str(count.uuid), 'lines': restate}).code == 'workorder_not_an_adjustment'
+    # And an adjustment stays one.
+    wo = adjustment((item, {'change': -1}))
+    for kind in ('production', None):
+        assert _refused_row(_row_for(wo, kind=kind)).code == 'workorder_not_an_adjustment'
+    assert bundle_import._records(_bundle([_row_for(wo)]))
+    made.refresh_from_db()
+    assert made.kind != 'count'
+
+
 # ── the door, as a person ───────────────────────────────────────────────
 
 def test_the_warehouse_makes_an_adjustment_through_the_door(shipped_access):  # noqa: F811
