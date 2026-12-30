@@ -77441,6 +77441,8 @@
               "config.parameters.required",
               "config.parameters.type",
               "config.params",
+              "config.params_from_record.contact_id",
+              "config.params_from_record.ids",
               "config.relative_period",
               "config.report_key",
               "config.request_filters",

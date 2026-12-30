@@ -179,7 +179,13 @@ TRANSACTION_LINES = tuple(f'{m}_line' for m in TRANSACTION_HEADERS)
 COLLECTION_MAX_ROWS = 500
 
 # Known keys of open maps. path → keys. An unnamed key is not a leaf.
-OPEN_MAP_KEYS: dict[str, list[str]] = {}
+OPEN_MAP_KEYS: dict[str, list[str]] = {
+    # A Report's map of what a record's page sends its action: parameter → the record's field. With no key named
+    # the page was handed no map and Export vCard answered "contact_id required". These are the parameters the
+    # shipped reports send; a report that needs another names it here, and a migration adds the leaf to the stored
+    # sets as core 0132 did (a test holds this list to the bundles).
+    'config.params_from_record': ['contact_id', 'ids'],
+}
 
 
 def _unwrap(annotation):
