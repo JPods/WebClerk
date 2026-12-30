@@ -37,7 +37,12 @@ class Command(BaseCommand):
             self.stdout.write(json.dumps(result, indent=2, default=str))
         else:
             verdict = 'BALANCED' if result['balanced'] else 'OUT OF BALANCE'
-            self.stdout.write(f"{verdict} — {result['database']} at {result['dt_checked']}")
+            only = ''.join(f" for {key.removesuffix('_id')} {value} only" for key, value in result['narrowed_to'].items())
+            self.stdout.write(f"{verdict}{only} — {result['database']} at {result['dt_checked']}")
+            if result['ran_whole']:
+                self.stdout.write(f"  checked whole, not narrowed: {', '.join(result['ran_whole'])}")
+            if result['not_run']:
+                self.stdout.write(f"  not run: {', '.join(result['not_run'])}")
             self.stdout.write(f"checked: {json.dumps(result['checked'])}")
             for check, n in sorted(result['counts'].items()):
                 self.stdout.write(f"  {check}: {n}")

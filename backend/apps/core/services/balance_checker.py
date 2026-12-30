@@ -80,11 +80,39 @@ TOLERANCE = Decimal('0.0001')
 STUCK_MINUTES = 10
 
 
+class Unreadable(ValueError):
+    """A value where a figure is expected that is no number. Never counted as 0: a figure nobody could read is not
+    known to balance."""
+
+    def __init__(self, value):
+        super().__init__(f'{value!r} is not a number')
+        self.value = value
+
+
 def _d(value) -> Decimal:
-    try:
-        return Decimal(str(value or 0))
-    except Exception:
+    """A stored figure as a Decimal. Nothing (None, '', 0, an empty holder) is 0. Anything else that is not a finite
+    number raises Unreadable: where one record is being read, it becomes that record's ``check.could_not_read``
+    finding and the next record is read; inside a sum it stops the area, which is then ``check.could_not_run``."""
+    if not value:
         return Decimal('0')
+    try:
+        number = Decimal(str(value))
+    except Exception:
+        raise Unreadable(value) from None
+    if isinstance(value, bool) or not number.is_finite():
+        raise Unreadable(value)
+    return number
+
+
+def _money(value) -> str:
+    """A money figure in a message: two decimals, never a float's own spelling (-100.0)."""
+    return f'{_d(value):.2f}'
+
+
+def _quantity(value) -> str:
+    """A quantity in a message: as short as it is exact (3, 2.5)."""
+    number = _d(value).normalize()
+    return format(number.quantize(Decimal(1)) if number == number.to_integral() else number, 'f')
 
 
 def _finding(check, model, record_id, message, *, ida=None, field=None, have=None, expect=None, also=()):
@@ -97,6 +125,12 @@ def _finding(check, model, record_id, message, *, ida=None, field=None, have=Non
     if have is not None:
         out.update(have=float(have), expect=float(expect), gap=float(_d(have) - _d(expect)))
     return out
+
+
+def _unread(model, record_id, error, ida=None):
+    """The finding for one record a figure of which could not be read."""
+    return _finding(COULD_NOT_READ, model, record_id, f"{model} {ida or record_id}: {error}, where a figure is expected. "
+                    f"Nothing of this record was compared, so it is not known to balance.", ida=ida)
 
 
 def _pending_data(pending) -> dict:
@@ -162,61 +196,67 @@ def check_inventory(item_id=None) -> tuple[list, dict]:
     if item_id:
         layers = layers.filter(item_id=item_id)
     for layer in layers.iterator():
-        q = layer.quantity or {}
-        received, issued, scrapped = _d(q.get('received')), _d(q.get('issued')), _d(q.get('scrapped'))
-        shelf[layer.item_id] += received - issued - scrapped
-        if received < 0 or issued < 0 or scrapped < 0 or issued + scrapped > received + TOLERANCE:
-            findings.append(_finding(
-                'inventory.layer_range', 'inventorylayer', layer.pk,
-                f"layer {layer.pk} (item {layer.item_id}): received {received}, issued {issued}, "
-                f"scrapped {scrapped} — out more than came in", also=[('item', layer.item_id)]))
+        try:
+            q = layer.quantity or {}
+            received, issued, scrapped = _d(q.get('received')), _d(q.get('issued')), _d(q.get('scrapped'))
+            shelf[layer.item_id] += received - issued - scrapped
+            if received < 0 or issued < 0 or scrapped < 0 or issued + scrapped > received + TOLERANCE:
+                findings.append(_finding(
+                    'inventory.layer_range', 'inventorylayer', layer.pk,
+                    f"layer {layer.pk} (item {layer.item_id}): received {received}, issued {issued}, "
+                    f"scrapped {scrapped} — out more than came in", also=[('item', layer.item_id)]))
+        except Unreadable as e:
+            findings.append(_unread('inventorylayer', layer.pk, e, None))
 
     for pk, item in items.items():
-        quantity = item.quantity or {}
-        label = item.ida or item.name
-        for bucket in BUCKETS:
-            have, expect = _d(quantity.get(bucket)), journal[pk][bucket]
-            if abs(have - expect) > TOLERANCE:
+        try:
+            quantity = item.quantity or {}
+            label = item.ida or item.name
+            for bucket in BUCKETS:
+                have, expect = _d(quantity.get(bucket)), journal[pk][bucket]
+                if abs(have - expect) > TOLERANCE:
+                    findings.append(_finding(
+                        'inventory.pending_journal', 'item', pk,
+                        f"item {label}: {bucket} {have} but its applied Pendings sum to {expect} "
+                        f"— a change with no Pending, or a Pending applied twice",
+                        ida=label, field=bucket, have=have, expect=expect))
+            on_hand, allocated = _d(quantity.get('on_hand')), _d(quantity.get('allocated'))
+            available = _d(quantity.get('available'))
+            if abs(available - (on_hand - allocated)) > TOLERANCE:
                 findings.append(_finding(
-                    'inventory.pending_journal', 'item', pk,
-                    f"item {label}: {bucket} {have} but its applied Pendings sum to {expect} "
-                    f"— a change with no Pending, or a Pending applied twice",
-                    ida=label, field=bucket, have=have, expect=expect))
-        on_hand, allocated = _d(quantity.get('on_hand')), _d(quantity.get('allocated'))
-        available = _d(quantity.get('available'))
-        if abs(available - (on_hand - allocated)) > TOLERANCE:
-            findings.append(_finding(
-                'inventory.available', 'item', pk,
-                f"item {label}: available {available} ≠ on_hand {on_hand} − allocated {allocated}",
-                ida=label, field='available', have=available, expect=on_hand - allocated))
-        if abs(on_hand + deficit[pk] - shelf[pk]) > TOLERANCE:
-            findings.append(_finding(
-                'inventory.layers', 'item', pk,
-                f"item {label}: on_hand {on_hand} + open deficit {deficit[pk]} but its layers "
-                f"hold {shelf[pk]}",
-                ida=label, field='on_hand', have=on_hand + deficit[pk], expect=shelf[pk]))
-        if deficit[pk] > TOLERANCE and on_hand >= 0:
-            findings.append(_finding(
-                'inventory.deficit_stale', 'item', pk,
-                f"item {label}: on_hand {on_hand} is back, but {deficit[pk]} of deficit is still "
-                f"open — the receipt that restored it did not fill the deficit",
-                ida=label, field='on_hand', have=deficit[pk], expect=0))
-        on_assembly = sum((_d(e.get('quantity')) for e in ((item.metadata or {}).get('on_assembly')
-                           or []) if isinstance(e, dict)), Decimal('0'))
-        in_process = _d(quantity.get('in_process'))
-        if abs(in_process - on_assembly) > TOLERANCE:
-            findings.append(_finding(
-                'inventory.in_process', 'item', pk,
-                f"item {label}: in_process {in_process} but metadata.on_assembly points at "
-                f"{on_assembly}", ida=label, field='in_process', have=in_process, expect=on_assembly))
-        if item.is_not_tracked:
-            held = {b: float(_d(quantity.get(b))) for b in BUCKETS
-                    if abs(_d(quantity.get(b))) > TOLERANCE}
-            if held or abs(shelf[pk]) > TOLERANCE:
+                    'inventory.available', 'item', pk,
+                    f"item {label}: available {available} ≠ on_hand {on_hand} − allocated {allocated}",
+                    ida=label, field='available', have=available, expect=on_hand - allocated))
+            if abs(on_hand + deficit[pk] - shelf[pk]) > TOLERANCE:
                 findings.append(_finding(
-                    'inventory.not_tracked_stock', 'item', pk,
-                    f"item {label} is not tracked (flags.not_tracked) but holds buckets {held} "
-                    f"and layers {shelf[pk]}", ida=label))
+                    'inventory.layers', 'item', pk,
+                    f"item {label}: on_hand {on_hand} + open deficit {deficit[pk]} but its layers "
+                    f"hold {shelf[pk]}",
+                    ida=label, field='on_hand', have=on_hand + deficit[pk], expect=shelf[pk]))
+            if deficit[pk] > TOLERANCE and on_hand >= 0:
+                findings.append(_finding(
+                    'inventory.deficit_stale', 'item', pk,
+                    f"item {label}: on_hand {on_hand} is back, but {deficit[pk]} of deficit is still "
+                    f"open — the receipt that restored it did not fill the deficit",
+                    ida=label, field='on_hand', have=deficit[pk], expect=0))
+            on_assembly = sum((_d(e.get('quantity')) for e in ((item.metadata or {}).get('on_assembly')
+                               or []) if isinstance(e, dict)), Decimal('0'))
+            in_process = _d(quantity.get('in_process'))
+            if abs(in_process - on_assembly) > TOLERANCE:
+                findings.append(_finding(
+                    'inventory.in_process', 'item', pk,
+                    f"item {label}: in_process {in_process} but metadata.on_assembly points at "
+                    f"{on_assembly}", ida=label, field='in_process', have=in_process, expect=on_assembly))
+            if item.is_not_tracked:
+                held = {b: float(_d(quantity.get(b))) for b in BUCKETS
+                        if abs(_d(quantity.get(b))) > TOLERANCE}
+                if held or abs(shelf[pk]) > TOLERANCE:
+                    findings.append(_finding(
+                        'inventory.not_tracked_stock', 'item', pk,
+                        f"item {label} is not tracked (flags.not_tracked) but holds buckets {held} "
+                        f"and layers {shelf[pk]}", ida=label))
+        except Unreadable as e:
+            findings.append(_unread('item', pk, e, item.ida or item.name))
 
     for gap in commitment_gaps(item_id):
         findings.append(_finding(
@@ -303,20 +343,23 @@ def check_cash_available(org_id=None, cash_id=None) -> list:
         qs = qs.filter(pk=cash_id)
     findings = []
     for cash in qs.order_by('pk'):
-        expect = available_by_journal(cash)
-        have = _d(cash.available)
-        amount = _d(cash.amount) - surcharge_in(cash)
-        if expect < 0 and amount:
-            findings.append(_finding(
-                'cash.overspent', 'cash', cash.pk,
-                f"cash {cash.pk} ({cash.ida}) of {amount} has {amount - expect} "
-                f"applied: {-expect} more than it {'paid out' if cash.is_paid_out else 'received'}",
-                ida=cash.ida, field='available', have=expect, expect=Decimal('0')))
-        if abs(have - expect) > TOLERANCE:
-            findings.append(_finding(
-                'cash.available', 'cash', cash.pk,
-                f"cash {cash.pk} ({cash.ida}) shows {have} available; its Pendings say {expect}",
-                ida=cash.ida, field='available', have=have, expect=expect))
+        try:
+            expect = available_by_journal(cash)
+            have = _d(cash.available)
+            amount = _d(cash.amount) - surcharge_in(cash)
+            if expect < 0 and amount:
+                findings.append(_finding(
+                    'cash.overspent', 'cash', cash.pk,
+                    f"cash {cash.pk} ({cash.ida}) of {amount} has {amount - expect} "
+                    f"applied: {-expect} more than it {'paid out' if cash.is_paid_out else 'received'}",
+                    ida=cash.ida, field='available', have=expect, expect=Decimal('0')))
+            if abs(have - expect) > TOLERANCE:
+                findings.append(_finding(
+                    'cash.available', 'cash', cash.pk,
+                    f"cash {cash.pk} ({cash.ida}) shows {have} available; its Pendings say {expect}",
+                    ida=cash.ida, field='available', have=have, expect=expect))
+        except Unreadable as e:
+            findings.append(_unread('cash', cash.pk, e, cash.ida))
     return findings
 
 
@@ -375,30 +418,33 @@ def check_document_settlement(org_id=None) -> list:
         if org_id:
             qs = qs.filter(**{org_field: org_id})
         for doc in qs.only('id', 'ida', 'totals').order_by('pk'):
-            t = doc.totals if isinstance(doc.totals, dict) else {}
-            expect_settled = money.get(doc.pk, Decimal(0))
-            have_settled = _d(t.get(settle_key))
-            if abs(have_settled - expect_settled) > TOLERANCE:
-                findings.append(_finding(
-                    f'{label}.{settle_key}', label, doc.pk,
-                    f"{label} {doc.pk} ({doc.ida}) shows {settle_key} {have_settled}; its applications say "
-                    f"{expect_settled}", ida=doc.ida, field=f'totals.{settle_key}',
-                    have=have_settled, expect=expect_settled))
-            stored_adj = _d(t.get('adjusted'))
-            if label == 'invoice':
-                expect_adj = adjusted.get(doc.pk, Decimal(0))
-                if abs(stored_adj - expect_adj) > TOLERANCE:
+            try:
+                t = doc.totals if isinstance(doc.totals, dict) else {}
+                expect_settled = money.get(doc.pk, Decimal(0))
+                have_settled = _d(t.get(settle_key))
+                if abs(have_settled - expect_settled) > TOLERANCE:
                     findings.append(_finding(
-                        'invoice.adjusted', label, doc.pk,
-                        f"invoice {doc.pk} ({doc.ida}) shows adjusted {stored_adj}; its applications say {expect_adj}",
-                        ida=doc.ida, field='totals.adjusted', have=stored_adj, expect=expect_adj))
-            expect_balance = _d(t.get('total')) - have_settled - stored_adj
-            if abs(_d(t.get('balance')) - expect_balance) > TOLERANCE:
-                findings.append(_finding(
-                    f'{label}.balance', label, doc.pk,
-                    f"{label} {doc.pk} ({doc.ida}) balance {_d(t.get('balance'))} ≠ total − {settle_key} − "
-                    f"adjusted = {expect_balance}", ida=doc.ida, field='totals.balance',
-                    have=_d(t.get('balance')), expect=expect_balance))
+                        f'{label}.{settle_key}', label, doc.pk,
+                        f"{label} {doc.pk} ({doc.ida}) shows {settle_key} {have_settled}; its applications say "
+                        f"{expect_settled}", ida=doc.ida, field=f'totals.{settle_key}',
+                        have=have_settled, expect=expect_settled))
+                stored_adj = _d(t.get('adjusted'))
+                if label == 'invoice':
+                    expect_adj = adjusted.get(doc.pk, Decimal(0))
+                    if abs(stored_adj - expect_adj) > TOLERANCE:
+                        findings.append(_finding(
+                            'invoice.adjusted', label, doc.pk,
+                            f"invoice {doc.pk} ({doc.ida}) shows adjusted {stored_adj}; its applications say {expect_adj}",
+                            ida=doc.ida, field='totals.adjusted', have=stored_adj, expect=expect_adj))
+                expect_balance = _d(t.get('total')) - have_settled - stored_adj
+                if abs(_d(t.get('balance')) - expect_balance) > TOLERANCE:
+                    findings.append(_finding(
+                        f'{label}.balance', label, doc.pk,
+                        f"{label} {doc.pk} ({doc.ida}) balance {_d(t.get('balance'))} ≠ total − {settle_key} − "
+                        f"adjusted = {expect_balance}", ida=doc.ida, field='totals.balance',
+                        have=_d(t.get('balance')), expect=expect_balance))
+            except Unreadable as e:
+                findings.append(_unread(label, doc.pk, e, doc.ida))
     return findings
 
 
@@ -434,25 +480,28 @@ def check_ledger_rows(org_id=None) -> list:
             qs = qs.filter(**{org_field: org_id})
         for doc in qs.order_by('pk'):
             try:
-                expect = expected_ledger_rows(doc, label, term=term_of(doc))
-            except ValueError as e:                  # no resolvable terms: say so
-                findings.append(_finding('ledger.terms', label, doc.pk, f"{label} {doc.pk} ({doc.ida}): {e}",
-                                         ida=doc.ida))
-                continue
-            have = rows.get(doc.pk, [])
-            if len(have) != expect:
-                findings.append(_finding(
-                    'ledger.rows', label, doc.pk,
-                    f"{label} {doc.pk} ({doc.ida}) has {len(have)} ledger rows; its terms call for {expect}",
-                    ida=doc.ida, field='ledger', have=len(have), expect=expect))
-            if have:
-                balance = _d((doc.totals or {}).get('balance'))
-                if abs(sum(have, Decimal(0)) - balance) > TOLERANCE:
+                try:
+                    expect = expected_ledger_rows(doc, label, term=term_of(doc))
+                except ValueError as e:                  # no resolvable terms: say so
+                    findings.append(_finding('ledger.terms', label, doc.pk, f"{label} {doc.pk} ({doc.ida}): {e}",
+                                             ida=doc.ida))
+                    continue
+                have = rows.get(doc.pk, [])
+                if len(have) != expect:
                     findings.append(_finding(
-                        'ledger.sum', label, doc.pk,
-                        f"{label} {doc.pk} ({doc.ida}) ledger rows hold {sum(have, Decimal(0))}; "
-                        f"its balance is {balance}", ida=doc.ida, field='ledger.value_available',
-                        have=sum(have, Decimal(0)), expect=balance))
+                        'ledger.rows', label, doc.pk,
+                        f"{label} {doc.pk} ({doc.ida}) has {len(have)} ledger rows; its terms call for {expect}",
+                        ida=doc.ida, field='ledger', have=len(have), expect=expect))
+                if have:
+                    balance = _d((doc.totals or {}).get('balance'))
+                    if abs(sum(have, Decimal(0)) - balance) > TOLERANCE:
+                        findings.append(_finding(
+                            'ledger.sum', label, doc.pk,
+                            f"{label} {doc.pk} ({doc.ida}) ledger rows hold {sum(have, Decimal(0))}; "
+                            f"its balance is {balance}", ida=doc.ida, field='ledger.value_available',
+                            have=sum(have, Decimal(0)), expect=balance))
+            except Unreadable as e:
+                findings.append(_unread(label, doc.pk, e, doc.ida))
     return findings
 
 
@@ -522,7 +571,8 @@ def check_stored_balances(org_id=None) -> list:
     against its records, worked out by the function the refresh stores (``work_out_balances``). One
     finding per figure that differs.
 
-    Aging moves with the calendar, so it is worked out as of the day the figures were stored; the
+    Aging moves with the calendar, so it is worked out as of the day the figures were stored, the company's day
+    (regional.timezone) as the refresh that stored them counts it (aging.company_today), not the server's; the
     nightly job ages them. The other figures the refresh writes are not judged here. Open orders,
     exposure, credit available, and sales and margin by period also move when an order, a credit limit
     or an approval date is saved, which refreshes nothing: they are as of the last refresh, and a
@@ -530,6 +580,7 @@ def check_stored_balances(org_id=None) -> list:
     has nothing to compare."""
     from apps.accounts.services.ledger_balance import BALANCE_FIGURES, figure, work_out_balances
     from apps.core.services.door import Refused
+    from apps.transactions.services.time_sheet import company_zone
     OrgBase = dj_apps.get_model('orgs', 'OrgBase')
     orgs = OrgBase.objects.filter(org_type__in=tuple(BALANCE_FIGURES))
     if org_id:
@@ -541,25 +592,28 @@ def check_stored_balances(org_id=None) -> list:
         with_records |= set(dj_apps.get_model(app, model).objects.order_by().values_list(field, flat=True).distinct())
     findings = []
     for org in orgs.only('pk', 'ida', 'company', 'org_type', 'financial').order_by('pk'):
-        figures = BALANCE_FIGURES[org.org_type]
-        if org.pk not in with_records and not any(figure(org.financial, f) for f in figures):
-            continue
-        stored_on = str(figure(org.financial, 'summary.dt_computed') or '')
         try:
-            as_of = datetime.fromisoformat(stored_on).astimezone().date() if stored_on else None
-            worked_out = work_out_balances(org, as_of).model_dump()
-        except Refused as e:                            # its record does not fit: every save for it is refused
-            findings.append(_finding('org.stored_due', 'org', org.pk, e.message, ida=org.ida, field='financial'))
-            continue
-        for name in figures:
-            have, expect = _d(figure(org.financial, name)), _d(figure(worked_out, name))
-            if abs(have - expect) > TOLERANCE:
-                findings.append(_finding(
-                    'org.stored_due', 'org', org.pk,
-                    f"{org.org_type} {org.pk} ({org.ida}) stores financial.{name} as {have}; its records say {expect}. "
-                    f"The financial panel and the credit check read the stored figures. Run manage.py "
-                    f"reconcile_financials --org-id={org.pk}, which brings them into step.",
-                    ida=org.ida, field=f'financial.{name}', have=have, expect=expect))
+            figures = BALANCE_FIGURES[org.org_type]
+            if org.pk not in with_records and not any(figure(org.financial, f) for f in figures):
+                continue
+            stored_on = str(figure(org.financial, 'summary.dt_computed') or '')
+            try:
+                as_of = datetime.fromisoformat(stored_on).astimezone(company_zone()).date() if stored_on else None
+                worked_out = work_out_balances(org, as_of).model_dump()
+            except Refused as e:                            # its record does not fit: every save for it is refused
+                findings.append(_finding('org.stored_due', 'org', org.pk, e.message, ida=org.ida, field='financial'))
+                continue
+            for name in figures:
+                have, expect = _d(figure(org.financial, name)), _d(figure(worked_out, name))
+                if abs(have - expect) > TOLERANCE:
+                    findings.append(_finding(
+                        'org.stored_due', 'org', org.pk,
+                        f"{org.org_type} {org.pk} ({org.ida}) stores financial.{name} as {_money(have)}; its records say {_money(expect)}. "
+                        f"The financial panel and the credit check read the stored figures. Run manage.py "
+                        f"reconcile_financials --org-id={org.pk}, which brings them into step.",
+                        ida=org.ida, field=f'financial.{name}', have=have, expect=expect))
+        except Unreadable as e:
+            findings.append(_unread('org', org.pk, e, org.ida))
     return findings
 
 
@@ -711,6 +765,8 @@ ADVISORY = frozenset({'document.ended_but_moved', 'document.ended_but_standing',
 
 #: A check that raised: its area was not checked, so nothing in it is known to balance (never ADVISORY).
 COULD_NOT_RUN = 'check.could_not_run'
+#: One record a figure of which is no number: that record was not compared (never ADVISORY, never read as 0).
+COULD_NOT_READ = 'check.could_not_read'
 #: The areas check_balances runs, in order, as a reader names them.
 AREAS = {'inventory': 'Stock', 'ended_documents': 'Documents that ended', 'line_costs': 'Costs on open lines',
          'pending': 'Recorded changes waiting', 'cash': 'Money: payments, documents, ledger and stored balances',
@@ -839,25 +895,34 @@ EXPLAINED = {
         "credit the excess."),
     'package.more_than_ordered': ('packages', "No order line has more in packages than was ordered",
         "That is right when goods were credited and packed again; otherwise void the package that repeats them."),
+    COULD_NOT_READ: (None, "Every figure the checks read is a number",
+        "A record holds something that is no number where a figure belongs, usually from an import or an edit of the "
+        "stored JSON: open the record named, correct the value shown, and run the check again."),
     COULD_NOT_RUN: (None, "Every check ran",
         "A check met an error and stopped, so what it covers is not known to balance: give the error shown to the "
         "server's keeper, and run the check again once it is fixed."),
 }
 
 
-def check_ended_documents() -> tuple[list, dict]:
+def check_ended_documents(org_id=None) -> tuple[list, dict]:
     """Documents that have ended and stand in the GL, or have goods in on a receipt (services/reversal.py), and those that ended
-    before an ended one gave back what it did, and still hold it (services/ended.py)."""
+    before an ended one gave back what it did, and still hold it (services/ended.py). With ``org_id``, those of that customer
+    or vendor."""
+    def of_the_org(row):
+        return not org_id or int(org_id) in (getattr(row, 'customer_id', None), getattr(row, 'vendor_id', None))
+
     from apps.transactions.services.ended import still_counted
     from apps.transactions.services.reversal import ended_but_standing
     from apps.transactions.services.validate_status import NEGATING, word
     findings = [_finding('document.ended_but_standing', row._meta.model_name, row.pk,
                          f"{row._meta.model_name} {row.ida or row.pk} {said}, but it still stands. {back} first. {why}", ida=row.ida, field=field)
-                for row, why in ended_but_standing()
+                for row, why in ended_but_standing() if of_the_org(row)
                 for said, back, field in [(f'is {row.status}', 'Set its status back to released', 'status') if word(row.status) in NEGATING
                                           else ('is not active, so no window opens it', 'Have whoever keeps the database set is_active on it', 'is_active')]]
     for found in still_counted():
         row, kind = found['document'], found['document']._meta.model_name
+        if not of_the_org(row):
+            continue
         findings.append(_finding(
             'document.ended_but_counted' if found['have'] else 'document.ended_but_moved', kind, row.pk,
             f"{kind} {row.ida or row.pk} is {row.status} and not journalized, but it still counts: {found['what']}. Set its status to "
@@ -924,23 +989,31 @@ def check_packages(item_id=None, org_id=None) -> tuple[list, dict]:
                      for p in packages if getattr(p, column) in named - there]
     packed = quantities_in(packages)
     for line in OrderLine.objects.filter(pk__in=packed).order_by('pk'):
-        ordered = float((line.quantity or {}).get('active') or 0)
-        if packed[line.pk] <= ordered + 1e-6:
+        try:
+            ordered, in_packages = _d((line.quantity or {}).get('active')), _d(packed[line.pk])
+            if in_packages <= ordered + TOLERANCE:
+                continue
+            invoiced = sum((_d((q or {}).get('active')) for q in InvoiceLine.objects.filter(
+                parent_line_id=line.pk, refs__source__has_key='order_line_id').values_list('quantity', flat=True)), Decimal('0'))
+        except Unreadable as e:
+            findings.append(_unread('order_line', line.pk, e))
             continue
-        invoiced = sum(float((q or {}).get('active') or 0) for q in InvoiceLine.objects.filter(
-            parent_line_id=line.pk, refs__source__has_key='order_line_id').values_list('quantity', flat=True))
-        over = invoiced > ordered + 1e-6
+        over = invoiced > ordered + TOLERANCE
         findings.append(_finding(
             'package.invoiced_beyond_order' if over else 'package.more_than_ordered', 'order_line', line.pk,
-            f'order line {line.pk} (order {line.order_id}) has {packed[line.pk]:g} in packages and {ordered:g} ordered'
-            + (f', and {invoiced:g} invoiced' if over else '. That is right when goods were credited and packed again.'),
-            field='quantity.active', have=invoiced if over else packed[line.pk], expect=ordered, also=[('order', line.order_id)]))
+            f'order line {line.pk} (order {line.order_id}) has {_quantity(in_packages)} in packages and {_quantity(ordered)} ordered'
+            + (f', and {_quantity(invoiced)} invoiced' if over else '. That is right when goods were credited and packed again.'),
+            field='quantity.active', have=invoiced if over else in_packages, expect=ordered, also=[('order', line.order_id)]))
     return findings, {'packages': len(packages), 'order_lines': len(packed)}
 
 
 def check_balances(scope=('inventory', 'cash', 'pending', 'gl', 'packages'), item_id=None, org_id=None,
                    stuck_minutes=STUCK_MINUTES) -> dict:
-    """The one entry point. Returns ``{balanced, findings, counts, checked, dt_checked}``.
+    """The one entry point. Returns ``{balanced, findings, counts, checked, dt_checked, narrowed_to, ran_whole, not_run}``.
+
+    ``item_id`` or ``org_id`` narrows the areas that can be read for one item or one customer or vendor. ``ran_whole``
+    names the areas that were asked for and ran over everything all the same; ``not_run`` those left out. A reader of
+    a narrowed answer is told both (the command prints them).
 
     ``balanced`` is True only when no check of the books found anything (an ADVISORY finding is
     data for the users to fix, listed and counted, and no imbalance). ``counts`` groups findings
@@ -964,19 +1037,34 @@ def check_balances(scope=('inventory', 'cash', 'pending', 'gl', 'packages'), ite
         findings.extend(found)
         checked[area] = counted
 
+    # Which areas a narrowing reaches. One it does not reach is run whole and named in ``ran_whole``; one that cannot
+    # be read for a single item is left out and named in ``not_run``. A narrowed answer never stands for the rest.
+    by_item, by_org = {'inventory', 'line_costs', 'pending', 'packages'}, {'ended_documents', 'cash', 'packages'}
+    ran_whole, not_run = [], []
+
+    def area(name, check, *args):
+        if item_id and name not in by_item:
+            not_run.append(name)
+            return
+        if org_id and name not in by_org:
+            ran_whole.append(name)
+        run(name, check, *args)
+
     if 'inventory' in scope:
-        run('inventory', check_inventory, item_id)
-        if not item_id:
-            run('ended_documents', check_ended_documents)
-        run('line_costs', check_line_costs, item_id)
+        area('inventory', check_inventory, item_id)
+    # Documents that ended are a matter of stock, of money and of the GL: any of the three runs it, once.
+    if {'inventory', 'cash', 'gl'} & set(scope):
+        area('ended_documents', check_ended_documents, org_id)
+    if 'inventory' in scope:
+        area('line_costs', check_line_costs, item_id)
     if 'pending' in scope:
-        run('pending', check_pendings, stuck_minutes, item_id)
-    if 'cash' in scope and not item_id:
-        run('cash', check_cash, org_id)
-    if 'gl' in scope and not item_id:
-        run('gl', check_gl_inventory)
+        area('pending', check_pendings, stuck_minutes, item_id)
+    if 'cash' in scope:
+        area('cash', check_cash, org_id)
+    if 'gl' in scope:
+        area('gl', check_gl_inventory)
     if 'packages' in scope:
-        run('packages', check_packages, item_id, org_id)
+        area('packages', check_packages, item_id, org_id)
 
     counts = defaultdict(int)
     for f in findings:
@@ -986,6 +1074,9 @@ def check_balances(scope=('inventory', 'cash', 'pending', 'gl', 'packages'), ite
         'database': str(settings.DATABASES['default'].get('NAME') or ''),
         'dt_checked': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
         'scope': list(scope),
+        'narrowed_to': {k: v for k, v in (('item_id', item_id), ('org_id', org_id)) if v},
+        'ran_whole': ran_whole,
+        'not_run': not_run,
         'checked': checked,
         'counts': dict(counts),
         'findings': findings,

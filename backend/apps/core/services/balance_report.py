@@ -57,7 +57,7 @@ def read(actor) -> Dict[str, Any]:
 def laid_out(result: Dict[str, Any]) -> Dict[str, Any]:
     """``check_balances``' answer in the order a person reads it: a verdict, then every kind of check with its
     words and its findings. No figure is worked out here."""
-    from apps.core.services.balance_checker import ADVISORY, AREAS, COULD_NOT_RUN, EXPLAINED
+    from apps.core.services.balance_checker import ADVISORY, AREAS, COULD_NOT_READ, COULD_NOT_RUN, EXPLAINED
     by_kind: Dict[str, List[dict]] = {}
     for finding in result['findings']:
         by_kind.setdefault(finding['check'], []).append(finding)
@@ -73,16 +73,21 @@ def laid_out(result: Dict[str, Any]) -> Dict[str, Any]:
         checks.append({'check': kind, 'area': area, 'area_name': AREAS[area], 'name': name, 'coaching': coaching,
                        'advice': kind in ADVISORY, 'state': state, 'findings': found})
     by_kind.pop(COULD_NOT_RUN, None)
+    # Records a figure of which is no number: not compared, so not known to balance.
+    unread = by_kind.pop(COULD_NOT_READ, [])
+    checks.append({'check': COULD_NOT_READ, 'area': None, 'area_name': 'The check itself', 'name': EXPLAINED[COULD_NOT_READ][1],
+                   'coaching': EXPLAINED[COULD_NOT_READ][2], 'advice': False, 'state': 'not read' if unread else 'clean',
+                   'findings': unread})
     # A kind the checks write and EXPLAINED does not name is still a difference: shown under its own code.
     for kind, found in by_kind.items():
         checks.append({'check': kind, 'area': None, 'area_name': 'Other', 'name': kind, 'advice': kind in ADVISORY,
                        'coaching': 'No words are written for this kind of difference yet: report it as shown.',
                        'state': 'to look at' if kind in ADVISORY else 'differs', 'findings': found})
     differing = [c for c in checks if c['state'] == 'differs']
-    verdict = 'not verified' if stopped else 'balanced' if result['balanced'] else 'not balanced'
+    verdict = 'not verified' if stopped or unread else 'balanced' if result['balanced'] else 'not balanced'
     assert (verdict == 'balanced') == (result['balanced'] and not differing), 'the page and the check disagree'
     return {'verdict': verdict, 'dt_checked': result['dt_checked'], 'database': result['database'],
-            'stopped': stopped, 'checks': checks,
+            'stopped': stopped, 'unread': len(unread), 'checks': checks,
             'differences': sum(len(c['findings']) for c in differing),
             'advice': sum(len(c['findings']) for c in checks if c['state'] == 'to look at')}
 
@@ -100,7 +105,7 @@ tr { page-break-inside: avoid; }
 h3 { font-size: 10.5pt; margin: 12pt 0 2pt 0; }
 .coach { margin: 2pt 0 5pt 0; }
 .state-clean { color: #1a7f37; }
-.state-differs, .state-could-not-run { color: #b42318; font-weight: bold; }
+.state-differs, .state-could-not-run, .state-not-read { color: #b42318; font-weight: bold; }
 .state-to-look-at { color: #9a6700; font-weight: bold; }
 .words { color: #444; font-size: 8.5pt; }
 a { color: #0b57d0; }
@@ -205,6 +210,8 @@ def page(result: Dict[str, Any], company: Dict[str, Any]) -> str:
                    f'difference.</div>')
     elif laid['verdict'] == 'not verified':
         verdict = ('<div class="verdict out">Not verified. ' + ' '.join(_safe(m) for m in laid['stopped'].values())
+                   + (f' {laid["unread"]} record(s) hold something that is no number where a figure belongs, and were not '
+                      f'compared.' if laid['unread'] else '')
                    + (f' The checks that ran found {laid["differences"]} difference(s).' if laid['differences'] else '')
                    + '</div>')
     else:
@@ -221,7 +228,8 @@ def page(result: Dict[str, Any], company: Dict[str, Any]) -> str:
             area = c['area_name']
             summary += f'<tr><td colspan="2"><strong>{_safe(area)}</strong></td></tr>'
         n = len(c['findings'])
-        said = c['state'] if c['state'] in ('clean', 'could not run') else f'{n} {c["state"]}' if c['advice'] else f'{n} differ' + ('s' if n == 1 else '')
+        said = (c['state'] if c['state'] in ('clean', 'could not run') else f'{n} {c["state"]}' if c['advice'] or c['state'] == 'not read'
+                else f'{n} differ' + ('s' if n == 1 else ''))
         summary += (f'<tr><td>{_safe(c["name"])}</td>'
                     f'<td class="state-{c["state"].replace(" ", "-")}">{_safe(said)}</td></tr>')
 

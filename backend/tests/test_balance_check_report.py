@@ -76,11 +76,11 @@ def test_every_kind_the_checks_write_has_its_words_and_no_others():
     written -= {'ledger.value_available', 'ledger.org_id'}                    # fields, named in field=
     written |= {f'{label}.{key}' for label, key in (('invoice', 'received'), ('invoice', 'adjusted'), ('invoice', 'balance'),
                                                      ('receipt', 'paid'), ('receipt', 'balance'))}
-    written |= {'cash.customer', 'cash.vendor', balance_checker.COULD_NOT_RUN}
+    written |= {'cash.customer', 'cash.vendor', balance_checker.COULD_NOT_RUN, balance_checker.COULD_NOT_READ}
     assert written == set(balance_checker.EXPLAINED)
     assert balance_checker.ADVISORY <= set(balance_checker.EXPLAINED)
     for kind, (area, name, coaching) in balance_checker.EXPLAINED.items():
-        assert area in balance_checker.AREAS or kind == balance_checker.COULD_NOT_RUN
+        assert area in balance_checker.AREAS or kind in (balance_checker.COULD_NOT_RUN, balance_checker.COULD_NOT_READ)
         assert name and coaching.endswith('.') and len(coaching) < 330, kind
     assert 'unjournalize that document and journalize it once more' in balance_checker.EXPLAINED['gl.inventory_vs_layers'][2]
 
@@ -353,13 +353,13 @@ def _text(words):
 
 
 def test_every_kind_of_difference_is_drawn_with_its_name_its_coaching_and_its_figures():
-    kinds = [k for k in balance_checker.EXPLAINED if k != balance_checker.COULD_NOT_RUN]
+    kinds = [k for k in balance_checker.EXPLAINED if k not in (balance_checker.COULD_NOT_RUN, balance_checker.COULD_NOT_READ)]
     findings = [balance_checker._finding(kind, 'gl_journal', None, f'zz <b>message</b> {n}', have=n + 2, expect=2)
                 for n, kind in enumerate(kinds, start=1)]
     result = {'balanced': False, 'database': 'zz', 'dt_checked': '2026-12-29T18:00:00Z', 'scope': [],
               'checked': dict.fromkeys(balance_checker.AREAS, {}), 'counts': {}, 'findings': findings}
     laid = balance_report.laid_out(result)
-    assert [c['check'] for c in laid['checks']] == kinds and laid['verdict'] == 'not balanced'
+    assert [c['check'] for c in laid['checks']] == kinds + [balance_checker.COULD_NOT_READ] and laid['verdict'] == 'not balanced'
     assert {c['state'] for c in laid['checks'] if c['advice']} == {'to look at'}
     assert {c['check'] for c in laid['checks'] if c['advice']} == set(balance_checker.ADVISORY)
     assert laid['differences'] + laid['advice'] == len(kinds)
@@ -414,3 +414,16 @@ def test_an_installation_gets_the_report_once_and_keeps_its_own():
         run_it()
         assert [(r.name, r.is_active) for r in Report.objects.exclude(pk=other.pk)] == [('Our own', False)]
     assert moved.Migration.operations[0].reverse_code is moved.migrations.RunPython.noop
+
+
+def test_a_record_that_could_not_be_read_is_never_a_clean_run():
+    """The only finding is a figure that is no number: nothing differs, and the run is still not called balanced."""
+    from apps.products.models import Item
+    bad = Item.objects.create(name='zz unreadable', ida='ZZ-BAD')
+    Item.objects.filter(pk=bad.pk).update(quantity={'on_hand': 'abc'})
+    result = balance_checker.check_balances()
+    assert [f['check'] for f in result['findings']] == [balance_checker.COULD_NOT_READ] and not result['balanced']
+    html = balance_report.page(result, {})
+    assert 'Not verified.' in html and '1 record(s) hold something that is no number' in html and 'The books balance' not in html
+    assert 'class="state-not-read">1 not read<' in html and _text(balance_checker.EXPLAINED[balance_checker.COULD_NOT_READ][2]) in html
+    assert f'/item/{bad.pk}">item ZZ-BAD</a>' in html and _text("'abc' is not a number") in html

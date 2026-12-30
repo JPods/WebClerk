@@ -17,13 +17,15 @@ Who may run it: accounting, an admin and a superuser. It shows every customer's 
 roles are refused.
 
 The same check, from the same code, is `manage.py check_balances` on the server (add `--json` for the whole
-answer), and it is what Alice runs. If the report and the command ever disagree, that is a fault: report it.
+answer), and it is what Alice runs. The command can be narrowed to one item or one customer or vendor; it then says
+which checks it could not narrow and ran whole, and which it left out. The report is never narrowed. If the report and the command ever disagree, that is a fault: report it.
 
 ## Reading it
 
 - **The box at the top** says one of three things. "The books balance", with the time the check ran in the
   company's time and in UTC. "Not balanced", with how many differences in how many checks. "Not verified", when a
-  check met an error and could not run: what it covers is then not known, and the report never calls that clean.
+  check met an error and could not run, or a record holds something that is no number where a figure belongs: what
+  that covers is then not known, and the report never calls that clean.
 - **Every check** lists each thing compared, in plain words, with `clean`, a count that differs, `to look at`
   (advice) or `could not run`.
 - **Differences** gives, for each check that is not clean: one sentence on what usually causes it and what to do;
@@ -110,6 +112,10 @@ difference from the general ledger and leaves its cause in place.
 - **Every package that names an invoice names one that is there.** Advice.
 - **No order line has more invoiced than was ordered.**
 - **No order line has more in packages than was ordered.** Advice: right when goods were credited and packed again.
+
+### The check itself
+- **Every figure the checks read is a number.** A record holding something else where a figure belongs is listed and
+  was not compared. The run is then "Not verified": an unreadable figure is never counted as 0.
 
 ## For whoever keeps the program
 
