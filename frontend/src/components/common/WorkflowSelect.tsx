@@ -26,7 +26,6 @@ interface ActionDef {
   label: string;
   icon?: string;
   confirm?: string;
-  needsDialog?: boolean;
   params?: (record: any) => Record<string, unknown>;
   /** A command on this record: POST /wcapi/<model>/<id>/<command>/ with params as the body. */
   command?: string;
@@ -188,7 +187,6 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       when: (r) => !r?.dt_journaled },
     { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', saveFirst: true, reload: true, when: ofAccounting,
       done: () => 'Unapplied' },
-    { key: 'assign_serial_on_ship', label: 'Assign Serial', needsDialog: true },
     // Its packages, on its order's packing screen: where a tracking number is corrected.
     { key: 'packages', label: 'Packages', saveFirst: true, when: (r) => r?.parent_model === 'order' && !!r?.parent_id,
       opens: (r) => `${PageRoutes.packing}?order=${r.parent_id}` },
@@ -202,7 +200,6 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'to_receipt', label: 'To Receipt', command: 'to_receipt',
       confirm: 'Receive what is left on this purchase?',
       params: () => ({}) },
-    { key: 'create_serial_on_receive', label: 'Create Serial', needsDialog: true },
     ...lockAndUnlock('purchase'),
     unjournalize('purchase'),
   ],
@@ -426,10 +423,6 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     if (action.dialog) {
       if (action.saveFirst && onSaveFirst && !(await onSaveFirst())) return;
       setDialogFor(action);
-      return;
-    }
-    if (action.needsDialog) {
-      dispatch(showToast({ message: `${action.label}: dialog not yet implemented in toolbar`, type: 'info' }));
       return;
     }
 
