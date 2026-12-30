@@ -57,14 +57,40 @@ def serials_of(line, model_key: str):
 # invoice's are available again with the warranty cleared. The rule is these functions; change it here.
 #   an invoice line's units go back to stock: available, nobody's, no warranty running (Serial.make_available)
 #   a receipt line's units, still only received, are deleted: the receipt that made them did not happen
-#   a receipt line's unit that has moved on (issued, returned, made available) stays, and so does the receipt (stuck)
+#   so is one an invoice line shipped and then gave up (its invoice ended, or it was taken off the line): that sale did
+#       not happen either, the unit is in stock and nobody's, and it reads available, not received (never_left;
+#       browser walk 2026-12-30, defect 24: such a receipt could not be canceled)
+#   a receipt line's unit that has moved on (issued, returned, inspected and made available, scrapped) stays, and so
+#       does the receipt (stuck)
 #   set back, a serialized line holds the units it has, which is none until a person names them again (held_again)
 
+#: What the unit's history says when an invoice line gives it up (Serial.make_available's note).
+GIVEN_UP = 'the invoice line that shipped it gave it up'
+
+
+def never_left(unit) -> bool:
+    """A receipt's unit that is as the receipt left it: received, or available because every invoice line that shipped
+    it gave it up again. Its own history says so (config.actions, the one history of a unit): nothing in it but its
+    receipt, those sales and their undoing. A unit that came back another way (returned and inspected, a claim
+    resolved to stock) was really sold, and stays with its receipt."""
+    from apps.products.models.serial import Serial
+    if unit.status == 'received':
+        return True
+    if unit.status != 'available':
+        return False
+
+    def undone(entry) -> bool:
+        action = str(entry.get('action') or '')
+        return (action.startswith(Serial.RECEIVED) or action == Serial.ISSUED
+                or (action == Serial.MADE_AVAILABLE and entry.get('notes') == GIVEN_UP))
+    return all(undone(entry) for entry in (unit.config or {}).get('actions') or [] if isinstance(entry, dict))
+
+
 def stuck(line, model_key: str) -> list:
-    """The units a line cannot give up: a receipt line's that are no longer only received."""
+    """The units a line cannot give up: a receipt line's that have moved on (never_left)."""
     if model_key != 'receipt_line':
         return []
-    return [unit for unit in serials_of(line, model_key).order_by('serial_ida') if unit.status != 'received']
+    return [unit for unit in serials_of(line, model_key).order_by('serial_ida') if not never_left(unit)]
 
 
 def stuck_says(line, model_key: str) -> str:
@@ -99,10 +125,10 @@ def give_up(line, model_key: str, units: Optional[list] = None) -> None:
     units = list(serials_of(line, model_key)) if units is None else list(units)
     if model_key == 'invoice_line':
         for unit in units:
-            unit.make_available()
+            unit.make_available(notes=GIVEN_UP)
         return
     for unit in units:
-        if unit.status != 'received':
+        if not never_left(unit):
             raise Refused(409, 'unit_moved_on', f'Serial {unit.serial_ida} is {unit.status}; it cannot be taken off the receipt.',
                           {'serial_id': unit.pk, 'status': unit.status})
     Serial.objects.filter(pk__in=[unit.pk for unit in units]).delete()

@@ -143,8 +143,7 @@ class Serial(BaseModel):
         """Received into stock. The vendor and purchase are refs.links, written when the serial is
         born under them (`new` with a parent, 2026-11-30); the receipt's line is refs.source."""
         cfg = self.config or default_serial_config()
-        if cost is not None:
-            cfg['cost'] = cost
+        cfg['cost'] = cost
         cfg['dt_received'] = now_ms()
         self.config = cfg
         self.status = 'received'
@@ -190,7 +189,10 @@ class Serial(BaseModel):
         entries = (refs.get('links') or {}).get(bucket) or []
         return entries[0].get('id') if entries and isinstance(entries[0], dict) else None
 
-    def make_available(self):
+    #: The words of its history (config.actions) that line_serials reads to know a unit never left for good.
+    RECEIVED, ISSUED, MADE_AVAILABLE = 'Received', 'Issued in invoice', 'Made available'
+
+    def make_available(self, notes: str = ''):
         """Put into available inventory after inspection or return processing, or because the invoice line that
         shipped it gave it up. In stock, nobody has it: the sale's links and the customer on its site both go
         (the site kept the customer and the links did not: browser walk 2026-12-30, defect 23)."""
@@ -212,7 +214,7 @@ class Serial(BaseModel):
                 warranty['shelf_life'] = {k: v for k, v in warranty['shelf_life'].items() if k not in ('dt_start', 'dt_end')}
             self.warranty = warranty
         self.save()
-        self.log_action('Made available')
+        self.log_action(self.MADE_AVAILABLE, notes=notes)
         from apps.transactions.services import line_contacts
         line_contacts.write_serial(self, [])       # back in stock: nobody holds it
 
@@ -268,7 +270,7 @@ class Serial(BaseModel):
                             started_by='shelf-life' if shelf_days else 'sale')
             self.warranty = warranty
         self.save()
-        self.log_action('Issued in invoice', doc_type='invoice', doc_id=invoice_id)
+        self.log_action(self.ISSUED, doc_type='invoice', doc_id=invoice_id)
         # The people the line names (its warranty holder) are this unit's too (readme 109 P6).
         from apps.transactions.services import line_contacts
         line_contacts.onto_serial(self, sales_line_ref)
