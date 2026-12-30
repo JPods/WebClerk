@@ -136,8 +136,7 @@ def test_a_copy_keeps_who_wrote_what_and_does_not_say_it_was_emailed(actor, orde
     append_comment(order, 'public', 'Emailed: Order, to Real Buyer', source='email', data={'dt': 5})
     append_comment(order, 'public', 'call first')
     Order.objects.filter(pk=order.pk).update(comments=order.comments)
-    actor.user.is_superuser = True                          # an employee's copy never took comments.public (record_clone._offer)
-    actor.user.save()
-    run_command(actor, 'clone', 'order', order.pk, {'include_children': True})
+    # The person's answer decides, whatever their role (Bill, 2026-12-30, Q885): this actor is an employee.
+    run_command(actor, 'clone', 'order', order.pk, {'include_children': True, 'include_comments': True})
     copy = Order.objects.exclude(pk=order.pk).get()
     assert copy.comments['public'] == [order.comments['public'][1]]

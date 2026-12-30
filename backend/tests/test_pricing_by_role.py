@@ -234,10 +234,11 @@ def test_a_conversion_by_someone_not_shown_the_cost_carries_the_lines_own(people
 
 
 @pytest.mark.parametrize('role', ['admin', 'agent', 'rep', 'sales'])
-def test_a_clone_carries_the_source_lines_cost_whoever_makes_it(role, people, item, model_defaults):
-    """The cost on a source line is the server's copy, not a figure the caller typed: it stands, the
-    margin is the same for everyone, and nobody is told a cost they never sent was not saved. (An
-    agent's clone stored today's item cost, 45, where an admin's stored the line's 30.)"""
+def test_a_clones_line_costs_what_the_item_costs_today_whoever_makes_it(role, people, item, model_defaults):
+    """A copy's lines are set as if entered (Bill, 2026-12-30, Q885): the cost is the item's today, 45, not
+    the source line's 30, and the price is today's for the customer though the source's was fixed. The
+    same for everyone, so the margin is, and nobody is told a cost they never sent was not saved. (Before:
+    every role's copy carried the source line's 30; earlier still an agent's took 45 and an admin's 30.)"""
     from apps.core.services.record_clone import clone
     if role in ('rep', 'sales'):
         _narrow(role, 'quote')
@@ -249,36 +250,19 @@ def test_a_clone_carries_the_source_lines_cost_whoever_makes_it(role, people, it
     result = clone(Actor(user=people[role], kind='user', source='wcapi'), 'quote', source)
     copy = type(source).objects.get(pk=result['clone_id'])
     made = copy.lines.get()
-    assert made.cost['unit'] == 30
-    assert (float(made.totals['cost']), float(made.totals['margin'])) == (60.0, 140.0)
-    assert float(copy.totals['margin']) == 140.0
+    from apps.products.services.price_resolver import resolve_cost, resolve_price
+    today = float(resolve_price(item, customer_id=copy.customer_id, qty=2, level=copy.price_level).price)
+    assert made.cost['unit'] == float(resolve_cost(item).unit) == 45
+    assert made.price['unit'] == today and not made.price.get('is_fixed')
+    assert (float(made.totals['cost']), float(made.totals['margin'])) == (90.0, 2 * today - 90.0)
+    assert float(copy.totals['margin']) == 2 * today - 90.0
     assert not any('Not saved: the cost' in str(m) for m in result['messages'])
     assert not any(str(name).startswith('lines.cost') for name in result['not_saved'])
 
 
-@pytest.mark.parametrize('role', ['admin', 'agent', 'rep', 'sales'])
-def test_a_clone_carries_the_source_lines_cost_whoever_makes_it(role, people, item, model_defaults):
-    """The cost on a source line is the server's copy, not a figure the caller typed: it stands, the
-    margin is the same for everyone, and nobody is told a cost they never sent was not saved. (An
-    agent's clone stored today's item cost, 45, where an admin's stored the line's 30.)"""
-    from apps.core.services.record_clone import clone
-    if role in ('rep', 'sales'):
-        _narrow(role, 'quote')
-    source, line, _ = _saved_line(people['admin'], 'quote', {'price': {'unit': 100, 'is_fixed': True},
-                                                              'cost': {'unit': 30}}, item,
-                                  customer_id=people['mine'].pk)
-    result = clone(Actor(user=people[role], kind='user', source='wcapi'), 'quote', source)
-    copy = type(source).objects.get(pk=result['clone_id'])
-    made = copy.lines.get()
-    assert made.cost['unit'] == 30
-    assert (float(made.totals['cost']), float(made.totals['margin'])) == (60.0, 140.0)
-    assert float(copy.totals['margin']) == 140.0
-    assert not any('Not saved: the cost' in str(m) for m in result['messages'])
-
-
 def test_a_cost_typed_on_a_clones_lines_later_is_still_the_callers(people, item, model_defaults):
-    """Only the clone's own save carries the server's cost: the next save by someone not shown the
-    cost (here an agent whose item list leaves it out) is judged as ever."""
+    """Only the clone's own save carries the server's cost (the item's today, 45): the next save by someone
+    not shown the cost (here an agent whose item list leaves it out) is judged as ever."""
     from apps.core.services.record_clone import clone
     from apps.core.services.save import save_record
     source, _, _ = _saved_line(people['admin'], 'quote', {'price': {'unit': 100, 'is_fixed': True},
@@ -290,7 +274,7 @@ def test_a_cost_typed_on_a_clones_lines_later_is_still_the_callers(people, item,
     result = save_record(agent, {'id': copy.pk, 'lines': [{'id': line.pk, '_dirty': True, 'cost': {'unit': 1}}]},
                          model_key='quote')
     line.refresh_from_db()
-    assert line.cost['unit'] == 30 and any('Not saved: the cost' in str(m) for m in result.messages)
+    assert line.cost['unit'] == 45 and any('Not saved: the cost' in str(m) for m in result.messages)
 
 
 # ── A new line's cost is the server's unless someone who may set it typed one ─────────────────

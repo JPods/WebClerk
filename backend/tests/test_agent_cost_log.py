@@ -652,7 +652,9 @@ def test_a_work_order_with_an_uncleared_log_is_cloned_and_the_copy_has_no_log(wh
     order = _agents_work_order(people, item)
     Action.objects.filter(refs__has_key='cost_log').update(kanban_column='Complete')
     copy = type(order).objects.get(pk=clone(_as(people[who]), 'workorder', order)['clone_id'])
-    assert copy.lines.get().cost['unit'] == 12                       # the source line's cost, copied
+    from apps.products.services.price_resolver import resolve_cost
+    # The item's cost today, as a line entered today gets (Bill, 2026-12-30, Q885), not the source line's 12.
+    assert copy.lines.get().cost['unit'] == float(resolve_cost(item).unit) != 12
     assert _log(copy, 'workorder') == []                             # not the source's entries, and no new one:
     assert not _standing().exclude(kanban_column='Complete').exists()   # a copy's costs are not the cloner's figures
     assert len(_log(order, 'workorder')) == 1                        # the source keeps its own
