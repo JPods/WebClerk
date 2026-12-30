@@ -219,10 +219,10 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
   const currentTab = tabIds.includes(activeTab) ? activeTab : tabIds[0] || '';
   const tabLabel = (id: string) => tabs.find((t) => t.content === id)?.label ?? (id === '_link' ? '+ link' : id);
   const panelCtx = useMemo(() => ({
-    modelName, recordId, data: currentData, isEditing,
+    modelName, recordId, data: currentData, isEditing, hasChanges: form.hasChanges,
     onFieldChange: form.setField, onRefresh: form.fetchData, addTab, mayChecklist: form.mayChecklist,
     ensureWindow: (path: string, title: string) => windowManager.ensureWindow(path, title),
-  }), [modelName, recordId, currentData, isEditing, form.setField, form.fetchData, addTab, form.mayChecklist, windowManager]);
+  }), [modelName, recordId, currentData, isEditing, form.hasChanges, form.setField, form.fetchData, addTab, form.mayChecklist, windowManager]);
 
   const [showAddCash, setShowAddCash] = useState(false);
   const handleClose = () => {
@@ -466,7 +466,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
               );
             case 'panel':
               return (
-                <PanelSectionRenderer key={idx} section={section} data={currentData} isEditing={isEditing}
+                <PanelSectionRenderer key={idx} section={section} data={currentData} isEditing={isEditing} hasChanges={form.hasChanges}
                   modelName={modelName} onChange={form.setField} onRefresh={form.fetchData} loggedInUserName={loggedInUserName} />
               );
             case 'json_tree':
