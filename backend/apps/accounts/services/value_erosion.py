@@ -67,6 +67,42 @@ def _same_goods(lines, line_model) -> Optional[tuple]:
     return (promised, made, pairs) if pairs else None
 
 
+def worth_nothing(document) -> bool:
+    """The document ended and is not in the GL (ended.py): it lost nothing, because it is worth nothing."""
+    from apps.transactions.services import ended
+    return ended.is_ended(document) and not getattr(document, 'dt_journaled', 0)
+
+
+def _remove(records) -> int:
+    """Delete what is there, and write nothing where there is nothing: most documents never lost anything."""
+    return records.delete()[0] if records.exists() else 0
+
+
+def remove_automatic(document) -> int:
+    """Remove the Erosion records WebClerk worked out from this document's own figures: margin and discount of an
+    invoice, discount of an order, the carrying cost and exchange loss of a payment. Called when it ends unjournalized
+    or is deleted (ended.give_back; Bill, Q875: "removed"), so a document worth nothing counts in no erosion report.
+    A record a person or an agent wrote (is_auto false: a small sting, a note in metadata.erosions) says something that
+    happened and is theirs to remove. Returns how many went."""
+    from apps.accounts.models import Erosion
+    if not document.pk:
+        return 0
+    return _remove(Erosion.objects.filter(source_model=document._meta.model_name, source_id=document.pk, is_auto=True))
+
+
+def rebuild_automatic(document) -> None:
+    """A document set back from ended has its figures again, and the records worked out from them (ended.take_again):
+    an invoice's margin and discount, an order's discount. A payment's carrying cost comes back when a person applies
+    it again and it is saved (detect_late_payment), its exchange loss when it is journalized again."""
+    kind = document._meta.model_name
+    if kind == 'invoice':
+        detect_margin_erosion(document)
+    if kind in ('invoice', 'order'):
+        detect_discount_erosion(document)
+    if kind == 'cash':
+        detect_late_payment(document)
+
+
 def detect_margin_erosion(invoice) -> list:
     """
     Compare an invoice's margin with what its order, and its order's quote, promised on the same
@@ -83,7 +119,9 @@ def detect_margin_erosion(invoice) -> list:
 
     results = []
     inv_total = _safe_decimal((getattr(invoice, 'totals', {}) or {}).get('total'))
-    if inv_total is None or inv_total <= 0:
+    if inv_total is None or inv_total <= 0 or worth_nothing(invoice):
+        # Nothing is lost on an invoice worth nothing: what an earlier save recorded against its order and quote goes.
+        _remove(Erosion.objects.filter(source_model='invoice', source_id=invoice.id, parent_model__in=('order', 'quote'), is_auto=True))
         return results
 
     lines = [(line, line.parent_line_id) for line in invoice.lines.all()]
@@ -138,6 +176,11 @@ def detect_late_payment(cash, daily_rate: D = D('0.0005')) -> Optional['Erosion'
     Returns created Erosion record or None.
     """
     from apps.accounts.models import Erosion, Ledger
+
+    if cash.pk and worth_nothing(cash):
+        # A payment that ended holds no money, so it was not late: its carrying cost goes (Q875).
+        _remove(Erosion.objects.filter(source_model='cash', source_id=cash.id, category='late-payment', is_auto=True))
+        return None
 
     invoice = getattr(cash, 'invoice', None)
     if invoice is None:
@@ -221,19 +264,18 @@ def detect_discount_erosion(transaction) -> Optional['Erosion']:
 
     totals = getattr(transaction, 'totals', {}) or {}
     discount = _safe_decimal(totals.get('discount', 0))
-    if not discount or discount <= 0:
-        return None
-
     total = _safe_decimal(totals.get('total', 0))
     model_name = transaction._meta.model_name
 
-    # Replace existing auto discount erosion for this transaction
-    Erosion.objects.filter(
+    # Replace existing auto discount erosion for this transaction. With no discount now, or ended, there is none to record.
+    _remove(Erosion.objects.filter(
         source_model=model_name,
         source_id=transaction.id,
         category='discount',
         is_auto=True,
-    ).delete()
+    ))
+    if not discount or discount <= 0 or worth_nothing(transaction):
+        return None
 
     pct = (discount / (total + discount)) if total and total > 0 else None
 

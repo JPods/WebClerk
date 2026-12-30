@@ -18,12 +18,15 @@ deleted. Then, in the same transaction:
     an order, quote, purchase or workorder lets go of what it still commits: its open lines are completed (the same c a person ticks)
     a workorder's own moves are undone, line by line, from the events its Pendings wrote, at the costs they were made at
     a payment comes off what it paid, and holds no money (Cash.holds_money): nothing available, and no ledger row
+    the erosion records worked out from its figures are removed (value_erosion.remove_automatic; Bill, Q875): the margin and discount
+        an invoice lost, an order's discount, a payment's carrying cost and exchange loss. What a person or an agent recorded stays
 
 No figure asks for a status: there is nothing left to add up. What was entered stays on the document. What cannot go back exactly stops
 the whole of it, and the refusal says what is in the way (refuse_what_cannot_go_back).
 
-Set back to a word that does not end it, a document has its quantities again. Money is applied again by a person, and a workorder whose
-work was undone stays ended. One that ended before this rule changes nothing until a person sets it back and ends it: the balance check
+Set back to a word that does not end it, a document has its quantities again, and its margin and discount erosion records are worked
+out again from them (value_erosion.rebuild_automatic). Money is applied again by a person, which brings back a late payment's carrying
+cost, and a workorder whose work was undone stays ended. One that ended before this rule changes nothing until a person sets it back and ends it: the balance check
 lists it (still_counted).
 """
 from __future__ import annotations
@@ -31,6 +34,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from django.db import transaction
+from django.db.models import Q
 from django.db.models.signals import post_save, pre_save
 
 from apps.core.services.door import Refused
@@ -52,6 +56,20 @@ UNSETTLED = {'processing': 'its card is being charged: wait for the answer, or s
 
 def is_ended(document) -> bool:
     return own_word(document) in NEGATING
+
+
+def ended_out_of_the_gl(model) -> Q:
+    """As a filter over one kind of document: those that ended and are not journalized. The one test of it for a list:
+    still_counted reads by it, and a report leaves them out by worth_nothing. One that ended journalized, before that was
+    refused, keeps its figures: the GL has them."""
+    ended = ~_without(NEGATING)
+    return ended & Q(dt_journaled=0) if any(f.name == 'dt_journaled' for f in model._meta.concrete_fields) else ended
+
+
+def worth_nothing(model) -> Q:
+    """What a report's figure leaves out, ``.exclude(worth_nothing(Model))``: the documents that ended out of the GL, and
+    for a payment one that failed, which holds no money either (Cash.holds_money). Nothing of them is left to add up."""
+    return ended_out_of_the_gl(model) | Q(status='failed') if model._meta.model_name == 'cash' else ended_out_of_the_gl(model)
 
 
 def is_worth_nothing(document, model_name: str) -> bool:
@@ -113,10 +131,15 @@ def _after_save(sender, instance, created=False, **kwargs):
 def delete_after_giving_back(document) -> None:
     """Before a document is deleted (hard_delete): it ends first, so its lines hold nothing when they go."""
     from apps.transactions.services import reversal
-    if document.pk is None or document._meta.model_name not in KINDS or document._meta.model_name == 'order':
+    from apps.accounts.services.value_erosion import remove_automatic
+    if document.pk is None or document._meta.model_name not in KINDS:
+        return
+    if document._meta.model_name == 'order':
+        remove_automatic(document)  # the rest of an order's delete is its own (reversal: one rule for an order with invoices)
         return
     reversal.refuse(document, 'delete')
     if document._meta.model_name in COMMITS and not _acts(document):
+        remove_automatic(document)
         return                      # its lines let go of what they commit as they are deleted (line_door)
     refuse_what_cannot_go_back(document, 'delete')
     if document._meta.model_name in MOVES:
@@ -357,6 +380,9 @@ def give_back(document) -> None:
         _release(document)
         if kind == 'workorder':
             _undo_work(document, reason)
+    # What it lost is gone with what it was worth (Bill, Q875: "removed"): the records worked out from its figures.
+    from apps.accounts.services.value_erosion import remove_automatic
+    remove_automatic(document)
     _refuse_if_waiting(document)
 
 
@@ -387,6 +413,10 @@ def take_again(document) -> None:
             document.refresh_from_db()
             document.metadata = {k: v for k, v in (document.metadata or {}).items() if k != 'ended'}
             document.save(update_fields=['metadata', 'dt_modified', 'version'])
+    # Its figures stand again, so the records worked out from them are worked out again (value_erosion.rebuild_automatic).
+    from apps.accounts.services.value_erosion import rebuild_automatic
+    document.refresh_from_db()
+    rebuild_automatic(document)
 
 
 def _still_to_land(document, line) -> bool:
@@ -470,13 +500,30 @@ def _refuse_if_waiting(document) -> None:
 
 def still_counted() -> List[Dict[str, Any]]:
     """The documents that ended, are not journalized, and still hold what they did: {document, what, have}. ``have`` is the money still
-    counted; 0 when only stock is out of place."""
+    counted; 0 when only stock is out of place. The erosion records worked out from its figures are money still counted, in the
+    erosion reports (Q875): an order or a quote is listed for those alone."""
+    from collections import defaultdict
     from django.apps import apps as dj_apps
-    from apps.accounts.models import Ledger
+    from apps.accounts.models import Erosion, Ledger
     from apps.transactions.services.cash import cash_door
+    eroded: Dict[tuple, float] = defaultdict(float)
+    for source, source_id, amount in Erosion.objects.filter(is_auto=True).values_list('source_model', 'source_id', 'amount'):
+        eroded[(source, source_id)] += float(amount or 0)
+
+    def erosion(document) -> tuple:
+        lost = round(eroded.get((document._meta.model_name, document.pk), 0), 2)
+        return lost, (f'{lost:.2f} in erosion records' if lost else None)
     out = []
+    for name in ('Quote', 'Order'):
+        model = dj_apps.get_model('transactions', name)
+        ids = [pk for kind, pk in eroded if kind == name.lower()]
+        for document in model.objects.filter(ended_out_of_the_gl(model), pk__in=ids).order_by('pk'):
+            lost, said = erosion(document)
+            if said:
+                out.append({'document': document, 'what': said, 'have': lost})
     for name in ('Invoice', 'Receipt', 'WorkOrder', 'Cash'):
-        for document in dj_apps.get_model('transactions', name).objects.filter(dt_journaled=0).exclude(_without(NEGATING)).order_by('pk'):
+        model = dj_apps.get_model('transactions', name)
+        for document in model.objects.filter(ended_out_of_the_gl(model)).order_by('pk'):
             kind = document._meta.model_name
             owed = round(sum(float(v or 0) for v in Ledger.objects.filter(model_name=kind, parent_id=document.pk)
                              .values_list('value_available', flat=True)), 2)
@@ -496,6 +543,8 @@ def still_counted() -> List[Dict[str, Any]]:
             else:
                 moved = [line for line in _lines(document) if round(sum(float((e or {}).get('qty') or 0) for e in line.events or []), 6)]
                 what.append(f'the stock that {len(moved)} of its lines moved' if moved else None)
+            lost, said = erosion(document)
+            what.append(said)
             if any(what):
-                out.append({'document': document, 'what': ', '.join(w for w in what if w), 'have': have})
+                out.append({'document': document, 'what': ', '.join(w for w in what if w), 'have': round(have + lost, 2)})
     return out

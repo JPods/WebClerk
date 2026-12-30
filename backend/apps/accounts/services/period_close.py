@@ -321,11 +321,15 @@ def period_summary(period: Dict[str, Any]) -> Dict[str, Any]:
     Cash = dj_apps.get_model("transactions", "Cash")
     in_period = _in_period(period, "dt_created")
 
-    invoices = Invoice.objects.filter(**in_period)
+    # A document that ended out of the GL (void, canceled) is worth nothing and is not counted, and a payment that
+    # failed holds no money (ended.worth_nothing; Bill, Q875). A canceled payment and a canceled purchase keep the
+    # amount that was typed on them, so they are left out by what they are, not by their figure.
+    from apps.transactions.services.ended import worth_nothing
+    invoices = Invoice.objects.filter(**in_period).exclude(worth_nothing(Invoice))
     summary["total_sales"] = float(invoices.aggregate(t=Sum(totals_total()))["t"] or 0)
     summary["invoice_count"] = invoices.count()
 
-    purchases = Purchase.objects.filter(**in_period)
+    purchases = Purchase.objects.filter(**in_period).exclude(worth_nothing(Purchase))
     summary["total_purchases"] = float(purchases.aggregate(t=Sum(totals_total()))["t"] or 0)
     summary["purchase_count"] = purchases.count()
 
@@ -334,7 +338,7 @@ def period_summary(period: Dict[str, Any]) -> Dict[str, Any]:
     # put it in another pocket.
     from apps.transactions.services.cash.cash_pending import ADJUSTMENT_METHODS
     from apps.transactions.models.cash import signed_sum
-    cash_entries = Cash.objects.filter(**in_period)
+    cash_entries = Cash.objects.filter(**in_period).exclude(worth_nothing(Cash))
     money = cash_entries.exclude(method__in=ADJUSTMENT_METHODS)
     adjustments = {row['method']: float(row['t'] or 0) for row in
                    cash_entries.filter(method__in=ADJUSTMENT_METHODS)

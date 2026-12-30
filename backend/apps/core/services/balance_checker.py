@@ -51,7 +51,7 @@ shares the writer's bug and reports clean: that is how the AP sign error survive
   fix and not an imbalance: such a finding does not make ``balanced`` false (ADVISORY).
 
 - **Documents that ended and still stand** (``check_ended_documents``): void, canceled or marked delete, though
-  they are posted, or their goods, value or money never went back (services/ended.py). They can no longer end so
+  they are posted, or their goods, value, money or erosion records never went back (services/ended.py). They can no longer end so
   (Bill, Q849); these are from before. Goods that moved are advice; a figure that still counts is an imbalance.
 - **The ledger is its documents** (``check_ledger_is_its_documents``): what a customer's or vendor's ledger rows
   hold is their unpaid balances less their payments not yet applied, and no row stands for a record that is gone.

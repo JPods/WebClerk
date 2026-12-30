@@ -632,10 +632,12 @@ def get_commission_report(
     end_ms = int(dt_end.timestamp() * 1000)
 
     # Query invoices with commission data in the period
+    # An invoice that ended out of the GL earned no commission: it is in no rep's figures or count (Bill, Q875).
+    from apps.transactions.services.ended import worth_nothing
     invoices = Model.objects.filter(
         dt_created__gte=start_ms,
         dt_created__lte=end_ms,
-        ).exclude(commission__isnull=True)
+        ).exclude(commission__isnull=True).exclude(worth_nothing(Model))
 
     # Aggregate by rep
     rep_summary = {}   # rep_id → {name, ida, rate_pct, basis, sales, commission, invoices, accrued, paid, pending, detail[]}

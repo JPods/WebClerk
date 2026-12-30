@@ -65,7 +65,10 @@ difference from the general ledger and leaves its cause in place.
 
 ### Documents that ended
 - **No void, canceled or deleted document still counts in a balance.** Its balance, its ledger rows and its
-  payments must be gone or given back.
+  payments must be gone or given back, and so must the erosion records WebClerk worked out from its figures (the
+  margin and discount it lost, a payment's carrying cost and exchange loss): a document worth nothing lost nothing.
+  The cash, period and commission reports leave an ended document out by what it is, so there is nothing stored
+  for the check to find there.
 - **No void, canceled or deleted document still holds goods it moved.** Advice: the money is right, the stock is
   out of place.
 - **No void, canceled or inactive document still stands posted.** Advice: it is in the general ledger and cannot

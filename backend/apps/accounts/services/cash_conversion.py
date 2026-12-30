@@ -179,11 +179,13 @@ def _stage_invoice_to_cash(start_ms, end_ms) -> Dict[str, Any]:
 
     # Build map: invoice_id → earliest cash.dt_created
     pay_map: Dict[int, int] = {}
+    from apps.transactions.services.ended import worth_nothing
+    inv_qs = inv_qs.exclude(worth_nothing(Invoice))      # a voided invoice was not collected, and is not waiting to be
     pay_qs = Cash.objects.filter(
         is_active=True,
         invoice_id__isnull=False,
         type='cash-in',
-    ).values('invoice_id', 'dt_created').order_by('invoice_id', 'dt_created')
+    ).exclude(worth_nothing(Cash)).values('invoice_id', 'dt_created').order_by('invoice_id', 'dt_created')
 
     for pay in pay_qs:
         iid = pay['invoice_id']

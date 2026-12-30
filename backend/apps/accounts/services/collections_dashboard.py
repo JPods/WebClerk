@@ -23,6 +23,7 @@ from django.db.models import Sum, Count, Q, F, Avg
 from datetime import timezone as dt_timezone   # django.utils.timezone.utc was removed in Django 5
 from django.utils import timezone
 
+from apps.transactions.services.ended import worth_nothing as _worth_nothing
 from apps.transactions.services.validate_status import standing_documents
 
 logger = logging.getLogger(__name__)
@@ -108,7 +109,7 @@ def _get_top_past_due() -> list:
             Cash.objects.filter(
                 customer_id=cust.pk, type='cash-in',
                 is_active=True,
-            )
+            ).exclude(_worth_nothing(Cash))
             .order_by('-dt_cash')
             .values('dt_cash', 'amount')
             .first()
@@ -178,7 +179,7 @@ def _get_cash_this_week() -> Dict[str, Any]:
         type='cash-in',
         is_active=True,
         dt_cash__gte=week_ago,
-    )
+    ).exclude(_worth_nothing(Cash))         # a payment that was canceled, voided or failed is no money received (Q875)
 
     totals = received.aggregate(
         total=Sum('amount'),
@@ -282,7 +283,7 @@ def _get_cash_velocity(customer_id: int) -> Dict[str, Any]:
             type='cash-in',
             is_active=True,
             invoice__isnull=False,
-        )
+        ).exclude(_worth_nothing(Cash))
         .select_related('invoice')
         .order_by('-dt_cash')[:10]
     )
@@ -332,7 +333,7 @@ def _get_last_cash(customer_id: int) -> Optional[Dict[str, Any]]:
             customer_id=customer_id,
             type='cash-in',
             is_active=True,
-        )
+        ).exclude(_worth_nothing(Cash))
         .order_by('-dt_cash')
         .values('dt_cash', 'amount')
         .first()
