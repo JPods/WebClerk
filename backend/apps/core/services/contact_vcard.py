@@ -80,8 +80,10 @@ def export_vcard(params: dict) -> dict[str, Any]:
     if not contact_id:
         return {'error': 'contact_id required'}
 
+    # The contact a person has open, active or not: one marked not active is on the list and opens like any other,
+    # and was answered "not found" (browser walk 2026-12-30, defect 27).
     try:
-        contact = Contact.objects.get(pk=int(contact_id), is_active=True)
+        contact = Contact.objects.get(pk=int(contact_id))
     except Contact.DoesNotExist:
         return {'error': f'Contact {contact_id} not found'}
 
@@ -103,7 +105,7 @@ def export_vcards(params: dict) -> dict[str, Any]:
 
     contact_ids = params.get('contact_ids', [])
     if contact_ids:
-        contacts = Contact.objects.filter(pk__in=contact_ids, is_active=True)
+        contacts = Contact.objects.filter(pk__in=contact_ids)       # the ones chosen, active or not, as for one
     elif params.get('filter'):
         contacts = Contact.objects.filter(is_active=True, **params['filter'])[:500]
     else:
