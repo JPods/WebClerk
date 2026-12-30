@@ -431,7 +431,7 @@ def accrue_commission(invoice_id: int) -> dict:
     sale's commission is posted once, with its invoice, so an order never posts any (L2p-002).
 
     Creates GL entries: Commission Expense (debit) / Commission Payable (credit)
-    per rep. Marks commission as accrued.
+    per rep; for a negative amount (a credit memo) the other way round. Marks commission as accrued.
 
     Returns: {created: int, entries: [{rep, account, debit, credit}]}
     """
@@ -460,8 +460,8 @@ def accrue_commission(invoice_id: int) -> dict:
 
     with transaction.atomic():
         for rep in reps:
-            amount = rep.get('amount', 0)
-            if amount <= 0:
+            amount = float(_dec(rep.get('amount', 0)))
+            if not amount:
                 continue
 
             # Per-rep GL resolution chain
@@ -500,12 +500,16 @@ def accrue_commission(invoice_id: int) -> dict:
             ida = journal_ida('CM', header.ida)
             rep_meta = {'rep_id': rep_id, 'rep_ida': rep.get('rep_ida', ''), 'rep_name': rep_name}
 
-            sides = ((comm_expense, 'debit'), (comm_payable, 'credit'))
+            # A credit memo's commission is negative: it takes back what the invoice it credits posted, so the
+            # same two accounts take the other side (Bill, Q871). Paid to the rep already or not, it posts: the
+            # payable then shows what the rep owes back.
+            sides = (((comm_expense, 'debit'), (comm_payable, 'credit')) if amount > 0 else
+                     ((comm_payable, 'debit'), (comm_expense, 'credit')))
             created += len(post([
                 dict(ida=ida, account=account, source='automation', type='general', source_id=invoice_id,
-                     source_model='invoice_commission', metadata=rep_meta, **{side: amount})
+                     source_model='invoice_commission', metadata=rep_meta, **{side: abs(amount)})
                 for account, side in sides]))
-            entries += [{'rep': rep_name, 'account': account, 'debit': 0, 'credit': 0, side: amount}
+            entries += [{'rep': rep_name, 'account': account, 'debit': 0, 'credit': 0, side: abs(amount)}
                         for account, side in sides]
 
         # Mark accrued
