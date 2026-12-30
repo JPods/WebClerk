@@ -77,4 +77,29 @@ describe('useEditHold', () => {
     await act(async () => { await vi.runOnlyPendingTimersAsync(); });
     expect(calls()).toEqual([]);
   });
+
+  it('going to another page gives the hold back, and coming back takes it again', async () => {
+    const hook = renderHook(({ present }) => useEditHold('invoice', 183, present), { ...strict, initialProps: { present: true } });
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    hook.rerender({ present: false });          // the side menu opened another page: this window is behind
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    expect(calls()).toEqual(['/wcapi/invoice/183/hold/', '/wcapi/invoice/183/release/']);
+    hook.rerender({ present: true });
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    expect(calls()).toEqual(['/wcapi/invoice/183/hold/', '/wcapi/invoice/183/release/', '/wcapi/invoice/183/hold/']);
+  });
+
+  it('leaving the page itself (address bar, reload, tab closed) sends the release so that it outlives the page', async () => {
+    renderHook(() => useEditHold('invoice', 183), strict);
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    window.dispatchEvent(new Event('pagehide'));
+    expect(post.mock.calls[post.mock.calls.length - 1]).toEqual(['/wcapi/invoice/183/release/', {}, { adapter: 'fetch', fetchOptions: { keepalive: true } }]);
+  });
+
+  it('a record the person is not in sends nothing as the page goes', async () => {
+    renderHook(() => useEditHold('invoice', 183, false), strict);
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    window.dispatchEvent(new Event('pagehide'));
+    expect(calls()).toEqual([]);
+  });
 });
