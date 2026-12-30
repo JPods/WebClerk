@@ -622,6 +622,9 @@ def check_gl_inventory() -> tuple[list, dict]:
     """The GL's inventory is what the layers say (Bill, 2026-09-28/30: inventory values come from
     the layers): the inventory accounts' balance equals every posted movement at its layer's fixed
     cost, less what posted documents took short (open deficits, at the cost they opened at).
+    A shortage filled while its document stood posted is in two journals: the document's holds it at
+    the shortage's cost and the receipt's holds the difference. While only one of the two is posted
+    (the receipt not yet journalized, or the document unjournalized) that part is expected to be out.
     Manual entries on those accounts are named, and what they alone explain is advice.
     Received-not-billed left on a receipt is the accrual for landed cost billed by someone else:
     reported, not a fault."""
@@ -646,6 +649,16 @@ def check_gl_inventory() -> tuple[list, dict]:
         ch = deficit.changes or {}
         if (ch.get('parent_model'), ch.get('parent_id')) in posted_lines:
             short += _d(deficit.incremental_remaining('deficit_qty')) * _d(ch.get('unit_cost'))
+    # The fills that left the shortage's cost to its document (inventory_layers.left_to_the_document).
+    fills = list(InventoryMovement.objects.filter(metadata__deficit_fill__short_posted=True)
+                 .values_list('metadata__deficit_fill', 'dt_journaled'))
+    takers = {p.pk: p.changes or {} for p in Pending.objects.filter(pk__in={fill['deficit_id'] for fill, _ in fills})}
+    for fill, receipt_posted in fills:
+        ch = takers.get(fill['deficit_id'], {})
+        document_posted = (ch.get('parent_model'), ch.get('parent_id')) in posted_lines
+        if bool(receipt_posted) != document_posted:
+            cost = _d(fill['qty']) * _d(fill['unit_cost'])
+            short += cost if document_posted else -cost
     expect = (layers - short).quantize(Decimal('0.01'))
     gl = gl.quantize(Decimal('0.01'))
     findings = []

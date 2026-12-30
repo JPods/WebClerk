@@ -406,6 +406,20 @@ def _short_posted(deficit) -> bool:
     return False
 
 
+def left_to_the_document(deficit_ids) -> dict:
+    """{deficit id: cost} of these shortages that their fills left to the document that took them short: each fill made
+    while that document stood posted (short_posted), at the shortage's unit cost. The receipt's journal posts only the
+    difference to its layer's cost for those (journalize._shortage_filled), so the document's own journal carries this
+    part every time it posts: unjournalized and journalized again, it posts what it posted the first time."""
+    left: dict = {}
+    for fill in InventoryMovement.objects.filter(
+            metadata__deficit_fill__short_posted=True,
+            metadata__deficit_fill__deficit_id__in=list(deficit_ids)).values_list('metadata__deficit_fill', flat=True):
+        left[fill['deficit_id']] = (left.get(fill['deficit_id'], Decimal('0'))
+                                    + Decimal(str(fill['qty'])) * Decimal(str(fill['unit_cost'])))
+    return left
+
+
 def _short_target(deficit) -> str:
     """Where the shortage's cost went: cost of goods for a sale, WIP or scrap for a workorder."""
     from django.apps import apps as dj_apps
@@ -425,7 +439,9 @@ def fill_deficits(layer, *, parent_model: str, parent_id) -> list[dict]:
     Each fill issues from the layer (one movement, parented to the receipt line) and is recorded on
     the deficit. The movement carries what the receipt's journal needs to true up the cost: the
     deficit's unit cost, whether its document already posted the shortage at that cost, and where
-    the cost went. Returns the fills.
+    the cost went. That answer is fixed here: from then on the shortage's cost is the document's to
+    post and the difference the receipt's, whichever is journalized, unjournalized or journalized
+    again, and in whatever order (left_to_the_document). Returns the fills.
     """
     from apps.core.models.pending import DEFICIT_PURPOSE, Pending
     fills = []
