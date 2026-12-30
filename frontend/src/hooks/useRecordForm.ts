@@ -284,6 +284,12 @@ export function useRecordForm(opts: RecordFormOptions) {
   const inFront = useWindowInFront();
   const [unsaved, setUnsaved] = useState(false);
   const hold = useEditHold(modelName, recordId || undefined, inFront || unsaved);
+  // While they were away it was not theirs, and another person may have saved it: back in front, it is read again.
+  const wasAway = useRef(false);
+  useEffect(() => {
+    if (inFront && wasAway.current) fetchData();
+    wasAway.current = !(inFront || unsaved);
+  }, [inFront, unsaved]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (isEditing) hold.touch(); }, [editData]); // eslint-disable-line react-hooks/exhaustive-deps
   const canEdit = mayEdit && editTier !== 'closed' && !hold.heldBy;
 

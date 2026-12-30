@@ -2,7 +2,9 @@
  * useRecordForm — the one record-form state (plan 101 step 2). Written before the hook.
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { createElement } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { WindowInFront } from '@/context/WindowInFrontContext';
 
 const api = {
   getRecord: vi.fn(), saveRecord: vi.fn(), saveTransactionWithLines: vi.fn(),
@@ -167,6 +169,29 @@ describe('useRecordForm', () => {
     await act(async () => { await result.current.save(); });
     await waitFor(() => expect(result.current.isEditing).toBe(true));
     expect(result.current.hasChanges).toBe(false);
+  });
+
+  // The hold is given back while the person is on another page (useEditHold), so the record may have been saved
+  // by someone else: it is read again when they come back. Unsaved edits keep the hold, and are never read over.
+  it('reads the record again when its window comes back in front, unless edits are unsaved', async () => {
+    const stored = { id: 7, version: 3, name_first: 'Al', name_last: '', attention: 'Al', status: 'active' };
+    api.getRecord.mockResolvedValue({ record: stored, may_edit: true });
+    let inFront = true;
+    const wrapper = ({ children }: { children: React.ReactNode }) => createElement(WindowInFront.Provider, { value: inFront }, children);
+    const hook = renderHook(() => useRecordForm({ modelName: 'contact', recordId: 7, layout: contactLayout, autoEdit: true }), { wrapper });
+    await waitFor(() => expect(hook.result.current.isEditing).toBe(true));
+    const go = async (to: boolean) => { inFront = to; hook.rerender(); await act(async () => {}); };
+    expect(api.getRecord).toHaveBeenCalledTimes(1);
+    await go(false);
+    api.getRecord.mockResolvedValue({ record: { ...stored, version: 4, name_last: 'Smith' }, may_edit: true });
+    await go(true);
+    await waitFor(() => expect(hook.result.current.data.name_last).toBe('Smith'));
+    expect(api.getRecord).toHaveBeenCalledTimes(2);
+    act(() => hook.result.current.setField('name_first', 'Alan'));       // unsaved: away and back reads nothing
+    await go(false);
+    await go(true);
+    expect(api.getRecord).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.editData.name_first).toBe('Alan');
   });
 
   it('reads the edit tier from the layout rules and the journal', () => {
