@@ -88,8 +88,8 @@ def _by_uuid(model_cls, raw):
 def _load_or_new(actor: Actor, model_cls, model_key: str, record_id, expected_version):
     if not record_id:
         obj = model_cls()
-        # Gate 1 on the way in: a published model's record starts unpublished (0); every
-        # other record starts where its creator can see it (Bill, 2026-09-23). A payload
+        # Gate 1 on the way in: every record starts where its creator can see it (Bill, 2026-09-23); a
+        # published model's starts unpublished, the company's own (access.new_record_level). A payload
         # that names a level, and may write it, overrides this at assign.
         if hasattr(obj, 'security_level'):
             from apps.core.services.access import new_record_level
@@ -1301,8 +1301,8 @@ def _within_scope(actor: Actor, obj, model_key: str) -> None:
     was checked only as it was before the change. So after the row is written — inside the
     transaction — it must pass the actor's role and scope, or the whole edit is refused and
     rolled back. A rep takes orders for their own customers; a Connection writes only what
-    its scope names. Level is not checked: a new item starts unpublished (0), which is
-    staff-only, and its creator may still make it.
+    its scope names. Level is not checked here: the door gives a new record a level its
+    creator sees (access.new_record_level).
     """
     if not actor.is_guarded:
         return

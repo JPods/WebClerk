@@ -204,8 +204,10 @@ def reads_openly(actor, name: str) -> bool:
 #   1. security_level  — how sensitive is this record        (per record, here)
 #   2. role blocks     — what may this role do with the model (view/edit, below)
 #   3. id injection    — whose record is it                  (scope: customer_id, vendor_id, rep_id)
-# 0 is unpublished and is the column default: staff only. Everyone else sees a record
-# when 0 < security_level <= their ceiling. Roles live in code (Bill: they rarely change).
+# 0 is hidden: an admin's and a superuser's only. It is the column default, so a row is given a level by
+# whoever makes it: the save door (new_record_level), or the model, for rows the server writes itself
+# (common.models.ServerWritten). Everyone else sees a record when 0 < security_level <= their ceiling.
+# Roles live in code (Bill: they rarely change).
 STAFF_LEVEL = 9
 PUBLIC_LEVEL = 1          # the anonymous visitor's ceiling
 from common.levels import EMPLOYEE_LEVEL  # noqa: E402  (add_owner and sync_agent_logins read it too)
@@ -220,11 +222,12 @@ LEVEL_CEILING = {
     'assignee': 2,
 }
 
-#: Models whose new records start unpublished (0): publishing is a deliberate act, and
-#: Alice counts what is waiting. Every other new record is stamped NEW_RECORD_LEVEL so
-#: its creator sees it (Bill, 2026-09-23).
+#: Models whose new records start unpublished: the company's own (UNPUBLISHED_LEVEL), read by every employee
+#: and by nobody outside until someone publishes them by lowering the level. Publishing is a deliberate act.
+#: Every other record a person makes is stamped NEW_RECORD_LEVEL, so the customer, vendor or rep it belongs
+#: to sees it too (Bill, 2026-09-23).
 PUBLISHED_MODELS = frozenset({'item'})
-from common.levels import NEW_RECORD_LEVEL  # noqa: E402  (the models read it too)
+from common.levels import NEW_RECORD_LEVEL, UNPUBLISHED_LEVEL  # noqa: E402  (the models read them too)
 
 
 def level_ceiling(actor) -> Optional[int]:
@@ -256,7 +259,8 @@ def level_q(actor) -> Q:
 
 
 def new_record_level(name: str) -> int:
-    return 0 if model_key(name) in PUBLISHED_MODELS else NEW_RECORD_LEVEL
+    """The level the save door gives a record a person makes: one that person can then see."""
+    return UNPUBLISHED_LEVEL if model_key(name) in PUBLISHED_MODELS else NEW_RECORD_LEVEL
 
 
 # ── Guest: the visitor who has not signed in ────────────────────────────
@@ -448,7 +452,7 @@ PORTAL_CUSTOMER_ACCESS = {
                 # Whose they are is their invoice's to say (PackageBehaviour.rows_visible_to).
                 'edit': [], 'scope': {'invoice_id__gt': 0},
                 'create': False, 'delete': False},
-    # Unpublished items are security_level 0, staff only: the catalog is what is published.
+    # An unpublished item is above the portal's ceiling, the company's own: the catalog is what is published.
     'item': {'view': ['catalog.categories', 'catalog.web.short', 'catalog.web.slug',
                       'catalog.web.title', 'description', 'id', 'ida', 'kind', 'name',
                       'price.$user.price_level', 'sku', 'uom', 'metadata.images.tn',

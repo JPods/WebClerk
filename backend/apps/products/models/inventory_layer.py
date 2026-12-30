@@ -6,7 +6,7 @@ from django.contrib.postgres.indexes import GinIndex
 from apps.products.choices import (
     INVENTORY_MOVEMENT_TYPE_CHOICES,
 )
-from common.models import CoreModel
+from common.models import CoreModel, ServerWritten
 from .item_base_model import ItemLinkedBase
 from .warehouse import Warehouse
 
@@ -58,7 +58,7 @@ def default_cost() -> dict:
 STANDARD_COST_KEYS = tuple(default_cost().keys())  # Exportable reference
 
 
-class InventoryLayer(ItemLinkedBase):
+class InventoryLayer(ServerWritten, ItemLinkedBase):
     @property
     def ida(self):
         return str(self.pk)
@@ -164,7 +164,7 @@ class InventoryLayer(ItemLinkedBase):
         setattr(self, 'cost', c)
 
 
-class SiteInventory(ItemLinkedBase):
+class SiteInventory(ServerWritten, ItemLinkedBase):
     @property
     def ida(self):
         return str(self.pk)
@@ -194,7 +194,7 @@ class SiteInventory(ItemLinkedBase):
         ]
 
 
-class InventoryMovement(ItemLinkedBase):
+class InventoryMovement(ServerWritten, ItemLinkedBase):
     @property
     def ida(self):
         return str(self.pk)

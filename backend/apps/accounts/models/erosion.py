@@ -1,10 +1,10 @@
 from django.db import models
 
-from common.models import BaseModel
+from common.models import BaseModel, ServerWritten
 from apps.accounts.choices import EROSION_CATEGORY_CHOICES, EROSION_SOURCE_MODEL_CHOICES
 
 
-class Erosion(BaseModel):
+class Erosion(ServerWritten, BaseModel):
     """
     Erosion Tracker
     ===============

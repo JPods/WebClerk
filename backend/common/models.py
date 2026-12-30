@@ -51,6 +51,7 @@ import json
 import contextvars
 from collections.abc import Mapping
 from typing import Any, Dict, Optional, Iterable, cast
+from common.levels import NEW_RECORD_LEVEL
 from common.ignore_fields import IGNORE_FIELDS, IGNORE_WORDS
 
 # ---------------- Size / warning thresholds ----------------
@@ -421,6 +422,17 @@ def default_comments() -> dict:
 
 
 # ---------------- Core + Mixins -------------------------------------------
+class ServerWritten(models.Model):
+    """A model whose rows the server writes itself, as the echo of a person's work, never through the save door:
+    a journal's GL rows, a stock layer. They start at the level the door gives what a person makes, so whoever
+    did the work, and every employee whose role reads the model, can open them (common/levels.py). Place it
+    before the model's base. 0 on such a row is set by an admin, to hide it."""
+    security_level = models.IntegerField(default=NEW_RECORD_LEVEL, blank=True, db_index=True, help_text="Security level or classification")
+
+    class Meta:
+        abstract = True
+
+
 class CoreModel(models.Model):
     """Identity + coarse timestamps + optimistic version (minimal contract).
 

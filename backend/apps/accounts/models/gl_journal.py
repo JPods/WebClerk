@@ -2,12 +2,12 @@ import time
 
 from django.db import models
 
-from common.models import BaseModel
+from common.models import BaseModel, ServerWritten
 from apps.accounts.choices import GL_JOURNAL_SOURCE_CHOICES, GL_JOURNAL_TYPE_CHOICES
 
 # build up predefined metadata and refs and prefs
 
-class GlJournal(BaseModel):
+class GlJournal(ServerWritten, BaseModel):
     account = models.CharField(max_length=255, blank=True, null=True)
 
     credit = models.FloatField(blank=True, null=True)

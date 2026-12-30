@@ -117,14 +117,15 @@ def test_a_login_with_no_role_sees_nothing():
 
 
 def test_new_records_start_where_bill_ruled():
-    """Items start unpublished (0); every other new record starts at 1 so its creator
-    sees it (Bill, 2026-09-23)."""
+    """Items start unpublished, at the company's own level (4: every employee opens one, no rep, customer or
+    visitor does); every other new record starts at 1 so its creator sees it (Bill, 2026-09-23). An item began at 0,
+    which only an admin reads, so the person who added one could not open it (browser pass m21, defect 2)."""
     from apps.core.services.door import Actor
     from apps.core.services.save import save_record
     admin = _person('admin', is_staff=True, is_superuser=True)
     item = save_record(Actor(user=admin), {'model_name': 'item', 'ida': 'NEW-I', 'name': 'n'})
     quote = save_record(Actor(user=admin), {'model_name': 'quote'})
-    assert Item.objects.get(pk=item.obj_id).security_level == 0
+    assert Item.objects.get(pk=item.obj_id).security_level == 4
     assert Quote.objects.get(pk=quote.obj_id).security_level == 1
 
 

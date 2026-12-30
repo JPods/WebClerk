@@ -1,8 +1,8 @@
 from django.db import models
-from common.models import BaseModel
+from common.models import BaseModel, ServerWritten
 
 
-class JournalBatch(BaseModel):
+class JournalBatch(ServerWritten, BaseModel):
     """The audit record of a posting run — like Order is to OrderLine.
 
     Each run of a Journalize report (journalize_report.post_selected: the person ticks rows
