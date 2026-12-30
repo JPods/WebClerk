@@ -151,9 +151,12 @@ const DefaultsConsole: React.FC = () => {
         Formatting is the company's (the first row); a model's formatting cell left empty follows it,
         shown dimmed, and a value typed there overrides it for that model.
       </p>
-      {!mayEdit && <p data-wc="defaults-read-only">You can read these. A superuser changes them.</p>}
-      {company && <AutomaticEmail company={company} mayEdit={mayEdit} onSaved={load} />}
+      {/* The sign-off switch is the owner's or an admin's (setting~agent_sign_off), so it stands above the sentence
+          that says the rest is a superuser's: under it, an admin was told "a superuser changes them" beside a box
+          that an admin may tick (browser pass 2026-12-30, defect 14). */}
       {company && <AgentSignOff company={company} mayEdit={isAdminLogin(user)} onSaved={load} />}
+      {!mayEdit && <p data-wc="defaults-read-only">You can read what follows. A superuser changes it.</p>}
+      {company && <AutomaticEmail company={company} mayEdit={mayEdit} onSaved={load} />}
       <table style={{ borderCollapse: 'collapse', fontSize: 13 }} data-wc-defaults-console>
         <thead>
           <tr>

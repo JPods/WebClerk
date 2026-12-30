@@ -31,6 +31,7 @@ export default function AgentSignOff({ company, mayEdit, onSaved }: {
           Agents may sign off
         </label>
       ) : <span>Agents may sign off: {company.agentsSign ? "yes" : "no"}</span>}
+      <p data-wc="agent-sign-off-who">The owner or an admin changes this.</p>
       <p>
         When this is off, an agent login such as Alice asks a checklist, answers it and comments, and a person signs.
         When it is on, an agent may sign too, and the signoff says that an agent signed and which login.
