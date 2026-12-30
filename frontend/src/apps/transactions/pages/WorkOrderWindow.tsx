@@ -94,6 +94,9 @@ export default function WorkOrderWindow(props: DbFormProps) {
   const [search, setSearch] = useState('');
   const [found, setFound] = useState<any[]>([]);
   const latestSearch = useRef('');
+  // What `found` answers, and the search an Enter is waiting on: a scanner's Enter comes before the answer does.
+  const foundFor = useRef('');
+  const enterWaits = useRef('');
   const [busy, setBusy] = useState(false);
   const openAdjustment = useStartAdjustment();
 
@@ -147,10 +150,13 @@ export default function WorkOrderWindow(props: DbFormProps) {
   // ── adding lines ────────────────────────────────────────────────────────────────────────
   const find = async (text: string) => {
     setSearch(text);
-    latestSearch.current = text.trim();
-    if (text.trim().length < 2) { setFound([]); return; }
+    const q = text.trim();
+    latestSearch.current = q;
+    if (enterWaits.current !== q) enterWaits.current = '';
+    if (q.length < 2) { foundFor.current = q; setFound([]); return; }
+    let ordered: any[] = [];
+    let failed = false;
     try {
-      const q = text.trim();
       const res: any = await searchItems(q, { limit: 8 });
       let list: any[] = res?.results || res?.records || [];
       // A scanner's Enter takes the first match, so the exact code must be first — fetched
@@ -160,11 +166,28 @@ export default function WorkOrderWindow(props: DbFormProps) {
         const direct: any = await getRecords('item', { ida: q, limit: 1 });
         list = [...(direct?.results || direct?.records || []), ...list];
       }
-      // Each keystroke searches; only the answer to the latest one may land (a scanner types
-      // faster than the answers come back, and an older answer arriving last would win).
-      if (q !== latestSearch.current) return;
-      setFound([...list.filter(exact), ...list.filter((it) => !exact(it))]);
-    } catch { setFound([]); }
+      ordered = [...list.filter(exact), ...list.filter((it) => !exact(it))];
+    } catch { failed = true; }
+    // Each keystroke searches; only the answer to the latest one may land (a scanner types
+    // faster than the answers come back, and an older answer arriving last would win).
+    if (q !== latestSearch.current) return;
+    foundFor.current = q;
+    setFound(ordered);
+    if (enterWaits.current !== q) return;
+    // Enter was pressed before this answer came: it is acted on now (it added nothing, and said nothing).
+    enterWaits.current = '';
+    if (ordered[0]) add(ordered[0]);
+    else say(failed ? `The search for "${q}" failed, so nothing was added. Try it again.` : `No item matches "${q}", so nothing was added.`, 'error');
+  };
+
+  /** Enter adds the first match of what is typed now. An answer still on its way is waited for, never an older one used. */
+  const enter = () => {
+    const q = search.trim();
+    if (!q) return;
+    if (q.length < 2) { say('Type two or more characters of the item, then Enter.', 'error'); return; }
+    if (foundFor.current !== q) { enterWaits.current = q; return; }
+    if (found[0]) add(found[0]);
+    else say(`No item matches "${q}", so nothing was added.`, 'error');
   };
 
   const add = (item: any, lineType?: LineType) => {
@@ -176,6 +199,9 @@ export default function WorkOrderWindow(props: DbFormProps) {
       qty: type === 'count' ? String(Number(item.quantity?.on_hand || 0)) : '', unit_cost: '', reason: '',
     }]);
     setSearch('');
+    latestSearch.current = '';
+    foundFor.current = '';
+    enterWaits.current = '';
     setFound([]);
   };
 
@@ -394,7 +420,7 @@ export default function WorkOrderWindow(props: DbFormProps) {
         <div className="relative" style={{ maxWidth: 420 }}>
           <input className="w-full" placeholder="Add an item: search or scan, Enter adds the first match"
                  value={search} onChange={(e) => find(e.target.value)}
-                 onKeyDown={(e) => { if (e.key === 'Enter' && found[0]) add(found[0]); }} />
+                 onKeyDown={(e) => { if (e.key === 'Enter') enter(); }} />
           {found.length > 0 && (
             <div className="absolute z-10 w-full rounded shadow" style={{ background: 'var(--db-bg, #fff)', border: '1px solid var(--db-border)' }}>
               {found.map((it) => (

@@ -5,7 +5,8 @@ import { expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({ getRecord: vi.fn(), getRecords: vi.fn(), searchItems: vi.fn(), wcapiSave: vi.fn() }));
 const newRecord = vi.hoisted(() => vi.fn());
 vi.mock('@/api/wcapi', async (real) => ({ refusedFrom: (await real<any>()).refusedFrom, ...api, newRecord, readService: vi.fn(), runCommand: vi.fn() }));
-vi.mock('react-redux', () => ({ useDispatch: () => vi.fn() }));
+const said = vi.hoisted(() => vi.fn());
+vi.mock('react-redux', () => ({ useDispatch: () => said }));
 const ensureWindow = vi.hoisted(() => vi.fn());
 vi.mock('@/context/WindowManagerContext', () => ({ useWindowManager: () => ({ ensureWindow }) }));
 
@@ -70,4 +71,56 @@ it('starts a new adjustment as a marked record and opens it at its own address',
   fireEvent.click(await screen.findByText('Inventory adjustment'));
   await waitFor(() => expect(ensureWindow).toHaveBeenCalledWith('/workorder/12', 'Inventory Adjustment #12'));
   expect(api.wcapiSave.mock.calls).toEqual([['workorder', { kind: 'count', config: { adjustment: {} } }, 12]]);
+});
+
+// Browser walk 2026-12-30, defect 29: a scanner types the code and presses Enter before the search answers. Enter
+// looked at the matches on screen then, found none, and added nothing without a word.
+const production = () => {
+  api.getRecord.mockResolvedValue({ id: 7, ida: 'WO-7', kind: 'production', status: 'planned' });
+  api.getRecords.mockResolvedValue({ results: [] });
+  render(<MemoryRouter><WorkOrderWindow recordId={7} /></MemoryRouter>);
+};
+
+it('Enter pressed before the search answers adds the first match when the answer comes', async () => {
+  let answer: (value: unknown) => void = () => undefined;
+  api.searchItems.mockReset().mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+  production();
+  const box = await screen.findByPlaceholderText(/Add an item/) as HTMLInputElement;
+  fireEvent.change(box, { target: { value: 'BIKE' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(screen.queryByText('Save lines')).toBeNull();
+  answer({ results: [{ id: 3, ida: 'BIKE', name: 'Bike' }] });
+  expect(await screen.findByText('Save lines')).toBeTruthy();
+  expect(screen.getByText(/BIKE — Bike/)).toBeTruthy();
+  expect(box.value).toBe('');
+});
+
+it('Enter never adds the match of an older search than the words in the box', async () => {
+  const answers: Record<string, (value: unknown) => void> = {};
+  api.searchItems.mockReset().mockImplementation((q: string) => new Promise((resolve) => { answers[q] = resolve; }));
+  production();
+  const box = await screen.findByPlaceholderText(/Add an item/) as HTMLInputElement;
+  fireEvent.change(box, { target: { value: 'BI' } });
+  await waitFor(() => expect(answers.BI).toBeTruthy());
+  answers.BI({ results: [{ id: 4, ida: 'BIB', name: 'Bib' }] });
+  await screen.findByText(/BIB — Bib/);
+  fireEvent.change(box, { target: { value: 'BIKE' } });
+  fireEvent.keyDown(box, { key: 'Enter' });          // BIB is still listed; it answers "BI", not "BIKE"
+  expect(screen.queryByText('Save lines')).toBeNull();
+  await waitFor(() => expect(answers.BIKE).toBeTruthy());
+  answers.BIKE({ results: [{ id: 3, ida: 'BIKE', name: 'Bike' }] });
+  expect(await screen.findByText('Save lines')).toBeTruthy();
+  expect(screen.getByText(/BIKE — Bike/)).toBeTruthy();
+  expect(screen.queryByText(/BIB — Bib/)).toBeNull();
+});
+
+it('Enter on words that match nothing says so, and adds nothing', async () => {
+  api.searchItems.mockReset().mockResolvedValue({ results: [] });
+  production();
+  const box = await screen.findByPlaceholderText(/Add an item/) as HTMLInputElement;
+  fireEvent.change(box, { target: { value: 'NOPE' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await waitFor(() => expect(said).toHaveBeenCalledWith(expect.objectContaining({ type: 'toast/showToast',
+    payload: expect.objectContaining({ message: 'No item matches "NOPE", so nothing was added.', type: 'error' }) })));
+  expect(screen.queryByText('Save lines')).toBeNull();
 });
