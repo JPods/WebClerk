@@ -496,11 +496,22 @@ def test_a_charged_cash_cannot_be_reset_by_a_save(invoice, gateway,
                                                   django_capture_on_commit_callbacks):
     cash = _payservice_cash(invoice)
     _pay(cash, django_capture_on_commit_callbacks)
+    other = Invoice.objects.create(customer_id=invoice.customer_id, status='open',
+                                   totals={'total': 100.0, 'received': 0.0, 'balance': 100.0})
     for change in ({'purpose': 'connection-payservice', 'status': 'pending', 'gateway_transaction_id': ''},
-                   {'amount': '500.00'}, {'invoice_id': invoice.pk + 999}):
+                   {'amount': '500.00'}, {'invoice_id': other.pk}):
         with pytest.raises(Refused) as refused:
             save_record(Actor.system(), {'model_name': 'cash', 'id': cash.pk, **change})
         assert refused.value.code == 'cash_settled', change
+        # It says the charge is settled and what to do, by name (lead, 2026-12-29), not a bare invalid field.
+        said = refused.value.message
+        assert 'its card was charged' in said and 'use Refund' in said and 'Unapply' in said and 'nothing was changed' in said, said
+    cash.refresh_from_db()
+    assert (cash.status, cash.invoice_id, cash.amount) == ('complete', invoice.pk, Decimal('100.00'))
+    # An invoice that does not exist is another fault, the door's own, and is refused before the cash is asked.
+    with pytest.raises(Refused) as refused:
+        save_record(Actor.system(), {'model_name': 'cash', 'id': cash.pk, 'invoice_id': invoice.pk + 999})
+    assert refused.value.code == 'invalid_field' and str(invoice.pk + 999) in str(refused.value.details)
 
 
 def test_the_public_cannot_refund(invoice, gateway):
