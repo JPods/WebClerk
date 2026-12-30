@@ -2,7 +2,7 @@
 Carrier abstraction — one interface, every carrier.
 
 Each carrier is a Connection record; config.carrier_code selects the class.
-The company enters its own keys (Workflow > Keys, sync/services/connection_key_commands.py),
+The company enters its own keys (Workflow, Keys, sync/services/connection_key_commands.py),
 kept in encryption.credentials, and sets the Connection active.
 
 No local rate tables. If the API is down, rates are unavailable.
@@ -202,7 +202,7 @@ class CarrierBase(ABC):
         if resp.status_code in (401, 403):
             raise Refused(502, 'carrier_refused_keys',
                           f'{self.carrier_name} refused the keys on {self.connection_name}. Check them '
-                          f'(Workflow > Keys), and that test_mode matches the kind of key.')
+                          f'(Workflow, Keys), and that test_mode matches the kind of key.')
         if resp.is_error:
             # A 5xx, or a 408, is a gateway's word: what stood behind it may have done the work.
             clear = resp.status_code < 500 and resp.status_code != 408
@@ -472,7 +472,7 @@ def get_carrier(connection) -> CarrierBase:
     if missing:
         raise Refused(409, 'carrier_keys_missing',
                       f"{connection.name} needs your own keys: {', '.join(missing)}. Open the Connection "
-                      f"and choose Workflow > Keys.")
+                      f"and choose Workflow, Keys.")
     if connection.status != 'active' or not connection.is_active:
         raise Refused(409, 'carrier_not_active',
                       f'{connection.name} is not in use. Set its status to active and save.')

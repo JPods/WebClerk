@@ -183,7 +183,7 @@ class Command(BaseCommand):
             for svc in SHIPPING_SERVICE_CONFIG['service']:
                 self.stdout.write(f"  - {svc['name']} [{svc['type']}] — dormant until Connection created")
             self.stdout.write("\nTo activate a carrier:")
-            self.stdout.write("  1. Open its Connection, choose Workflow > Keys, and enter your own keys")
+            self.stdout.write("  1. Open its Connection, choose Workflow, Keys, and enter your own keys")
             self.stdout.write("  2. Set the Connection status to active")
         else:
             config = setting.config or {}

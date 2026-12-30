@@ -277,7 +277,7 @@ CONNECTIONS = [
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'UPS REST API. How to connect: https://webclerk.com/wc-works/connections/ups.html — get your own keys at developer.ups.com, enter them with Workflow > Keys, then set status to active.',
+        'comment': 'UPS REST API. How to connect: https://webclerk.com/wc-works/connections/ups.html — get your own keys at developer.ups.com, enter them with Workflow, Keys, then set status to active.',
         'config': {
             'carrier_code': 'ups',
             'help_url': 'https://webclerk.com/wc-works/connections/ups.html',
@@ -298,7 +298,7 @@ CONNECTIONS = [
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'FedEx REST API. How to connect: https://webclerk.com/wc-works/connections/fedex.html — get your own keys at developer.fedex.com, enter them with Workflow > Keys, then set status to active.',
+        'comment': 'FedEx REST API. How to connect: https://webclerk.com/wc-works/connections/fedex.html — get your own keys at developer.fedex.com, enter them with Workflow, Keys, then set status to active.',
         'config': {
             'carrier_code': 'fedex',
             'help_url': 'https://webclerk.com/wc-works/connections/fedex.html',
@@ -317,7 +317,7 @@ CONNECTIONS = [
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'USPS REST API. How to connect: https://webclerk.com/wc-works/connections/usps.html — get your own keys at developer.usps.com, enter them with Workflow > Keys, then set status to active.',
+        'comment': 'USPS REST API. How to connect: https://webclerk.com/wc-works/connections/usps.html — get your own keys at developer.usps.com, enter them with Workflow, Keys, then set status to active.',
         'config': {
             'carrier_code': 'usps',
             'help_url': 'https://webclerk.com/wc-works/connections/usps.html',
@@ -346,7 +346,7 @@ CONNECTIONS = [
         'type': 'api',
         'purpose': 'sync',
         'status': 'draft',
-        'comment': 'DHL Express REST API. Get your own keys at developer.dhl.com, enter them with Workflow > Keys, then set status to active.',
+        'comment': 'DHL Express REST API. Get your own keys at developer.dhl.com, enter them with Workflow, Keys, then set status to active.',
         'config': {
             'carrier_code': 'dhl',
             'developer_portal': 'https://developer.dhl.com',
@@ -563,7 +563,7 @@ CONNECTIONS = [
         'status': 'draft',
         'comment': (
             'Card payments, through your own Spreedly account. Get your keys at spreedly.com and enter them '
-            'with Workflow > Keys: Client ID is the Spreedly environment key, Client secret is the Spreedly '
+            'with Workflow, Keys: Client ID is the Spreedly environment key, Client secret is the Spreedly '
             'access secret, Token is the token of the gateway you added at Spreedly (Stripe, PayPal, your bank), '
             'Signing key is the environment signing secret, without which the events Spreedly sends are refused. '
             'Then set status to active. Leave settings.test_mode on while the gateway token is a test gateway. '
