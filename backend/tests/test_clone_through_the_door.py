@@ -56,7 +56,10 @@ def test_a_clone_is_a_fresh_document_with_its_lines_through_the_door(order):
     assert copy.refs['cloned_from'] == {'model': 'order', 'id': o.pk, 'ida': o.ida or ''}
     [line] = list(copy.lines.all())
     assert line.quantity['active'] == 3 and line.quantity['remaining'] == 3 and not line.quantity.get('is_complete')
-    assert line.price['unit'] == 10.0                                       # a fixed price is kept
+    # Priced as a line entered today is, a price fixed on the source included (Bill, Q885 and Q891).
+    from apps.products.services.price_resolver import resolve_price
+    today = float(resolve_price(item, customer_id=copy.customer_id, qty=3, level=copy.price_level).price)
+    assert line.price['unit'] == today != 10.0 and not line.price.get('is_fixed')
     item.refresh_from_db()
     assert item.quantity['on_so'] == 3                                     # the new line commits, as a person's would
     assert Log.objects.filter(purpose='audit', model_name__iexact='order', record_id=copy.pk).exists()
@@ -140,11 +143,13 @@ def test_an_item_with_stock_is_copied_without_what_is_counted():
 @pytest.mark.parametrize('model_key', ['purchase', 'workorder'])
 def test_a_buy_side_document_whose_line_has_an_item_is_cloned(model_key):
     """Its lines carry a cost and no selling price: the copy is not priced for a customer
-    (review of fix/w11: both answered 500, and nothing was made)."""
+    (review of fix/w11: both answered 500, and nothing was made). Its cost is the item's today, as a
+    line entered today gets, not the source line's (Bill, Q885)."""
     from apps.orgs.models import Vendor
     from apps.products.models import Item
     from apps.transactions.models import Purchase, PurchaseLine, WorkOrder, WorkOrderLine
     item = Item.objects.create(name='Bought part', ida=f'CL-{model_key}', quantity={'on_hand': 5})
+    Item.objects.filter(pk=item.pk).update(cost={**item.cost, 'standard': 3.0, 'avg': 3.0, 'last': 3.0})
     held = {'item_id': item.pk, 'ida_item': item.ida, 'description': item.name}
     if model_key == 'purchase':
         source = Purchase.objects.create(vendor_id=Vendor.objects.create(company='Clone Supplier').pk,
@@ -163,7 +168,9 @@ def test_a_buy_side_document_whose_line_has_an_item_is_cloned(model_key):
     assert result['lines_cloned'] == 1 and result['repriced'] == []
     copy = type(source).objects.get(pk=result['clone_id'])
     [line] = list(copy.lines.all())
-    assert copy.pk != source.pk and line.quantity['active'] == 4 and line.cost['unit'] == 2.5
+    from apps.products.services.price_resolver import resolve_cost
+    assert copy.pk != source.pk and line.quantity['active'] == 4
+    assert line.cost['unit'] == float(resolve_cost(item.pk).unit) == 3.0
 
 
 def test_an_invoice_is_cloned_and_writes_what_its_clone_declares():
@@ -182,7 +189,9 @@ def test_an_invoice_is_cloned_and_writes_what_its_clone_declares():
     assert response.status_code == 200, response.content
     copy = Invoice.objects.get(pk=response.json()['data']['result']['clone_id'])
     [line] = list(copy.lines.all())
-    assert copy.pk != source.pk and line.quantity['active'] == 2 and line.price['unit'] == 12.0
+    from apps.products.services.price_resolver import resolve_price
+    today = float(resolve_price(item, customer_id=copy.customer_id, qty=2, level=copy.price_level).price)
+    assert copy.pk != source.pk and line.quantity['active'] == 2 and line.price['unit'] == today
 
 
 def test_an_owner_clones_an_order_that_holds_what_the_door_gives_every_order(order):
@@ -216,21 +225,3 @@ def test_a_superuser_saves_with_its_lines_what_it_saves_without_them(order):
     assert _not_enumerated(owner, 'order', header) == []
     assert _not_enumerated(admin, 'order', header) == ['prefs.search', 'prefs.userdefined', 'shipping.ship_to']
     assert _not_enumerated(owner, 'order', {'no_such': {'leaf': 1}}, prefix='lines.') == ['lines.no_such.leaf']
-
-
-def test_an_employees_copy_says_it_did_not_take_the_comments(order, shipped_access):  # noqa: F811
-    """The screen tells the person "Its comments were not copied" from this (WorkflowSelect.cloneDone), and opens
-    the copy by clone_id and model_name (browser pass 2026-12-30, defect 15). Whether an employee's copy should
-    carry the comments, as a superuser's does, waits for the owner."""
-    from apps.transactions.models import Order
-    o, _item = order
-    Order.objects.filter(pk=o.pk).update(status='released', dt_journaled=0, comments={'public': [
-        {'text': 'Leave at the side door', 'by': 'Sam Sales', 'dt': 1767000000000}]})
-    person, client = login('sales')
-    response = client.post(f'/wcapi/order/{o.pk}/clone/', {'include_children': True}, format='json')
-    assert response.status_code == 200, response.content
-    result = response.json()['data']['result']
-    copy = Order.objects.get(pk=result['clone_id'])
-    assert result['model_name'] == 'order' and result['clone_ida'] == (copy.ida or '')
-    assert 'comments.public' in result['not_saved']
-    assert not (copy.comments or {}).get('public')

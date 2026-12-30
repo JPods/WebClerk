@@ -913,7 +913,8 @@ _ACTION_DISPATCH = {
     "get_available_templates": lambda p: __import__('apps.communications.services.mail_merge', fromlist=['get_available_templates']).get_available_templates(p.get('model_name')),
     # ── Clone / Duplicate ──
     "clone_record": lambda p: _door_command(p, 'clone', p['model_name'], p['record_id'],
-                                            {'include_children': p.get('include_children', True)}),
+                                            {'include_children': p.get('include_children', True),
+                                             **{k: p[k] for k in ('include_comments',) if k in p}}),
     # ── Inventory Pending (ONE PATH — Pending.try_apply on save) ──
     "get_pending_for_item": lambda p: list(
         __import__('apps.core.models', fromlist=['Pending']).Pending.objects.filter(
