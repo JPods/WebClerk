@@ -465,6 +465,13 @@ def record_outcome(cash_id: int, *, state: str, txn: Dict[str, Any]) -> Optional
     event_id = txn.get('token') or cash.gateway_transaction_id or f'cash-{cash.pk}'
     if cash.status in ('complete', REFUND_UNKNOWN):
         return None                                  # already settled: a retry changes nothing
+    if cash.purpose != PAYSERVICE or cash.status not in CHARGE_OUT:
+        # Only a pay-service Cash still waiting on its charge has an outcome to record (scrub-gateway G1, G2). A late or replayed
+        # event on one that was refunded, or on a Cash that is no card charge at all, would hand it its whole amount again.
+        logger.warning('A charge outcome (%s, event %s) was not recorded on cash %s: it is %s at status %s, not a card charge '
+                       'waiting for its answer. Nothing was changed.', state, event_id, cash.pk, cash.purpose or 'no purpose',
+                       cash.status or 'none')
+        return None
     seen = Pending.objects.filter(changes__gateway_event_id=event_id).first()
     if seen is not None:
         if str((seen.changes or {}).get('cash_id')) != str(cash.pk):
@@ -1026,11 +1033,14 @@ def receive(ctx) -> Dict[str, Any]:
     cash_id = Cash.objects.filter(gateway_transaction_id=token).values_list('pk', flat=True).first()
     order_ref = str(verified.get('order_id') or '')
     if cash_id is None and order_ref.startswith('wc3-') and order_ref[4:].isdigit():
-        cash_id = Cash.objects.filter(pk=int(order_ref[4:]), gateway_transaction_id='') \
-            .values_list('pk', flat=True).first()     # a charge whose answer never came
-    if cash_id is None:
-        return {'status': 'ok'}
+        cash_id = Cash.objects.filter(pk=int(order_ref[4:]), gateway_transaction_id='', purpose=PAYSERVICE,
+                                      status__in=CHARGE_OUT).values_list('pk', flat=True).first()     # a charge whose answer never came
     state = verified.get('state', '')
+    if cash_id is None:
+        if state == 'succeeded':        # money at the processor and no record of it here: a fault somebody must see
+            logger.error('A confirmed card charge has no cash record here: transaction %s, order reference %s. Nothing was '
+                         'recorded. Find the charge at the card processor and record or refund it.', token, order_ref or 'none')
+        return {'status': 'ok'}
     verified = {**verified, 'token': token}
     if state == 'succeeded':
         record_outcome(cash_id, state='succeeded', txn=verified)
