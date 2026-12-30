@@ -39,6 +39,13 @@ ENDED = NEGATING | COMPLETING - {'complete', 'completed'}
 SENT_WHEN_RELEASED = ('invoice', 'quote')
 
 
+#: Where a person names the document's contact, as the form spells its controls (PartyContacts.tsx). A document made
+#: by choosing its customer shows that customer's attention name and email under bill_to and still has no contact of
+#: its own: only this choice, or the document it was made from, gives it one (party_fill.take_party_from).
+WHERE_THE_CONTACT_IS_CHOSEN = ('Open it, press "contacts ▾" beside bill_to, and press "contact" beside the person it goes to: '
+                               'that fills contact_id')
+
+
 def held(document) -> str:
     """Why this document is not emailed now, or ''. The one answer for an Email report, the unsent list and an automatic
     email (notify_email.notify)."""
@@ -66,7 +73,7 @@ def email_document(ctx) -> Dict[str, Any]:
     if why:
         raise refusal(document, 'email_held_status', why)
     if not document.contact_id:
-        raise refusal(document, 'email_no_contact', 'it names no contact to send it to')
+        raise refusal(document, 'email_no_contact', f'it names no contact to send it to. {WHERE_THE_CONTACT_IS_CHOSEN}')
     if not service.contact_addresses(document.contact_id):
         raise refusal(document, 'email_no_address', 'its contact has no email address')
     letter = service.letter(document)
