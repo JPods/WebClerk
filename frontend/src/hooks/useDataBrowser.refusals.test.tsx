@@ -92,4 +92,14 @@ describe('the list pane says what the server refused', () => {
     expect(hook.result.current.records.length).toBe(2);
     expect(hook.result.current.selectedId).toBe(5);
   });
+
+  it("a refused Save in the field grid shows the server's sentence, and the edit stays unsaved", async () => {
+    api.saveRecord.mockRejectedValue(refusal);
+    const hook = await browserWithRow5();
+    act(() => { hook.result.current.updateField('status', 'void'); });
+    await act(async () => { await hook.result.current.handleSaveRecord(); });
+    expect(api.saveRecord).toHaveBeenCalledTimes(1);
+    expect(toasts()).toEqual([{ message: `Save failed: ${SENTENCE}`, type: 'error' }]);
+    expect(hook.result.current.isDirty).toBe(true);
+  });
 });

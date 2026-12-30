@@ -1325,11 +1325,12 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         setSelectedRecord(loadedRecordRef.current);
       }
     } catch (e) {
-      // Surface server-side validation errors
-      const msg = errMsg(e, 'Save failed');
+      // The server's own sentence, as the form's save shows a refusal. The edit stays on screen, unsaved.
+      const msg = refusalMessage(e);
       dbLog.error('handleSaveRecord:failed', { model: selectedModel, error: msg });
+      dispatch(showToast({ message: `Save failed: ${msg}`, type: 'error' }));
     }
-  }, [selectedModel, selectedRecord, fieldBehaviors, visibleDetailFields, fetchRecords]);
+  }, [selectedModel, selectedRecord, fieldBehaviors, visibleDetailFields, fetchRecords, dispatch]);
 
   // Delete record — doSafeSelect: auto-select adjacent record after delete
   const handleDeleteRecord = useCallback(async () => {
