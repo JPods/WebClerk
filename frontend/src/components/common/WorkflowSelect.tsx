@@ -144,11 +144,14 @@ export const hasComments = (r: { comments?: unknown } | null | undefined): boole
 };
 
 /** Workflow, Clone on a document (Bill, 2026-12-30, Q885 and Q891): the person is told what the copy's lines will
- *  be and asked whether the comments go along; the server does as answered, the same for every role. */
+ *  be and asked whether the comments go along; the server does as answered, the same for every role. The copy's
+ *  header is a new document's for that customer (Bill, 2026-12-30: "in other respects is the sames as manually
+ *  entering the lines in a new transaction record"). */
 const cloneOf = (model: string): Pick<ActionDef, 'command' | 'confirm' | 'yesNo' | 'done' | 'params'> => ({
   command: 'clone',
-  confirm: `Copy this ${model}? The copy is a new ${model} at status planned. Its lines are set at today's costs and `
-    + "prices, and each line's discount is kept.",
+  confirm: `Copy this ${model}? The copy is a new ${model} at status planned, for the same customer. Its lines are set `
+    + "at today's costs and prices, and each line's discount is kept. Everything else is as on a new "
+    + `${model} for this customer today: its terms, price level, tax, addresses, contact and dates are not this one's.`,
   yesNo: { field: 'include_comments', when: hasComments,
     words: `Copy the comments of this ${model} to the new one as well?\n\nOK: the comments are copied.\nCancel: the copy is made without them.` },
   done: cloneDone,

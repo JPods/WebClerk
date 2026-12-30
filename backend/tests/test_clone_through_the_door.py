@@ -49,7 +49,9 @@ def test_a_clone_is_a_fresh_document_with_its_lines_through_the_door(order):
     result = response.json()['data']['result']
     from apps.transactions.models import Order
     copy = Order.objects.get(pk=result['clone_id'])
-    assert copy.pk != o.pk and copy.customer_id == o.customer_id and copy.terms == 'N30'
+    # Who it is for comes along; its terms are what a new order for that customer gets, not the source's N30
+    # (Bill, 2026-12-30; tests/test_clone_header_as_entered.py). This customer has none, nor has the company here.
+    assert copy.pk != o.pk and copy.customer_id == o.customer_id and not copy.terms
     assert copy.status == 'planned' and copy.dt_journaled == 0 and not copy.parent_id
     from apps.transactions.services.validate_status import TRANSITIONS
     assert 'released' in TRANSITIONS['order'][copy.status]                 # its lifecycle goes on from there
@@ -66,17 +68,20 @@ def test_a_clone_is_a_fresh_document_with_its_lines_through_the_door(order):
 
 
 def test_what_the_role_may_not_write_is_named_not_copied(order):
+    """A document's header now takes only who it is for from its source, so the case is the document's own discount,
+    which a role that may not write allocations does not get, and is told."""
     from tests.test_order_commands import _grant
+    from apps.transactions.models import Order
     o, _item = order
+    Order.objects.filter(pk=o.pk).update(allocations={'discount_percent': 5.0})
     _grant('order', 'sales', {'view': ['@all'], 'edit': ['customer_id', 'status', 'terms'],
                               'scope': {}, 'create': True})
     response = _client('sales').post(f'/wcapi/order/{o.pk}/clone/', {'include_children': False}, format='json')
     assert response.status_code == 200, response.content
     result = response.json()['data']['result']
-    from apps.transactions.models import Order
     copy = Order.objects.get(pk=result['clone_id'])
-    assert copy.customer_id == o.customer_id and copy.terms == 'N30'
-    assert result['not_saved']                                             # named, not silent
+    assert copy.customer_id == o.customer_id and not (copy.allocations or {}).get('discount_percent')
+    assert result['not_saved'] == ['allocations.discount_percent']         # named, not silent
 
 
 def test_a_clone_needs_the_create_right_and_leaves_nothing_when_refused(order):
@@ -211,7 +216,8 @@ def test_an_owner_clones_an_order_that_holds_what_the_door_gives_every_order(ord
     response = client.post(f'/wcapi/order/{o.pk}/clone/', {}, format='json')
     assert response.status_code == 200, response.content
     copy = Order.objects.get(pk=response.json()['data']['result']['clone_id'])
-    assert copy.shipping['ship_to']['company'] == 'Clone Co' and copy.lines.count() == 1
+    # It is made, with its line. Its shipping is a new order's, not the source's (Bill, 2026-12-30).
+    assert copy.lines.count() == 1 and (copy.shipping or {}).get('ship_to', {}).get('company') != 'Clone Co'
 
 
 def test_a_superuser_saves_with_its_lines_what_it_saves_without_them(order):

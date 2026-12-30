@@ -162,7 +162,7 @@ def _entered_today(actor, doc, item, model_key):
         return float(price_answer(actor, item.pk, customer_id=doc.customer_id, qty=qty, level=doc.price_level)['price'])
     held = {'item_id': item.pk, 'ida_item': item.ida, 'description': 'Widget, as the customer calls it'}
     return save_record(actor, {
-        'customer': doc.customer_id, 'terms': 'N30', 'finance': {'sales_tax_rate': 8.0}, 'lines': [
+        'customer': doc.customer_id, 'lines': [
             {'line_number': 10, 'item': dict(held), 'quantity': {'active': 3},
              'price': {'unit': priced(3), 'discount_percent': 10.0}, 'cost': {'discount_percent': 5.0}},
             {'line_number': 20, 'item': dict(held), 'quantity': {'active': 2}, 'price': {'unit': priced(2), 'discount_amount': 2.0}},
@@ -199,7 +199,8 @@ def test_a_copys_lines_are_what_the_same_lines_entered_today_are(role, model_key
     assert by_number[20].price['discount_amount'] == 2.0
     assert by_number[10].totals['amount'] == 32.4               # 3 at 12.00 less 10%
     assert by_number[20].totals['amount'] == 22.0               # 2 at 12.00 less 2.00
-    assert by_number[10].totals['tax'] == 2.59                  # 8% of 32.40, worked out again
+    # The tax is the customer's today, not the 8% typed on the source (tests/test_clone_header_as_entered.py).
+    assert by_number[10].totals['tax'] == fresh.lines.get(line_number=10).totals['tax'] != 2.59
     assert by_number[30].price['unit'] == 25.0                  # a charge with no item is what was typed
     # What the person typed on the line goes with it.
     assert by_number[10].item['description'] == 'Widget, as the customer calls it' and by_number[10].quantity['active'] == 3

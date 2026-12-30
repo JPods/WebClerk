@@ -13,6 +13,17 @@ write; anything it does not take is named in "Not saved". All in one transaction
 leaves no empty record behind, and a copy that would lack a required value is refused with what
 is missing rather than saved half-made.
 
+The header of a quote, order, invoice or purchase (Bill, 2026-12-30: "Clones copy line items with
+discounts, but in other respects is the sames as manually entering the lines in a new transaction
+record. Price_point is set by the customer's."): the copy takes from its source who it is for (the
+customer, the vendor) and the document's own discount, and nothing else. The rest is what the save
+of a new document gives when its customer or vendor is chosen (party_fill.take_party, the one fill
+entry uses): terms, price level, source, addresses, emails, phones, attention, tax, the customer's
+own defaults, its primary contact; and what a new record starts with (dates, purpose, shipping).
+So the copy's price level is the customer's today, whatever the source carried, and its lines are
+priced at it. A work order and an Action name no customer or vendor to fill from, and are copied
+whole as before.
+
 Comments: the caller says (``include_comments``; the screen asks the person). True: the copy
 carries the source's comments, every channel, with who wrote each and when, whatever the caller's
 role (they are the server's copy, not the caller's typing). Anything else: none. A caller that does
@@ -73,7 +84,7 @@ COUNTED = {
 }
 #: What a line copy carries: what a person enters on a line. The rest (physical, dimensions,
 #: totals) the line derives from its item and its document, as a new line does.
-LINE_COPY = ('item', 'item_fk_id', 'quantity', 'price', 'cost', 'tax', 'line_type', 'price_level',
+LINE_COPY = ('item', 'item_fk_id', 'quantity', 'price', 'cost', 'tax', 'line_type',
              'line_number', 'refs', 'assigned_to_id')
 #: A line's discount, on its price and on its cost: kept on the copy (Bill, Q891).
 DISCOUNT = ('discount_percent', 'discount_amount')
@@ -85,10 +96,18 @@ RATE_KEPT = (*DISCOUNT, 'precision')
 #: order~complete took off it (put back: the copy's quantity is the one that was entered), and
 #: the lock on its rates (the copy's rates are today's).
 QUANTITY_LEFT = ('remaining', 'is_complete', 'cancel', 'is_fixed')
+#: The documents whose copy has the header of one entered today (the module doc), and all a copy's
+#: header takes from its source: who it is for, and the discount on the whole document (Q891: "keep
+#: the discount"; a document's shipping and other charges are not a discount, and are not kept).
+ENTERED = ('quote', 'order', 'invoice', 'purchase')
+PARTIES = ('customer_id', 'vendor_id')
 #: The body's key for the comments (clone_command).
 INCLUDE_COMMENTS = 'include_comments'
 #: What the copy's answer says of its lines' figures.
 TODAYS_FIGURES = "The copy's lines are at today's costs and prices. Each line's discount was kept; remove it on the line if it is not wanted."
+#: And of its header, on a document that names a customer or vendor (ENTERED).
+TODAYS_HEADER = ('Everything else is as on a new {model} for this {party} today: its terms, price level, tax, '
+                 'addresses, contact and dates are not the source\'s.')
 
 
 def first_status(model_key: str):
@@ -278,6 +297,17 @@ def _comments_of(source) -> Dict[str, Any]:
     return {channel: said for channel, said in kept.items() if said not in (None, '', [], {})}
 
 
+def _header_as_entered(model_cls, behaviour, values: dict) -> dict:
+    """Of the source's header, what the copy of an ENTERED document takes: who it is for, the document's own
+    discount, and any value without which the record cannot be made. The save fills the rest (the module doc)."""
+    kept = {k: v for k, v in values.items() if k in PARTIES or k in _required(model_cls, behaviour)}
+    held = values.get('allocations') if isinstance(values.get('allocations'), dict) else {}
+    discount = {k: held[k] for k in DISCOUNT if held.get(k) not in (None, '', 0, 0.0)}
+    if discount:
+        kept['allocations'] = discount
+    return kept
+
+
 def clone(actor, model_key: str, source, include_children: bool = True,
           include_comments: bool = False) -> Dict[str, Any]:
     """Make the copy through the door as `actor`; one transaction (see the module doc)."""
@@ -290,6 +320,8 @@ def clone(actor, model_key: str, source, include_children: bool = True,
     behaviour = behaviour_for(model_key)
     values = _values(source, SKIP_FIELDS)
     _fresh_commission(values)
+    if model_key in ENTERED:
+        values = _header_as_entered(model_cls, behaviour, values)
     # A document starts where its lifecycle starts (validate_status.TRANSITIONS: 'planned'); a list's
     # first entry ('draft' in the bundles) is a status no transition leads out of (2026-11-30).
     status = getattr(model_cls, 'STATUS_PLANNED', None) or first_status(model_key)
@@ -386,7 +418,10 @@ def clone(actor, model_key: str, source, include_children: bool = True,
             'lines_cloned': obj.lines.count() if lines else 0, 'repriced': repriced,
             'comments_cloned': sum(len(said_there) for said_there in comments.values() if isinstance(said_there, list)),
             'not_saved': sorted(not_saved),
-            'messages': [*(m for m in said if isinstance(m, str)), *([TODAYS_FIGURES] if lines else [])]}
+            'messages': [*(m for m in said if isinstance(m, str)), *([TODAYS_FIGURES] if lines else []),
+                         *([TODAYS_HEADER.format(model=model_key, party='vendor' if getattr(obj, 'vendor_id', None)
+                                                 and not getattr(obj, 'customer_id', None) else 'customer')]
+                           if model_key in ENTERED else [])]}
 
 
 def clone_command(ctx) -> Dict[str, Any]:
