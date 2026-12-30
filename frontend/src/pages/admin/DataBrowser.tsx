@@ -9,6 +9,7 @@ import type { DraftGetter } from '../../hooks/useFormDraft';
 import { useDispatch } from 'react-redux';
 import { showToast } from '../../store/slices/toastSlice';
 import { ADJUSTMENT_LIST } from './adjustmentList';
+import { askTwice } from '@/utils/askTwice';
 import { EMAIL_DOCUMENTS, actsOnSelection, runOnSelection } from './reportOnSelection';
 import { labelsOf, onSelection } from './onSelection';
 import { pickedOne, readPrintedList } from './printedList';
@@ -800,9 +801,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
           {db.selectedRowIds.size > 0 && <ToolbarIcon action={TB.deleteSelection} danger title="Delete Selected" onClick={async () => {
             const ids = Array.from(db.selectedRowIds);
             const n = ids.length;
-            if (n > 0
-              && confirm(`Delete ${n} selected ${db.modelLabel} records?`)
-              && confirm(`CONFIRM: Permanently delete ${n} records. This cannot be undone.`)) {
+            if (n > 0 && askTwice(`${n} selected ${db.modelLabel} records`, `${n} records`)) {
               const { deleteRecord: dr } = await import('@/api/wcapi');
               // How many went, and each one the server refused with its own sentence (a journalized invoice says how it is reversed).
               await onSelection(ids, labelsOf(db.records), 'deleted', (rid) => dr(db.selectedModel, rid), (toast) => dispatch(showToast(toast)));

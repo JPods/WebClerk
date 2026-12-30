@@ -94,3 +94,49 @@ describe('DetailToolbar: a report that acts on a selection is run on the open re
     ask.mockRestore();
   });
 });
+
+describe('DetailToolbar delete on a record\'s own page', () => {
+  const cancel = () => screen.queryByTitle(/^Cancel \/ Close Record/);
+  const held = () => screen.queryByTitle('Delete Record (release ⌘ for Cancel)');
+  const hold = () => fireEvent.keyDown(window, { key: 'Meta', metaKey: true });
+
+  it('holding ⌘ turns Cancel into Delete, which asks twice and then deletes', () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const [onDelete, onClose] = [vi.fn(), vi.fn()];
+    render(<DetailToolbar modelName="invoice" data={{ id: 5, ida: '1005' }} isEditing={false} canEdit={false} onClose={onClose} onDelete={onDelete} />);
+    expect(cancel()!.getAttribute('title')).toBe('Cancel / Close Record (hold ⌘ to delete)');
+    hold();
+    fireEvent.click(held()!);
+    expect(ask.mock.calls.map(([q]) => q)).toEqual(['Delete invoice 1005?', 'CONFIRM: Permanently delete invoice 1005. This cannot be undone.']);
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyUp(window, { key: 'Meta', metaKey: false });
+    expect(held()).toBeNull();
+    ask.mockRestore();
+  });
+
+  it('a no to either question deletes nothing', () => {
+    const onDelete = vi.fn();
+    render(<DetailToolbar modelName="invoice" data={{ id: 5, ida: '1005' }} isEditing={false} onClose={vi.fn()} onDelete={onDelete} />);
+    const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(true).mockReturnValueOnce(false);
+    fireEvent.click(screen.getByTitle('Delete Record'));
+    expect(ask).toHaveBeenCalledTimes(2);
+    ask.mockReset().mockReturnValue(false);
+    fireEvent.click(screen.getByTitle('Delete Record'));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(onDelete).not.toHaveBeenCalled();
+    ask.mockRestore();
+  });
+
+  it('promises no delete to a person who is handed none', () => {
+    render(<DetailToolbar modelName="invoice" data={{ id: 5 }} isEditing={false} onClose={vi.fn()} />);
+    expect(cancel()!.getAttribute('title')).toBe('Cancel / Close Record');
+    hold();
+    expect(held()).toBeNull();
+    expect(screen.queryByTitle('Delete Record')).toBeNull();
+    cleanup();
+    render(<DetailToolbar modelName="invoice" data={{ id: 5 }} isEditing={false} canDelete={false} onClose={vi.fn()} onDelete={vi.fn()} />);
+    expect(cancel()!.getAttribute('title')).toBe('Cancel / Close Record');
+    expect(screen.queryByTitle('Delete Record')).toBeNull();
+  });
+});
