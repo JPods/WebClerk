@@ -100,6 +100,9 @@ def refuse_posted_delete(sender, instance, **kwargs):
             continue    # a line not yet received may leave a partly received receipt
         if why:
             raise JournalizedDeleteRefused(record, why)
+    # A line that may go gives up its serial numbers as it goes (Bill, Q860; line_serials: the one rule).
+    from apps.transactions.services import line_serials
+    line_serials.leave_with(instance)
 
 
 def connect():

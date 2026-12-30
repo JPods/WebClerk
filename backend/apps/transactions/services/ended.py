@@ -229,12 +229,9 @@ def _line_that_stays(document, line) -> str:
                 if line.events else '')
     put = {}
     if kind == 'receipt':
-        moved_on = line_serials.stuck(line, 'receipt_line') if _number(line.quantity) > 0 else []
+        moved_on = line_serials.stuck_says(line, 'receipt_line') if _number(line.quantity) > 0 else ''
         if moved_on:
-            units = ', '.join(f'{unit.serial_ida} ({unit.status})' for unit in moved_on)
-            return (f'serial number{"s" if len(moved_on) > 1 else ""} {units} moved on after this receipt received '
-                    f'{"them" if len(moved_on) > 1 else "it"}, so {"they" if len(moved_on) > 1 else "it"} cannot be taken off it. Keep this '
-                    f'receipt, and correct the stock with an inventory adjustment (a count workorder).')
+            return moved_on
         restated = inventory_adjustment.gave_new_cost(line) if _number(line.quantity) > 0 else ''
         if restated:
             return restated
