@@ -231,22 +231,29 @@ def get_rep_commission_config(rep_id: int) -> dict:
 
 
 def get_customer_rep_ids(customer_id: int) -> list[int]:
-    """Get rep IDs assigned to a customer.
-
-    Looks in customer.refs.links.reps or customer.relations for rep assignments.
-    """
-    try:
-        OrgBase = dj_apps.get_model('orgs', 'OrgBase')
-        customer = OrgBase.objects.get(pk=customer_id)
-        refs = customer.refs or {}
-        links = refs.get('links', {})
-        rep_links = links.get('reps', [])
-        if isinstance(rep_links, list):
-            return [r.get('id') or r.get('rep_id') for r in rep_links if isinstance(r, dict)]
-        relations = customer.relations or {}
-        return relations.get('rep_ids', [])
-    except Exception:
+    """The reps a customer's sales pay: the several that share them (``refs.links.reps``, which a bundle or the API
+    writes), or else the one rep the customer form assigns (``rep_id``)."""
+    OrgBase = dj_apps.get_model('orgs', 'OrgBase')
+    customer = OrgBase.objects.filter(pk=customer_id).values('refs', 'rep_id').first()
+    if customer is None:
         return []
+    shared = ((customer['refs'] or {}).get('links') or {}).get('reps')
+    ids = [r.get('id') or r.get('rep_id') for r in shared if isinstance(r, dict)] if isinstance(shared, list) else []
+    return [i for i in ids if i] or ([customer['rep_id']] if customer['rep_id'] else [])
+
+
+def document_rep_ids(header) -> list[int]:
+    """The reps a quote, order or invoice pays (defect 22 of the browser walk, 2026-12-30: no screen put a rep on
+    a line). Reps that share the customer's sales (``refs.links.reps``) stand as before. Otherwise the rep the
+    document names, ``rep_id``, "the rep credited with this document": it starts as the customer's own
+    (defaults.ORG_DEFAULT_FIELDS) and a person may change it on the form. Otherwise the customer's ``rep_id``."""
+    OrgBase = dj_apps.get_model('orgs', 'OrgBase')
+    refs = OrgBase.objects.filter(pk=header.customer_id).values_list('refs', flat=True).first() or {}
+    if isinstance((refs.get('links') or {}).get('reps'), list) and refs['links']['reps']:
+        return get_customer_rep_ids(header.customer_id)
+    if getattr(header, 'rep_id', None):
+        return [header.rep_id]
+    return get_customer_rep_ids(header.customer_id)
 
 
 def calculate_line_commission(
@@ -359,7 +366,7 @@ def populate_transaction_commission(actor, transaction_id: int, model_name: str)
                       f'{model_name.capitalize()} {header.ida or header.pk} names no customer, so it has no reps.')
 
     OrgBase = dj_apps.get_model('orgs', 'OrgBase')
-    rep_ids = list(dict.fromkeys(int(r) for r in get_customer_rep_ids(header.customer_id) if r))
+    rep_ids = list(dict.fromkeys(int(r) for r in document_rep_ids(header) if r))
     rep_configs = [
         # Several reps share evenly until someone says otherwise.
         {**get_rep_commission_config(rep.pk), 'rep_id': rep.pk, 'rep_ida': rep.ida, 'name': rep.company,
@@ -415,7 +422,26 @@ def populate_commission(ctx) -> dict:
                       'commission.any_staff_may_populate opens it to every employee.')
     out = populate_transaction_commission(actor, ctx.obj.pk, ctx.model_key)
     ctx.obj.refresh_from_db()
-    return {**out, 'reps': ctx.obj.commission.get('reps') or []}
+    carried = any((line.commission or {}).get('reps') for line in ctx.obj.lines.all())
+    return {**out, 'reps': ctx.obj.commission.get('reps') or [], 'populated': carried,
+            'messages': _what_was_set(ctx.obj, ctx.model_key, out, carried)}
+
+
+def _what_was_set(header, model_name: str, out: dict, carried: bool) -> list:
+    """What Populate Commission did, in words: who is owed what, or why nothing was set and where that is put right."""
+    name = f'{model_name} {header.ida or header.pk}'
+    if not out['reps']:
+        return [f'No commission was set: {name} names no rep, and its customer has none. Choose the rep in rep_id '
+                f'on this {model_name} (or on the customer, for every document of theirs), save, and choose '
+                f'Workflow, Populate Commission again.']
+    if not carried:
+        who = ', '.join(rep['name'] or f"rep {rep['rep_id']}" for rep in out['reps'])
+        return [f'No commission was set on {name}: the commission rate of {who} is 0, or no line has an amount. '
+                f"The rate is on the rep's own record, financial.rep.commissions.rate_pct; a line's rate can also "
+                f'be typed in comm% (the C button above the lines).']
+    owed = ', '.join(f"{rep.get('name') or rep.get('rep_id')} {_dec(rep.get('amount')):.2f}"
+                     for rep in (header.commission or {}).get('reps') or [])
+    return [f'Commission on {name}: {owed}']
 
 
 def is_credit_memo(invoice) -> bool:
@@ -459,7 +485,7 @@ def register() -> None:
     from apps.core.services import access
     from apps.core.services.verbs import register_command
     for model_key in POPULATED:
-        register_command(model_key, 'populate_commission', populate_commission, says=('lines_updated',),
+        register_command(model_key, 'populate_commission', populate_commission, says=('lines_updated', 'populated', 'messages'),
                          roles=access.EMPLOYEE_ROLES, shows={'header_total': 'commission.total', 'reps': 'commission.reps'})
 
 

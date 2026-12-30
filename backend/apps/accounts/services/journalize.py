@@ -546,12 +546,12 @@ def journalize_invoice(invoice_id: int) -> dict:
         posting_list.extend(commission_result.get('entries', []))
 
     result = {'created': created, 'postings': posting_list, 'invoice_ida': invoice.ida}
-    from apps.transactions.services.pricing.commission_compute import get_customer_rep_ids, is_credit_memo
+    from apps.transactions.services.pricing.commission_compute import document_rep_ids, is_credit_memo
     if not comm.get('reps') and is_credit_memo(invoice) and invoice.customer_id:
         # A credit memo takes back the commission its own lines carry: it has no pointer to the invoice it credits.
         # It takes reps when it is made (Q876: from the invoice it copies, or its customer's), so one with none is
         # one a person took them off, or one made before that rule.
-        if any(get_customer_rep_ids(invoice.customer_id)):
+        if any(document_rep_ids(invoice)):
             result['messages'] = [
                 f'Credit memo {invoice.ida or invoice.pk} carries no commission, so no commission was taken back from '
                 f"this customer's rep. If the invoice it credits paid one: unjournalize this memo with the reason, run "

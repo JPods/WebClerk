@@ -169,6 +169,20 @@ export function cloneDone(r: any): string {
   return `Copied: this is the copy, ${copy}` + (count ? `, with the ${count === 1 ? 'comment' : `${count} comments`}` : '');
 }
 
+/** quote|order|invoice~populate_commission (commission_compute.populate_commission): sets each line's commission from
+ *  the rep the document names in rep_id, or its customer's. The server's refusals and the comm% column name it, and
+ *  no screen offered it (walk-through defect 22, 2026-12-30). Accounting and an admin, as the server gates it as
+ *  shipped (Q566); not on a journalized document, whose commission is posted. */
+const populateCommission = (model: string): ActionDef => ({
+  key: 'populate_commission', label: 'Populate Commission', command: 'populate_commission', saveFirst: true, reload: true,
+  when: (r, user) => !r?.dt_journaled && isAccountingLogin(user),
+  confirm: `Set the commission of this ${model} from its rep? Each line takes the rep in rep_id (or the customer's) `
+    + "at the rep's rate. A rate typed on a line by hand is kept.",
+  done: (result) => (result?.populated ? 'Commission populated' : 'No commission was populated'),
+  isWarning: (result) => !result?.populated,
+  params: () => ({}),
+});
+
 export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
   // package~void_label (fulfillment/packages.py; Bill, Q872): the way out the server names, "open the package and
   // choose Workflow, Void label", for a package whose carrier label stands (requested or bought) and for the invoice
@@ -217,6 +231,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     // sends the count the person saw (OrderOpenLinesDialog; Bill, 2026-11-29).
     { key: 'complete_order', label: 'Complete', command: 'complete', reload: true, edits: true,
       params: () => ({}) },
+    populateCommission('order'),
     { key: 'clone_record', label: 'Clone', needs: ['order', 'create'], edits: true, ...cloneOf('order') },
     ...lockAndUnlock('order'),
   ],
@@ -240,6 +255,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
         + 'quantities, at the prices and discounts this invoice charged. Check its quantities, then release and journalize it.',
       done: (result) => `Credit memo ${result?.invoice_ida || `#${result?.invoice_id}`} made: this is it`,
       params: () => ({}) },
+    populateCommission('invoice'),
     { key: 'clone_record', label: 'Clone', when: (r) => !isCreditMemo(r), ...cloneOf('invoice') },
     ...lockAndUnlock('invoice'),
     unjournalize('invoice'),
@@ -258,6 +274,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'to_invoice', label: 'To Invoice', command: 'to_invoice', needs: ['invoice', 'create'], edits: true,
       confirm: 'Post directly to invoice (over-the-counter)?',
       params: () => ({}) },
+    populateCommission('quote'),
     { key: 'clone_record', label: 'Clone', needs: ['quote', 'create'], edits: true, ...cloneOf('quote') },
     ...lockAndUnlock('quote'),
   ],
