@@ -14,7 +14,7 @@ vi.mock('../context/SidebarContext', () => ({
   useSidebar: () => ({ isExpanded: true, isMobileOpen: false, isHovered: false, isVisible: true, setIsHovered: vi.fn(), toggleVisibility: vi.fn() }),
 }));
 vi.mock('@/utils/contactUI', () => ({
-  getUI: (key: string, fallback: unknown) => (key === 'navbar.dashboards' ? ['adjust', 'journalize'] : fallback),
+  getUI: (key: string) => (key === 'navbar.dashboards' ? ['adjust', 'journalize'] : ['order']),
   setUI: vi.fn(),
 }));
 vi.mock('../store/hooks', () => ({ useAppSelector: (pick: (s: unknown) => unknown) => pick({ auth: { user: { id: 1, role: 'warehouse' } } }) }));

@@ -33,9 +33,11 @@ DEFAULT_UI_CONFIG = {
     },
     "navbar": {
         "models": ["quote", "order", "invoice", "purchase", "action"],
+        # What a person who has saved no menu is shown. The browser's own copy (frontend/src/utils/contactUI.ts)
+        # is the same list, held to it by a test: this answer replaces it as soon as it is read.
         "dashboards": [
             "dashboard", "products", "transactions", "orgs",
-            "administration", "alice", "kanban", "gantt",
+            "administration", "alice", "kanban", "gantt", "timesheet", "adjust",
             "databrowser", "json",
         ],
     },

@@ -31,7 +31,7 @@ const DEFAULTS: Record<string, any> = {
     models: ['quote', 'order', 'invoice', 'purchase', 'action'],
     dashboards: [
       'dashboard', 'products', 'transactions', 'orgs',
-      'administration', 'alice', 'kanban', 'gantt', 'timesheet',
+      'administration', 'alice', 'kanban', 'gantt', 'timesheet', 'adjust',
       'databrowser', 'json',
     ],
   },
