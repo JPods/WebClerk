@@ -85,6 +85,7 @@ NUMBERS = frozenset((
     'line_increment', 'line_number', 'burndown', 'profit_velocity', 'impact', 'plan', 'attempts', 'linkage',
     # envelopes
     'short',                                     # events.consumed.short: sold before its stock came
+    'change',                                    # adjustment.change: stock to add or take off, in place of new_quantity
     'taxable', 'recorded', 'claimed', 'difference', 'consume', 'created', 'places', 'depth', 'build', 'active', 'remaining', 'on_hand', 'on_in', 'on_po', 'on_qt', 'on_so', 'on_wo', 'on_rc',
     # a checklist, its rounds and its signoff
     'round', 'corrects', 'answered', 'open', 'pass_threshold', 'image_max',

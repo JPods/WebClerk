@@ -129,7 +129,7 @@ def test_the_planned_count_is_information_beside_the_refusals(admin):
 # ── what does block, and only this ──
 
 EXPECTED = {'no-journal': journal_blocks.KINDS, 'signoff-request': journal_blocks.KINDS,
-            'void': ('invoice', 'cash'), 'delete': ('invoice', 'cash'), 'canceled': ('invoice', 'cash'), 'on-hold': ('invoice', 'cash'),
+            'void': ('invoice', 'cash'), 'delete': ('invoice', 'cash'), 'canceled': ('invoice', 'cash'), 'on-hold': journal_blocks.KINDS,      # Bill, Q873: on-hold and no-journal hold all four
             'consigned': ('invoice',), 'deferred': ('invoice',), 'failed': ('cash',)}
 
 
