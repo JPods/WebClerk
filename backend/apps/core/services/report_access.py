@@ -10,7 +10,9 @@ id. Now, for every role:
   config.reports.rep_single_record — report idas, which a rename does not change. Unset, it is
   the company's Order Confirmation (the report whose config.template is order_confirmation); an
   empty list means none (Bill: "They will need to adjust it if they have reps to at least print
-  individual order confirmations").
+  individual order confirmations");
+- the Balance Check (services/balance_report.py) is accounting's, an admin's and a superuser's (Q868), whatever
+  record the list has selected.
 """
 from __future__ import annotations
 
@@ -47,6 +49,9 @@ def refusal(actor, report, model: str, record_id) -> Optional[Tuple[int, str, st
     if role is None or role in access.PORTAL_ROLES:
         return (403, 'staff_required', 'Reports are printed by company staff. Your own documents are on '
                 'your portal page, under Files.')
+    from apps.core.services import balance_report
+    if balance_report.is_this(report):                  # of the whole books, for the roles it names; no record narrows it
+        return balance_report.refusal(actor)
     if record_id:
         from apps.core.services.record_serialize import visible_queryset
         try:

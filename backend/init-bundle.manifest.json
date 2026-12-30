@@ -1,18 +1,18 @@
 {
  "package": "new",
  "what": "What every new installation starts from. No company, person or transaction is in it.",
- "version": 38,
- "commit": "b420c129051ab1f8b4f90959370cae9caa24263c",
- "dt_packed": "2026-12-29T19:21:24Z",
+ "version": 39,
+ "commit": "ec4c56ea03c06bdb247740076c1ed74e9e329709",
+ "dt_packed": "2026-12-30T01:14:27Z",
  "files": {
   "init-bundle.json": {
-   "sha256": "e956ebade7279a03f8196892390baae04ce7a46c20fe93b4448f5e0a11f4cce0",
-   "bytes": 3722708
+   "sha256": "96b85dc36389a20e3d70c5250949cec72c9c376dc9437e51e4bad9a839f801f1",
+   "bytes": 3725743
   }
  },
  "counts": {
   "accounts.Currency": 10,
-  "core.Report": 120,
+  "core.Report": 121,
   "core.Setting": 99
  },
  "settings": {
@@ -214,6 +214,7 @@
    "MVP-REQUISITION",
    "MVP-STATEMENT",
    "MVP-WORK-ORDER",
+   "RPT-BALANCE-CHECK",
    "RPT-CONTACT-INACTIVE",
    "RPT-CONTACT-INTRO",
    "RPT-CONTACT-LABEL",

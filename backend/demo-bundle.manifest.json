@@ -1,13 +1,13 @@
 {
  "package": "demo-baseline",
  "what": "SAMPLE DATA: an invented company, its people, items and transactions, for training. Not real.",
- "version": 34,
- "commit": "b420c129051ab1f8b4f90959370cae9caa24263c",
- "dt_packed": "2026-12-29T19:21:25Z",
+ "version": 35,
+ "commit": "ec4c56ea03c06bdb247740076c1ed74e9e329709",
+ "dt_packed": "2026-12-30T01:14:27Z",
  "files": {
   "demo-bundle.json": {
-   "sha256": "c7bbcbe4d1b0b8d2004a36d98a1c14747f31a59ae52515570497fae4a1e6aa12",
-   "bytes": 11650195
+   "sha256": "e95525491b3c876f24bf064f65afa46110eeb5066000044db1e5f03f3409beba",
+   "bytes": 11654012
   }
  },
  "counts": {
@@ -21,7 +21,7 @@
   "communications.Touch": 47,
   "core.Contact": 62,
   "core.Pending": 263,
-  "core.Report": 137,
+  "core.Report": 138,
   "core.Setting": 84,
   "docs.Tag": 10,
   "orgs.OrgBase": 24,
@@ -244,6 +244,7 @@
    "MVP-REQUISITION",
    "MVP-STATEMENT",
    "MVP-WORK-ORDER",
+   "RPT-BALANCE-CHECK",
    "RPT-CONTACT-INACTIVE",
    "RPT-CONTACT-INTRO",
    "RPT-CONTACT-LABEL",

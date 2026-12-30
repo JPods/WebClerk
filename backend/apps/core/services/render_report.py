@@ -1566,6 +1566,14 @@ def render_report(
     category = report_def.category or "report"
     company = _get_company_info()
 
+    # A report whose page its own code reads and draws, for the roles it names: the Balance Check
+    # (balance_report.py). It is of no one record and takes no sample: the id and filters do not narrow it.
+    from apps.core.services import balance_report
+    if balance_report.is_this(report_def):
+        html, found = balance_report.own_page(actor, company)
+        return _as_asked(html, fmt, report_name, None,
+                         {"report": report_def, "model": effective_model, "count": found, "ids": []})
+
     # 2) Load data — use sample_data if provided (parade onboarding)
     template_key = _resolve_template_key(report_name, report_data, category)
 
@@ -1621,6 +1629,11 @@ def render_report(
     else:
         html = _template_generic(data, company, report_name)
 
+    return _as_asked(html, fmt, report_name, record_id, used)
+
+
+def _as_asked(html: str, fmt: str, report_name: str, record_id: Optional[int], used: Dict) -> Dict[str, Any]:
+    """The drawn page as the caller asked for it: HTML, or its PDF."""
     if fmt == "html":
         return {"html": html, "filename": _make_filename(report_name, record_id, "html"), "pages": 0, "used": used}
 
