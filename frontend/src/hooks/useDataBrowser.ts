@@ -18,6 +18,7 @@ import { useWindowPath } from '@/context/WindowPathContext';
 import { useWindowManagerSafe } from '@/context/WindowManagerContext';
 import { dbLog } from '@/utils/dbLog';
 import { changedFields } from '@/utils/changedFields';
+import { refusalMessage } from '@/hooks/useRecordForm';
 import {
   getModelNames,
   getModelDetail,
@@ -1333,8 +1334,17 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   // Delete record — doSafeSelect: auto-select adjacent record after delete
   const handleDeleteRecord = useCallback(async () => {
     if (!selectedModel || !selectedId) return;
-    if (!confirm(`Delete ${modelLabel} #${selectedId}? This cannot be undone.`)) return;
-    await deleteRecord(selectedModel, selectedId);
+    // Two confirmations, as every record delete has (and Delete Selected already had).
+    const named = `${modelLabel} ${records.find((r) => numId(r.id) === selectedId)?.ida || `#${selectedId}`}`;
+    if (!confirm(`Delete ${named}?`)) return;
+    if (!confirm(`CONFIRM: Permanently delete ${named}. This cannot be undone.`)) return;
+    try {
+      await deleteRecord(selectedModel, selectedId);
+    } catch (e) {
+      // The server's own sentence, as the form's save shows a refusal: a journalized document says how it is reversed.
+      dispatch(showToast({ message: `Not deleted: ${refusalMessage(e)}`, type: 'error' }));
+      return;
+    }
     const idx = records.findIndex((r) => numId(r.id) === selectedId);
     const filtered = records.filter((r) => numId(r.id) !== selectedId);
     setRecords(filtered);
@@ -1348,7 +1358,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
       setSelectedRecord(null);
       setSelectedId(null);
     }
-  }, [selectedModel, selectedId, modelLabel, records]);
+  }, [selectedModel, selectedId, modelLabel, records, dispatch]);
 
   // Protected layouts — never overwrite these
   const PROTECTED_VIEWS = ['alice_guess', 'alphabetical', 'alpha', 'best_guess', 'flat'];
