@@ -111,21 +111,37 @@ def test_level_ladder(role, seen):
     assert set(Item.objects.filter(q).values_list('security_level', flat=True)) == seen
 
 
+@pytest.mark.parametrize('role, reads_it', [
+    ('production', True), ('admin', True),
+    ('accounting', False), ('sales', False), ('warehouse', False), ('support', False), ('agent', False),
+    ('rep', False), ('vendor', False), ('customer', False),
+])
+def test_an_unpublished_item_is_read_by_production_and_admin(role, reads_it):
+    """One rule, where read access is decided (access.level_q for the model): Q889. No other model's rows at 0 are
+    opened by it."""
+    from apps.orgs.models import OrgBase
+    Item.objects.create(ida='UNPUB', name='x', security_level=0)
+    OrgBase.objects.create(company='Hidden Co', org_type='customer', security_level=0)
+    actor = Actor(user=_person(role))
+    assert Item.objects.filter(access.level_q(actor, 'item')).exists() is reads_it
+    assert OrgBase.objects.filter(access.level_q(actor, 'customer')).exists() is (role == 'admin')
+    assert Item.objects.filter(access.level_q(actor)).exists() is (role == 'admin')
+
+
 def test_a_login_with_no_role_sees_nothing():
     Item.objects.create(ida='LVL-NR', name='x', security_level=1)
     assert not Item.objects.filter(access.level_q(Actor(user=_person('user')))).exists()
 
 
 def test_new_records_start_where_bill_ruled():
-    """Items start unpublished, at the company's own level (4: every employee opens one, no rep, customer or
-    visitor does); every other new record starts at 1 so its creator sees it (Bill, 2026-09-23). An item began at 0,
-    which only an admin reads, so the person who added one could not open it (browser pass m21, defect 2)."""
+    """Items start unpublished, at 0 (Bill, 2026-12-30, Q889: an item is "set to 0 when it is unpublished. Should be
+    viewable by production and admin"); every other new record starts at 1 so its creator sees it (Bill, 2026-09-23)."""
     from apps.core.services.door import Actor
     from apps.core.services.save import save_record
     admin = _person('admin', is_staff=True, is_superuser=True)
     item = save_record(Actor(user=admin), {'model_name': 'item', 'ida': 'NEW-I', 'name': 'n'})
     quote = save_record(Actor(user=admin), {'model_name': 'quote'})
-    assert Item.objects.get(pk=item.obj_id).security_level == 4
+    assert Item.objects.get(pk=item.obj_id).security_level == 0
     assert Quote.objects.get(pk=quote.obj_id).security_level == 1
 
 

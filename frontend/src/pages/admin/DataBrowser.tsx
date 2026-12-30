@@ -426,12 +426,14 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
     try {
       const { newRecord } = await import('@/api/wcapi');
       const made = await newRecord(db.selectedModel);
+      // Made, and not theirs to open until it is published: said, and nothing selected that would read "not found".
+      if (made?.not_published) { dispatch(showToast({ message: made.not_published, type: 'info' })); return; }
       if (made?.id) { db.fetchRecords(); db.setSelectedId(numId(made.id)); }
     } catch (err: any) {
       console.error('[AddRecord] error:', err);
       alert('Add failed: ' + (err?.message || JSON.stringify(err)));
     }
-  }, [mayAdd, db.selectedModel, db.fetchRecords, db.setSelectedId]);
+  }, [mayAdd, db.selectedModel, db.fetchRecords, db.setSelectedId, dispatch]);
 
   // Keyboard shortcuts
   React.useEffect(() => {

@@ -299,7 +299,8 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
     return <div className="flex items-center justify-center py-20 text-slate-400">{layoutError}</div>;
   }
   if (!data || !activeLayout) {
-    return <div className="flex items-center justify-center py-20 text-slate-400">Record not found</div>;
+    // The server's own sentence when the record is there and not yet this person's to open (an unpublished item).
+    return <div className="flex items-center justify-center py-20 px-6 text-center text-slate-400" data-wc="record-not-found">{form.notFoundWhy || 'Record not found'}</div>;
   }
 
   const commSpec = form.comm.spec;

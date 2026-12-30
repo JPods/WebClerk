@@ -92,7 +92,8 @@ def delete_record(actor: Actor, model_key: str, record_id, *,
         obj = model_cls.objects.select_for_update().filter(pk=obj.pk).first()
     if obj is None:
         if actor.is_guarded and visible_only:     # the save door's words: gone, or not one they may see
-            raise Refused(404, 'not_found', 'Record not found', 'Record not found')
+            from apps.core.services.record_serialize import unseen
+            raise unseen(actor, model_key, record_id)
         return DeleteResult(deleted=False, obj_id=record_id, model_key=model_key)
 
     if actor.is_guarded:

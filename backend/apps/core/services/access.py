@@ -216,6 +216,8 @@ def reads_openly(actor, name: str) -> bool:
 # 0 is hidden: an admin's and a superuser's only. It is the column default, so a row is given a level by
 # whoever makes it: the save door (new_record_level), or the model, for rows the server writes itself
 # (common.models.ServerWritten). Everyone else sees a record when 0 < security_level <= their ceiling.
+# One kind of record is made at 0 on purpose: a published model's (an item), which is unpublished there and
+# read by UNPUBLISHED_READERS as well (level_q).
 # Roles live in code (Bill: they rarely change).
 STAFF_LEVEL = 9
 PUBLIC_LEVEL = 1          # the anonymous visitor's ceiling
@@ -231,12 +233,17 @@ LEVEL_CEILING = {
     'assignee': 2,
 }
 
-#: Models whose new records start unpublished: the company's own (UNPUBLISHED_LEVEL), read by every employee
-#: and by nobody outside until someone publishes them by lowering the level. Publishing is a deliberate act.
-#: Every other record a person makes is stamped NEW_RECORD_LEVEL, so the customer, vendor or rep it belongs
-#: to sees it too (Bill, 2026-09-23).
+#: Models whose new records start unpublished, at UNPUBLISHED_LEVEL (0), and stay so until someone publishes
+#: them by raising the level: a deliberate act. Every other record a person makes is stamped NEW_RECORD_LEVEL,
+#: so the customer, vendor or rep it belongs to sees it too (Bill, 2026-09-23).
 PUBLISHED_MODELS = frozenset({'item'})
 from common.levels import NEW_RECORD_LEVEL, UNPUBLISHED_LEVEL  # noqa: E402  (the models read them too)
+#: Who reads an unpublished record of a published model, with the admin and the superuser, who read every
+#: level (Bill, 2026-12-30, Q889: "Should be viewable by production and admin").
+UNPUBLISHED_READERS = ('production',)
+#: The one switch: may the person who made an unpublished record open it while nobody has published it
+#: (accounting or sales adding an item)? Asked of the owner and not answered, so his words stand: no.
+MAKER_READS_UNPUBLISHED = False
 
 
 def level_ceiling(actor) -> Optional[int]:
@@ -257,18 +264,67 @@ def level_ceiling(actor) -> Optional[int]:
     return ceiling
 
 
-def level_q(actor) -> Q:
-    """Gate 1 as a filter: staff see 0..9, everyone else 0 < level <= ceiling."""
+def level_q(actor, name: Optional[str] = None) -> Q:
+    """Gate 1 as a filter, for the rows of model ``name``: an admin and a superuser see 0..9, everyone else
+    0 < level <= ceiling, and of a published model the unpublished rows unpublished_q gives them."""
     ceiling = level_ceiling(actor)
     if ceiling is None:
         return Q(pk__isnull=True)
     if ceiling >= STAFF_LEVEL:
         return Q(security_level__lte=ceiling)
-    return Q(security_level__gt=0, security_level__lte=ceiling)
+    seen = Q(security_level__gt=0, security_level__lte=ceiling)
+    unpublished = unpublished_q(actor, name)
+    return seen | unpublished if unpublished is not None else seen
+
+
+def unpublished_q(actor, name: Optional[str]) -> Optional[Q]:
+    """The unpublished rows of model ``name`` this actor reads though they are at 0, as a filter; None = none.
+    The one statement of "production and admin read an unpublished item" (the admin by its ceiling)."""
+    from apps.core.services.door import as_actor
+    if not name or model_key(name) not in PUBLISHED_MODELS:
+        return None
+    actor = as_actor(actor)
+    if not actor.is_guarded or actor.kind == 'public':
+        return None
+    if actor.role in UNPUBLISHED_READERS:
+        return Q(security_level=UNPUBLISHED_LEVEL)
+    if MAKER_READS_UNPUBLISHED and actor.user_id and actor.role in EMPLOYEE_ROLES:
+        # Who made a record is the door's stamp on it (common.models.MetadataMixin.save).
+        return Q(security_level=UNPUBLISHED_LEVEL, metadata__history__created__contact_id=actor.user_id)
+    return None
+
+
+def who_publishes() -> str:
+    """"production or an admin": the roles that read an unpublished record, as a refusal says them."""
+    return ' or '.join(UNPUBLISHED_READERS + ('an admin',))
+
+
+def not_published_yet(actor, name: str, record, made: bool = False) -> Optional[str]:
+    """What a person of the company is told of a record that exists and that they are not shown only because
+    nobody has published it; None when that is not why (it is then, to them, a record that does not exist).
+    Said to the company's own people and the agent only: nobody outside learns that an unpublished item is there.
+    The caller has found that the actor is not shown the record. ``made``: they have just added it."""
+    from apps.core.services.door import as_actor
+    actor = as_actor(actor)
+    key = model_key(name)
+    if key not in PUBLISHED_MODELS or record is None or record.security_level != UNPUBLISHED_LEVEL:
+        return None
+    if not actor.is_guarded or actor.kind == 'public' or actor.role not in OPERATIONS_ROLES:
+        return None
+    label = getattr(record, 'ida', None) or f'#{record.pk}'
+    how = (f'they open the {key} and set its security_level above 0 (1 shows it to everyone, '
+           f'{EMPLOYEE_LEVEL} to employees only)')
+    if made:
+        return (f'{key.capitalize()} {label} was added and is waiting to be published. Your role is shown an {key} '
+                f'once it is published, so it is not opened here. {who_publishes().capitalize()} fills it in and '
+                f'publishes it: {how}.')
+    return (f'{key.capitalize()} {label} is not published yet, so your role is not shown it. '
+            f'{who_publishes().capitalize()} publishes it: {how}.')
 
 
 def new_record_level(name: str) -> int:
-    """The level the save door gives a record a person makes: one that person can then see."""
+    """The level the save door gives a record a person makes: one that person can then see, except a published
+    model's, which starts unpublished (UNPUBLISHED_READERS see it; MAKER_READS_UNPUBLISHED)."""
     return UNPUBLISHED_LEVEL if model_key(name) in PUBLISHED_MODELS else NEW_RECORD_LEVEL
 
 
@@ -467,7 +523,7 @@ PORTAL_CUSTOMER_ACCESS = {
                 # Whose they are is their invoice's to say (PackageBehaviour.rows_visible_to).
                 'edit': [], 'scope': {'invoice_id__gt': 0},
                 'create': False, 'delete': False},
-    # An unpublished item is above the portal's ceiling, the company's own: the catalog is what is published.
+    # An unpublished item is at 0, below every portal reader: the catalog is what is published.
     'item': {'view': ['catalog.categories', 'catalog.web.short', 'catalog.web.slug',
                       'catalog.web.title', 'description', 'id', 'ida', 'kind', 'name',
                       'price.$user.price_level', 'sku', 'uom', 'metadata.images.tn',

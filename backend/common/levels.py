@@ -13,7 +13,7 @@ EMPLOYEE_LEVEL = 4
 #: door, and at the column's default, 0, only an admin read it: those models are common.models.ServerWritten,
 #: whose default is NEW_RECORD_LEVEL too. The books are protected in the door (journalized, system dates, ids),
 #: not by hiding rows.
-#: An item is made unpublished: the company's own, read by every employee and by nobody outside until someone
-#: publishes it by lowering its level (access.PUBLISHED_MODELS). It was made at 0, which hid it from the
-#: person who had just added it.
-UNPUBLISHED_LEVEL = EMPLOYEE_LEVEL
+#: An item is made unpublished, at 0 (Bill, 2026-12-30, Q889: an item is "set to 0 when it is unpublished. Should
+#: be viewable by production and admin"). Who reads an unpublished record is said once, where read access is
+#: decided: access.level_q. Publishing is raising the level above 0.
+UNPUBLISHED_LEVEL = 0

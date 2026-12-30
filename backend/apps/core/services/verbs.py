@@ -507,9 +507,9 @@ def _command_record(actor: Actor, verb: str, model_key: str, record_id, admitted
     if record_id is None:
         raise Refused(400, 'record_required', f'Name the {model_key}: /wcapi/{model_key}/<id>/.')
     if actor.is_guarded and not unseen:
-        from apps.core.services.record_serialize import visible_queryset
+        from apps.core.services.record_serialize import unseen, visible_queryset
         if not visible_queryset(model_key, actor=actor)[1].filter(pk=record_id).exists():
-            raise Refused(404, 'not_found', 'Record not found', 'Record not found')
+            raise unseen(actor, model_key, record_id)
     if actor.is_guarded and not admitted:
         from apps.core.services.role_filter import edit_refusal, get_user_filter_config
         if not (get_user_filter_config(actor, model_key) or {}).get('edit'):
