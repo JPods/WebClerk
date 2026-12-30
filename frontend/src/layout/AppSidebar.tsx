@@ -192,6 +192,9 @@ function buildItems(names: string[]): NavItem[] {
   }));
 }
 
+/** The dashboards a rep is shown and offered. */
+export const REP_DASHBOARDS = ['dashboard', 'products', 'transactions', 'orgs', 'kanban', 'gantt'];
+
 const AppSidebar: React.FC = () => {
   const {
     isExpanded,
@@ -214,6 +217,11 @@ const AppSidebar: React.FC = () => {
   const PORTAL_CUSTOMER_MODELS = ['invoice', 'order', 'item', 'contact', 'action'];
   const PORTAL_VENDOR_MODELS = ['purchase', 'item', 'contact', 'action'];
   const PORTAL_DASHBOARDS = ['portal', 'kanban', 'gantt'];
+  // A rep sells for the company from outside it (access.EMPLOYEE_ROLES: "not rep"). Its menu is the pages a rep's
+  // role can use; the company's own (Administration, databrowser, JSON, the books, My Week, Inventory Adjustment)
+  // are not listed and not offered, whatever menu was saved (browser pass m21, defect 17).
+  const isRep = !isPortal && user?.role === 'rep';
+  const forThisLogin = (names: string[]) => (isRep ? names.filter(n => REP_DASHBOARDS.includes(n)) : names);
 
   // All available items — superset the user can pick from
   const ALL_MODELS = ['agenda', 'quote', 'order', 'invoice', 'purchase', 'receipt', 'requisition', 'workorder', 'cash', 'action', 'contact', 'customer', 'vendor', 'manufacturer', 'employee', 'rep', 'item', 'serial', 'setting'];
@@ -232,7 +240,7 @@ const AppSidebar: React.FC = () => {
     : getUI<string[]>('navbar.models');
   const savedDashboards: string[] = isPortal
     ? PORTAL_DASHBOARDS
-    : getUI<string[]>('navbar.dashboards');      // the person's saved menu, else the one default (utils/contactUI)
+    : forThisLogin(getUI<string[]>('navbar.dashboards'));      // the person's saved menu, else the one default (utils/contactUI)
 
   const modelNames = editingSection ? localModels : savedModels;
   const dashboardNames = editingSection ? localDashboards : savedDashboards;
@@ -426,7 +434,7 @@ const AppSidebar: React.FC = () => {
   // Item picker — shows all available items with checkboxes
   const renderPicker = (section: 'models' | 'dashboards') => {
     if (editingSection !== section || !show) return null;
-    const allItems = section === 'models' ? pickerModels : ALL_DASHBOARDS;
+    const allItems = section === 'models' ? pickerModels : forThisLogin(ALL_DASHBOARDS);
     const active = section === 'models' ? localModels : localDashboards;
     return (
       <div className="mx-2 mb-2 rounded-lg p-2" style={{ background: 'var(--wc-nav-hover, rgba(255,255,255,0.05))', border: '1px solid var(--wc-nav-divider)' }}>
