@@ -192,8 +192,8 @@ function buildItems(names: string[]): NavItem[] {
   }));
 }
 
-/** The dashboards a rep is shown and offered (Bill, 2026-12-30, Q888: Dashboard, Products, Transactions, Orgs). */
-export const REP_DASHBOARDS = ['dashboard', 'products', 'transactions', 'orgs'];
+/** The dashboards a rep is shown and offered (Bill, 2026-12-30, Q888 as he revised it: "keep Kanban and Gantt also"). */
+export const REP_DASHBOARDS = ['dashboard', 'products', 'transactions', 'orgs', 'kanban', 'gantt'];
 
 const AppSidebar: React.FC = () => {
   const {

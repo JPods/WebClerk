@@ -14,6 +14,7 @@ vi.mock('react-redux', async (real) => ({ ...(await real<object>()), useDispatch
 
 import AppSidebar from './AppSidebar';
 
+const REP_MENU = ['Dashboard', 'Products', 'Transactions', 'Orgs', 'Kanban', 'Gantt'];
 const STAFF_ONLY = ['Administration', 'databrowser', 'JSON', 'Inventory Adjustment', 'My Week'];
 beforeEach(() => { localStorage.clear(); });
 afterEach(cleanup);
@@ -21,9 +22,12 @@ afterEach(cleanup);
 it('a rep is shown the pages a rep uses, and none of the company\'s own', () => {
   auth.user = { id: 1, role: 'rep' };
   render(<AppSidebar />);
-  // The owner's list (Bill, 2026-12-30, Q888), and no Kanban or Gantt, which the first list held.
-  for (const name of ['Dashboard', 'Products', 'Transactions', 'Orgs']) expect(screen.getByText(name)).toBeTruthy();
-  for (const name of [...STAFF_ONLY, 'Kanban', 'Gantt']) expect(screen.queryByText(name)).toBeNull();
+  // The owner's list (Bill, 2026-12-30, Q888, revised the same day: "keep Kanban and Gantt also").
+  for (const name of REP_MENU) expect(screen.getByText(name)).toBeTruthy();
+  for (const name of STAFF_ONLY) expect(screen.queryByText(name)).toBeNull();
+  // exactly those six dashboards, in that order
+  const shown = screen.getAllByRole('button').map((b) => b.textContent?.trim()).filter((n) => REP_MENU.includes(n || ''));
+  expect(shown).toEqual(REP_MENU);
 });
 
 it('an employee is still shown them', () => {
