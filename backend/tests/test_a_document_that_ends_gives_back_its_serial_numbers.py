@@ -156,14 +156,17 @@ def test_a_line_of_an_item_with_no_serial_numbers_takes_its_quantity_again(world
     assert line.quantity['active'] == 3
 
 
-def test_a_unit_back_in_stock_after_a_voided_sale_still_keeps_its_receipt(world):  # noqa: F811
-    """As the serials command rules for a unit taken off a receipt line: only a unit still 'received' is deleted. One that was sold and
-    came back by a void is 'available', with a history, so the receipt stays and names it."""
+def test_a_unit_back_in_stock_after_a_voided_sale_goes_with_its_receipt(world):  # noqa: F811
+    """A unit an invoice shipped and then gave up (the invoice was voided) is as the receipt left it: that sale did not
+    happen, so the canceled receipt takes it (line_serials.never_left; browser walk 2026-12-30, defect 24, by Q860:
+    "canceled receipt: serial units gone"). This test held the rule before it: such a unit read 'available', not
+    'received', and the receipt stayed. A unit that was really sold and came back another way still keeps its receipt
+    (tests/test_a_receipt_ends_after_its_unit_was_sold_and_came_back.py)."""
     customer, vendor, item, _units = world
     client = _client()
     receipt, line = _received(client, vendor, item)
     invoice, _sold = _shipped(client, customer, item, [Serial.objects.get(serial_ida='R-1')])
     assert _end(client, invoice, 'void').status_code == 200
     r = _end(client, receipt, 'canceled')
-    assert r.status_code == 409 and 'cannot_go_back' in str(r.content) and 'R-1 (available)' in str(r.content), r.content
-    assert Serial.objects.filter(refs__source__receipt_line_id=line.pk).count() == 2 and _on_hand(item) == 2
+    assert r.status_code == 200, r.content
+    assert Serial.objects.filter(refs__source__receipt_line_id=line.pk).count() == 0 and _on_hand(item) == 0

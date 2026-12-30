@@ -71,8 +71,10 @@ def test_an_installed_receipt_list_gains_it_once_and_keeps_its_own():
         assert receipt.config['behaviors']['status']['options'] == ['ours', 'on-hold'] and receipt.config['mine'] == 1
         assert invoice.config['selectlists']['status'] == ours
     kept = _install({'name': 'r', 'parent_model': 'receipt', 'config': {'selectlists': {'status': list(has_it)}}})
-    empty = Setting.authorized_create(name='r2', parent_model='receipt', purpose='wc:model', scope='system',
-                                      config={'selectlists': {'status': []}})
     migration.add(apps, None)
-    kept.refresh_from_db(), empty.refresh_from_db()
-    assert kept.config['selectlists']['status'] == has_it and empty.config['selectlists']['status'] == []
+    kept.refresh_from_db()
+    assert kept.config['selectlists']['status'] == has_it
+    empty = _install({'name': 'r', 'parent_model': 'receipt', 'config': {'selectlists': {'status': []}}})
+    migration.add(apps, None)
+    empty.refresh_from_db()
+    assert empty.config['selectlists']['status'] == []
