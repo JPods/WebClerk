@@ -20,7 +20,7 @@ import ToolbarIcon from './ToolbarIcon';
 import { TB } from './toolbarActions';
 import { WorkflowSelect } from './WorkflowSelect';
 import { manageAction } from '@/api/wcapi';
-import { ADJUSTMENT_LIST, askWithBom } from '@/pages/admin/adjustmentList';
+import { actsOnSelection, runOnSelection } from '@/pages/admin/reportOnSelection';
 import { downloadText } from '@/utils/downloadText';
 import { safeHref } from '@/utils/safeHref';
 import { DollarSign } from 'lucide-react';
@@ -122,6 +122,18 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
     // Action-type report — calls a manage action
     if (config.action) {
       const confirmMsg = config.confirm as string;
+
+      // A report that acts on a selection: this record is the selection, run as a list runs it.
+      if (actsOnSelection(config.action)) {
+        const said = await runOnSelection(report, modelName, [Number(rec.id)], confirmMsg);
+        if (!said) return;
+        dispatch(showToast({ message: said.message, type: said.type }));
+        if (said.ran) {
+          onWorkflowComplete?.(said);
+          if (!isEditing) onWorkflowRefresh?.();    // what the action wrote on the record, such as that it was emailed
+        }
+        return;
+      }
       if (confirmMsg && !confirm(confirmMsg)) return;
 
       // Build params from record fields
@@ -132,11 +144,6 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
       }
       // Merge any static params
       if (config.params) Object.assign(params, config.params);
-      if (config.action === ADJUSTMENT_LIST) {
-        const withBom = askWithBom();
-        if (withBom === null) return;
-        params.with_bom = withBom;
-      }
 
       try {
         const result = await manageAction(config.action as string, params);

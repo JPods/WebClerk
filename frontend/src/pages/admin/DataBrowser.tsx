@@ -8,8 +8,8 @@ import { usePermissions } from '../../context/PermissionsContext';
 import type { DraftGetter } from '../../hooks/useFormDraft';
 import { useDispatch } from 'react-redux';
 import { showToast } from '../../store/slices/toastSlice';
-import { ADJUSTMENT_LIST, askWithBom, downloadAdjustmentList } from './adjustmentList';
-import { answerText, emailDocuments, question } from './emailDocuments';
+import { ADJUSTMENT_LIST } from './adjustmentList';
+import { EMAIL_DOCUMENTS, actsOnSelection, runOnSelection } from './reportOnSelection';
 import { labelsOf, onSelection } from './onSelection';
 import { pickedOne, readPrintedList } from './printedList';
 import { useDataBrowser, numId, toFieldNames, type FieldSpec } from '../../hooks/useDataBrowser';
@@ -591,32 +591,18 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
       const res = await manageAction('email_quality_scan', {});
       alert(JSON.stringify(res, null, 2));
       db.fetchRecords();
-    } else if (config.action === 'email_documents') {
+    } else if (actsOnSelection(config.action)) {
       // The rows picked, or the open record. Omitted rows are picked to be left out, so they are never sent.
       const ids = showReportsDialog === 'detail' ? (db.selectedId ? [db.selectedId] : [])
         : db.subsetMode === 'omit' ? [] : Array.from(db.selectedRowIds);
       setShowReportsDialog(null);
-      if (!ids.length) {
-        dispatch(showToast({ message: `${report.name}: select the ${db.selectedModel}s to email first`, type: 'info' }));
-        return;
-      }
-      if (!confirm(question(db.selectedModel, ids.length))) return;
-      alert(answerText(db.selectedModel, await emailDocuments(db.selectedModel, ids)));
-      db.fetchRecords();
-    } else if (config.action === ADJUSTMENT_LIST) {
-      const ids = showReportsDialog === 'detail' ? (db.selectedId ? [db.selectedId] : [])
-        : db.subsetMode === 'omit' ? [] : Array.from(db.selectedRowIds);
-      setShowReportsDialog(null);
-      if (!ids.length) {
-        dispatch(showToast({ message: `${report.name}: select the items to list first`, type: 'info' }));
-        return;
-      }
-      const withBom = askWithBom();
-      if (withBom === null) return;
-      try {
-        dispatch(showToast({ message: await downloadAdjustmentList(ids, withBom), type: 'success' }));
-      } catch (e: any) {
-        dispatch(showToast({ message: `${report.name}: ${e?.response?.data?.message || e?.message || e}`, type: 'error' }));
+      const said = await runOnSelection(report, db.selectedModel, ids);
+      if (!said) return;
+      if (config.action === EMAIL_DOCUMENTS && said.ran) {
+        alert(said.message);                 // one line for each document: read, then closed
+        db.fetchRecords();
+      } else {
+        dispatch(showToast({ message: said.message, type: said.type }));
       }
     } else if (config.action === 'markdown_template' || (report.output_type || '').toLowerCase() === 'merge') {
       setShowReportsDialog(null);
@@ -1250,7 +1236,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         companyInfo={companyInfo}
         onExecuteReport={(report) => {
           const config = report.config as any || {};
-          const own = ['open_dedup_panel', 'normalize_phones', 'email_quality_scan', 'email_documents', ADJUSTMENT_LIST, 'markdown_template'].includes(config.action)
+          const own = ['open_dedup_panel', 'normalize_phones', 'email_quality_scan', EMAIL_DOCUMENTS, ADJUSTMENT_LIST, 'markdown_template'].includes(config.action)
             || (report.output_type || '').toLowerCase() === 'merge';
           if (own) void runListAction(report);
           return own;
