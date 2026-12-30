@@ -16,6 +16,9 @@ export interface PanelContext {
   recordId: number;
   data: any;
   isEditing: boolean;
+  /** The form holds edits that are not saved yet. Not the same as isEditing: with detail.auto_edit, the default,
+   *  a form is in edit from the moment it opens and again after every save. */
+  hasChanges?: boolean;
   onFieldChange: (field: string, value: unknown) => void;
   onRefresh: () => void;
   ensureWindow: (path: string, title: string) => void;

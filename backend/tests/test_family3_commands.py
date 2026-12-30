@@ -112,7 +112,7 @@ def test_an_order_closes_only_to_canceled_and_complete_names_order_complete(orde
     o = order[0]
     client = _client()
     refused = client.post(f'/wcapi/order/{o.pk}/close/', {'status': 'complete', 'reason': 'done'}, format='json')
-    assert refused.status_code == 409 and 'order~complete' in refused.json()['message']
+    assert refused.status_code == 409 and 'Workflow, Complete on the order' in refused.json()['message']      # as the screen spells it
     b, a = _hooks('order', 'close')
     with b as before, a as after:
         response = client.post(f'/wcapi/order/{o.pk}/close/', {'status': 'canceled', 'reason': 'customer withdrew'},
@@ -163,6 +163,6 @@ def test_close_without_a_status_is_refused_never_a_default(order, model):
     response = _client().post(f'/wcapi/{model}/{record.pk}/close/', {'reason': 'x'}, format='json')
     assert response.status_code == 409 and 'close_status_required' in str(response.content)
     if model == 'order':
-        assert 'order~complete' in response.json()['message']
+        assert 'choose Workflow, Complete' in response.json()['message']
     record.refresh_from_db()
     assert record.status == 'released'

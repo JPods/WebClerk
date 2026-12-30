@@ -627,7 +627,7 @@ def test_the_bundles_the_layouts_and_the_seed_ship_the_same_console():
         categories = config['selectlists'].get('category')
         assert categories is None and name == 'settings-bundle.json' or 'correction' in {o['value'] for o in categories}, name
         assert set(data_cleanup.STATUSES) <= {o['value'] for o in config['selectlists']['status']}, name
-        assert not set(data_cleanup.STATUSES) & {o['value'] for o in config['behaviors']['status']['options']}, name
+        assert 'options' not in config['behaviors']['status'], name      # one status list: selectlists (2026-12-29)
         from apps.core.services import field_leaves
         assert set(change.LEAVES) <= set(config['access']['sets']['all']), name
         assert set(config['access']['sets']['all']) <= field_leaves.model_leaves('alice_observation')['leaves'], name

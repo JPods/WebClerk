@@ -70,14 +70,14 @@ def close(ctx) -> Dict[str, Any]:
     if not status:
         # No default: an order is not canceled, nor a purchase completed, by leaving a word out
         # (the lead, 2026-11-29). Before, _manage close_transaction defaulted to 'complete'.
-        way = ' To complete an order use order~complete.' if model_key == 'order' else ''
+        way = ' To complete an order, open it and choose Workflow, Complete.' if model_key == 'order' else ''
         raise Refused(409, 'close_status_required',
                       f'Say how the {model_key} closes: "status" is {" or ".join(chr(34) + x + chr(34) for x in allowed)}.{way}',
                       {'statuses': list(allowed)})
     if status not in allowed:
         if model_key == 'order' and status == 'complete':
             raise Refused(409, 'complete_with_order_complete',
-                          'An order is completed with order~complete, which shows its open lines first. '
+                          'An order is completed with Workflow, Complete on the order, which shows its open lines first. '
                           'order~close cancels: send status "canceled".', {'statuses': list(allowed)})
         raise Refused(400, 'close_status', f'A {model_key} closes to {" or ".join(allowed)}.', {'statuses': list(allowed)})
     reason = (data.get('reason') or '').strip()

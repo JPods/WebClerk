@@ -8224,21 +8224,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -9744,21 +9730,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -10860,21 +10832,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -12144,21 +12102,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -13176,21 +13120,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -14081,21 +14011,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -15132,21 +15048,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -16517,29 +16419,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              },
-              {
-                "label": "no-journal",
-                "value": "no-journal"
-              },
-              {
-                "label": "signoff-request",
-                "value": "signoff-request"
-              }
-            ]
+            "source": "inline"
           },
           "vendor": {
             "type": "lookup",
@@ -16834,6 +16714,10 @@
             {
               "label": "void",
               "value": "void"
+            },
+            {
+              "label": "canceled",
+              "value": "canceled"
             },
             {
               "label": "refund-unknown",
@@ -17775,21 +17659,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -19680,21 +19550,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -21084,21 +20940,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "vendor": {
             "type": "lookup",
@@ -22127,21 +21969,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "symbol": {
             "type": "text",
@@ -23516,25 +23344,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Prospect",
-                "value": "prospect"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Retired",
-                "value": "retired"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -24634,21 +24444,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -25740,21 +25536,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -26783,21 +26565,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -27759,21 +27527,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -29117,25 +28871,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Prospect",
-                "value": "prospect"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Retired",
-                "value": "retired"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -30192,21 +29928,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -31119,21 +30841,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -32226,21 +31934,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "account": {
             "type": "text",
@@ -33216,21 +32910,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -34205,21 +33885,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -35025,21 +34691,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -35994,21 +35646,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -37546,41 +37184,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Planned",
-                "value": "planned"
-              },
-              {
-                "label": "Released",
-                "value": "released"
-              },
-              {
-                "label": "In Progress",
-                "value": "in_progress"
-              },
-              {
-                "label": "Hold",
-                "value": "hold"
-              },
-              {
-                "label": "Complete",
-                "value": "complete"
-              },
-              {
-                "label": "Canceled",
-                "value": "canceled"
-              },
-              {
-                "label": "no-journal",
-                "value": "no-journal"
-              },
-              {
-                "label": "signoff-request",
-                "value": "signoff-request"
-              }
-            ]
+            "source": "inline"
           },
           "totals": {
             "type": "json",
@@ -38232,6 +37836,10 @@
             {
               "label": "void",
               "value": "void"
+            },
+            {
+              "label": "canceled",
+              "value": "canceled"
             },
             {
               "label": "no-journal",
@@ -39339,21 +38947,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -41008,25 +40602,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Discontinued",
-                "value": "discontinued"
-              },
-              {
-                "label": "Pending",
-                "value": "pending"
-              }
-            ]
+            "source": "inline"
           },
           "vendor": {
             "type": "lookup",
@@ -42109,21 +41685,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -42989,21 +42551,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -43973,21 +43521,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -45025,21 +44559,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -45977,21 +45497,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -47313,25 +46819,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Prospect",
-                "value": "prospect"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Retired",
-                "value": "retired"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -48442,21 +47930,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -49935,33 +49409,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Planned",
-                "value": "planned"
-              },
-              {
-                "label": "Released",
-                "value": "released"
-              },
-              {
-                "label": "In Progress",
-                "value": "in_progress"
-              },
-              {
-                "label": "Hold",
-                "value": "hold"
-              },
-              {
-                "label": "Complete",
-                "value": "complete"
-              },
-              {
-                "label": "Canceled",
-                "value": "canceled"
-              }
-            ]
+            "source": "inline"
           },
           "totals": {
             "type": "json",
@@ -50609,6 +50057,10 @@
             {
               "label": "void",
               "value": "void"
+            },
+            {
+              "label": "canceled",
+              "value": "canceled"
             }
           ],
           "purpose": [
@@ -51709,21 +51161,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -53221,21 +52659,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -54317,21 +53741,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -55195,21 +54605,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "invoice": {
             "type": "lookup",
@@ -56084,21 +55480,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -57311,21 +56693,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -58363,21 +57731,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -59837,33 +59191,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Planned",
-                "value": "planned"
-              },
-              {
-                "label": "Released",
-                "value": "released"
-              },
-              {
-                "label": "In Progress",
-                "value": "in_progress"
-              },
-              {
-                "label": "Hold",
-                "value": "hold"
-              },
-              {
-                "label": "Complete",
-                "value": "complete"
-              },
-              {
-                "label": "Canceled",
-                "value": "canceled"
-              }
-            ]
+            "source": "inline"
           },
           "totals": {
             "type": "json",
@@ -61612,21 +60940,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -63361,33 +62675,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Planned",
-                "value": "planned"
-              },
-              {
-                "label": "Released",
-                "value": "released"
-              },
-              {
-                "label": "In Progress",
-                "value": "in_progress"
-              },
-              {
-                "label": "Hold",
-                "value": "hold"
-              },
-              {
-                "label": "Complete",
-                "value": "complete"
-              },
-              {
-                "label": "Canceled",
-                "value": "canceled"
-              }
-            ]
+            "source": "inline"
           },
           "totals": {
             "type": "json",
@@ -64035,6 +63323,10 @@
             {
               "label": "void",
               "value": "void"
+            },
+            {
+              "label": "canceled",
+              "value": "canceled"
             }
           ],
           "purpose": [
@@ -65104,21 +64396,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -66296,21 +65574,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -67555,29 +66819,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              },
-              {
-                "label": "no-journal",
-                "value": "no-journal"
-              },
-              {
-                "label": "signoff-request",
-                "value": "signoff-request"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -67759,6 +67001,10 @@
             {
               "label": "void",
               "value": "void"
+            },
+            {
+              "label": "canceled",
+              "value": "canceled"
             },
             {
               "label": "no-journal",
@@ -68656,21 +67902,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -70287,25 +69519,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Prospect",
-                "value": "prospect"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Retired",
-                "value": "retired"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -71514,21 +70728,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -72723,33 +71923,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Planned",
-                "value": "planned"
-              },
-              {
-                "label": "Released",
-                "value": "released"
-              },
-              {
-                "label": "In Progress",
-                "value": "in_progress"
-              },
-              {
-                "label": "Hold",
-                "value": "hold"
-              },
-              {
-                "label": "Complete",
-                "value": "complete"
-              },
-              {
-                "label": "Canceled",
-                "value": "canceled"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -73669,21 +72843,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -74810,33 +73970,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Available",
-                "value": "available"
-              },
-              {
-                "label": "Sold",
-                "value": "sold"
-              },
-              {
-                "label": "Reserved",
-                "value": "reserved"
-              },
-              {
-                "label": "In Repair",
-                "value": "in_repair"
-              },
-              {
-                "label": "Returned",
-                "value": "returned"
-              },
-              {
-                "label": "Scrapped",
-                "value": "scrapped"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -75717,21 +74851,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -76718,21 +75838,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "vendor": {
             "type": "lookup",
@@ -77757,21 +76863,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -78687,21 +77779,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -79585,21 +78663,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -80554,21 +79618,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -81609,21 +80659,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -82617,21 +81653,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -83965,25 +82987,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Prospect",
-                "value": "prospect"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Retired",
-                "value": "retired"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -85119,21 +84123,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -85984,21 +84974,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -87483,41 +86459,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Planned",
-                "value": "planned"
-              },
-              {
-                "label": "Released",
-                "value": "released"
-              },
-              {
-                "label": "In Progress",
-                "value": "in_progress"
-              },
-              {
-                "label": "Hold",
-                "value": "hold"
-              },
-              {
-                "label": "Complete",
-                "value": "complete"
-              },
-              {
-                "label": "Canceled",
-                "value": "canceled"
-              },
-              {
-                "label": "no-journal",
-                "value": "no-journal"
-              },
-              {
-                "label": "signoff-request",
-                "value": "signoff-request"
-              }
-            ]
+            "source": "inline"
           },
           "totals": {
             "type": "json",
@@ -89225,21 +88167,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",
@@ -90413,21 +89341,7 @@
           "status": {
             "type": "select",
             "label": "status",
-            "source": "inline",
-            "options": [
-              {
-                "label": "Active",
-                "value": "active"
-              },
-              {
-                "label": "Inactive",
-                "value": "inactive"
-              },
-              {
-                "label": "Archived",
-                "value": "archived"
-              }
-            ]
+            "source": "inline"
           },
           "actions": {
             "type": "json-tree",

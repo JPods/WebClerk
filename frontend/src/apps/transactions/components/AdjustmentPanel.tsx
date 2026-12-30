@@ -29,6 +29,9 @@ const isFigure = (c: Column) => c.type === 'number';
 
 export default function AdjustmentPanel({ ctx }: { ctx: PanelContext }) {
   const { data, recordId, isEditing, onFieldChange, onRefresh, sectionConfig } = ctx;
+  // Preview and Complete read the saved record, so they wait for unsaved edits, not for the form to leave edit:
+  // with detail.auto_edit (the default) the form is in edit again after every save.
+  const unsaved = ctx.hasChanges === true;
   const columns = (sectionConfig?.columns as Column[]) || [];
   const shown = (sectionConfig?.preview as string[]) || [];
   const dispatch = useDispatch();
@@ -40,8 +43,8 @@ export default function AdjustmentPanel({ ctx }: { ctx: PanelContext }) {
   const lines: any[] = data?.lines || [];
   const standing = lines.filter((l) => !l._removed);
   const done = data?.status === 'complete';
-  // What was previewed is the record as it was saved then.
-  useEffect(() => { setPreview(null); }, [data?.version, isEditing]);
+  // What was previewed is the record as it was saved then: a save moves its version.
+  useEffect(() => { setPreview(null); }, [data?.version]);
 
   const say = (message: string, type: 'success' | 'error') => { dispatch(showToast({ message, type })); };
   const change = (line: any, path: string, value: unknown) =>
@@ -143,9 +146,9 @@ export default function AdjustmentPanel({ ctx }: { ctx: PanelContext }) {
 
       {!done && (
         <div className="flex items-center gap-2 no-print">
-          <button type="button" className={button} disabled={busy || isEditing || !standing.length} onClick={look}>Preview</button>
-          <button type="button" className={button} disabled={busy || isEditing || !preview || preview.missing.length > 0} onClick={complete}>Complete</button>
-          {isEditing && <span className="text-xs db-text-dim">Save, then preview. Nothing moves until Complete.</span>}
+          <button type="button" className={button} disabled={busy || unsaved || !standing.length} onClick={look}>Preview</button>
+          <button type="button" className={button} disabled={busy || unsaved || !preview || preview.missing.length > 0} onClick={complete}>Complete</button>
+          {unsaved && <span className="text-xs db-text-dim">Save, then preview. Nothing moves until Complete.</span>}
         </div>
       )}
 
