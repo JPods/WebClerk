@@ -341,6 +341,14 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
         </button>}
       </div>
 
+      {/* A journalized document: why its form is closed and how it is corrected, in the server's words. */}
+      {form.howReversed && (
+        <div data-wc="journalized-notice" role="note"
+          className="px-4 py-1 text-xs border-b border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 shrink-0 no-print">
+          {form.howReversed}
+        </div>
+      )}
+
       {/* Toolbar — hidden when inline (DataBrowser has its own) */}
       {!inline && (
         <DetailToolbar

@@ -181,7 +181,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
   ],
   invoice: [
     // One door: the journalize command refuses an incomplete invoice, or one its status holds out of the GL, with coaching.
-    { key: 'journalize', label: 'Journalize', command: 'journalize',
+    { key: 'journalize', label: 'Journalize', command: 'journalize', reload: true,
       confirm: 'Post this invoice to the GL (revenue, tax, COGS) and accrue its commission? This locks the invoice.',
       params: () => ({}) },
     { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', saveFirst: true, reload: true,
@@ -222,7 +222,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     // Spread is not here: it is a button in the receipt's landed panel, above the methods it
     // uses (Bill, 2026-11-26: "it emphasizes choosing method before clicking"). DbForm.spread.
     // Saving a receipt receives its goods; there is no hold (Bill, 2026-11-13).
-    { key: 'journalize', label: 'Journalize', command: 'journalize',
+    { key: 'journalize', label: 'Journalize', command: 'journalize', reload: true,
       confirm: 'Post what this receipt received (inventory) and what it owes the vendor (payable)? This locks the receipt.',
       params: () => ({}) },
     { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', saveFirst: true, reload: true, when: ofAccounting,
@@ -231,7 +231,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     unjournalize('receipt'),
   ],
   cash: [
-    { key: 'journalize', label: 'Journalize', command: 'journalize',
+    { key: 'journalize', label: 'Journalize', command: 'journalize', reload: true,
       confirm: 'Post this cash to the GL? This locks the cash.', when: ofAccounting,
       params: () => ({}) },
     { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', saveFirst: true, reload: true, when: ofAccounting,
@@ -266,7 +266,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'record_production_action', label: 'Add Production Note', dialog: 'production_note',
       when: (r) => r?.parent_model === 'order' && !!r?.parent_id },
     // Bill, 2026-09-28: a workorder journalizes on command, each event once.
-    { key: 'journalize', label: 'Journalize', command: 'journalize',
+    { key: 'journalize', label: 'Journalize', command: 'journalize', reload: true,
       confirm: "Post this workorder's stock moves (parts, build, scrap, counts) to the GL? This locks it.",
       params: () => ({}) },
     unjournalize('workorder'),

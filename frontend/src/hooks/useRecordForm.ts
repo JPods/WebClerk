@@ -220,6 +220,8 @@ export function useRecordForm(opts: RecordFormOptions) {
   const [data, setData] = useState<any>(null);
   const [mayEdit, setMayEdit] = useState(false);      // the server's answer, read with the record
   const [locked, setLocked] = useState<string[]>([]);      // the fields the record's own state locks: the server's list
+  // How a journalized document is corrected, in the server's words (reversal.how_reversed); null for any other record.
+  const [howReversed, setHowReversed] = useState<string | null>(null);
   const [mayChecklist, setMayChecklist] = useState(false);      // and its answer for a checklist on it
   const [editData, setEditData] = useState<any>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -260,6 +262,7 @@ export function useRecordForm(opts: RecordFormOptions) {
       setMayEdit((response as any)?.may_edit === true);
       setMayChecklist((response as any)?.may_checklist === true);
       setLocked((response as any)?.locked ?? []);
+      setHowReversed((response as any)?.how_reversed || null);
       setData(record);
       setEditData({ ...record });
     } catch (err) {
@@ -288,6 +291,10 @@ export function useRecordForm(opts: RecordFormOptions) {
     setIsEditing(true);
   }, [canEdit, data]);
   const cancel = useCallback(() => { setEditData(data); setIsEditing(false); }, [data]);
+
+  // A record that closed while its form was open (journalized from Workflow, and read again) is no longer being
+  // edited: Save would send the version and the fields of the record as it was.
+  useEffect(() => { if (isEditing && data && editTier === 'closed') setIsEditing(false); }, [isEditing, data, editTier]);
 
   useEffect(() => {
     if (autoEdit && canEdit && data && !isEditing) {
@@ -508,7 +515,7 @@ export function useRecordForm(opts: RecordFormOptions) {
 
   return {
     data, editData, currentData, isEditing, loading, saving, saveBlocked, hasChanges,
-    editTier, canEdit, mayEdit, mayChecklist, locked, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null,
+    editTier, canEdit, mayEdit, mayChecklist, locked, howReversed, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null,
     withLines, preview, previewError,
     fetchData, startEdit, cancel, setField, setLines, pickPartyFrom, save, addNew, setData, setEditData,
     comm: { card: commCard, spec: commCard && communicationField(modelName, commCard.field),

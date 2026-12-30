@@ -1248,7 +1248,11 @@ class WCAPIGetView(APIView):
                 # screen works out the unsaved totals; a reader has the stored ones (S2-005). Served,
                 # never stored.
                 payload["calc_context"] = calc_context(obj)
+            # A journalized document's form is closed; these are the words that say why and how it is corrected
+            # (reversal.how_reversed: a credit memo for an invoice), the same its refusals give.
+            from apps.transactions.services.reversal import KINDS, how_reversed
             return api_response(data={"model_name": model_key, "record": payload, "locked": locked_fields_for(obj),
+                                      "how_reversed": how_reversed(obj) if self._normalize_model_key(model_key) in KINDS else None,
                                       "may_edit": editable,
                                       "may_checklist": may_checklist(Actor.from_request(request), obj, self._normalize_model_key(model_key))},
                                 status_code=status.HTTP_200_OK)

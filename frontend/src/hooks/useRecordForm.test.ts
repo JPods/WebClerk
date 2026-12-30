@@ -282,3 +282,32 @@ describe('movedElsewhere', () => {
       ...prev, version: 4, status: 'complete', priority: 8, refs: { a: 1 }, comments: { process: [1] }, dt_modified: undefined });
   });
 });
+
+describe('a document journalized from its open form (browser pass m21, defect 6)', () => {
+  const invoiceLayout: any = { ...orderLayout, model: 'invoice' };
+  const WORDS = 'Invoice 1078-inv for 28.12 is journalized, so it is reversed, not ended. To reverse it: make a credit memo, '
+    + 'a new invoice with the same lines at negative quantities, each for the same order line, and journalize that.';
+
+  it('is read again as closed: editing ends, the new version is held, and the form has the words for how it is corrected', async () => {
+    const { result } = await load('invoice', { id: 180, version: 10, status: 'released', dt_journaled: 0, lines: [] }, invoiceLayout);
+    act(() => result.current.startEdit());
+    expect(result.current.isEditing).toBe(true);
+    expect(result.current.howReversed).toBeNull();
+
+    // Workflow, Journalize answered; the form reads the record again (WorkflowSelect: reload).
+    api.getRecord.mockResolvedValue({ record: { id: 180, version: 13, status: 'released', dt_journaled: 1798600000000, lines: [] },
+      may_edit: true, how_reversed: WORDS });
+    await act(() => result.current.fetchData());
+
+    await waitFor(() => expect(result.current.isEditing).toBe(false));
+    expect(result.current.editTier).toBe('closed');
+    expect(result.current.canEdit).toBe(false);
+    expect(result.current.data.version).toBe(13);          // not the 10 a Save would have sent: "modified by another user"
+    expect(result.current.howReversed).toBe(WORDS);
+  });
+
+  it('a record that is not journalized has no such words', async () => {
+    const { result } = await load('invoice', { id: 181, version: 1, status: 'planned', dt_journaled: 0, lines: [] }, invoiceLayout);
+    expect(result.current.howReversed).toBeNull();
+  });
+});
