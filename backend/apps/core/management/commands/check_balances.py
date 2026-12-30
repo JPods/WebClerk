@@ -8,6 +8,8 @@
 Exit status is 1 when anything is out of balance, so a script can act on it.
 The checks themselves live in apps/core/services/balance_checker.py. Alice (Allie's
 scripts/wc_balance.py) turns new findings into observations and FAULT files.
+People run the same check from the app as the Balance Check report (apps/core/services/balance_report.py,
+readmes/balance_check.md). A check that could not run is a finding (check.could_not_run), never a clean answer.
 """
 import json
 import sys

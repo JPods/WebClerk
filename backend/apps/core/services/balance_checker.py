@@ -59,6 +59,11 @@ shares the writer's bug and reports clean: that is how the AP sign error survive
   line has more in its packages than was ordered. A missing invoice is advice, and so is more in packages
   unless more was invoiced than ordered too.
 
+A check that raises does not stop the others and is never read as clean: its area is one finding, ``check.could_not_run``.
+What each kind of finding compares, and what a person does about it, is ``EXPLAINED``. People run all of it as the
+Balance Check report (``balance_report.py``, readmes/balance_check.md); ``manage.py check_balances`` and Alice call the
+same ``check_balances``.
+
 Nothing here writes. A finding is data; a person (or a reset on demo data) repairs.
 """
 from collections import defaultdict
@@ -82,8 +87,11 @@ def _d(value) -> Decimal:
         return Decimal('0')
 
 
-def _finding(check, model, record_id, message, *, ida=None, field=None, have=None, expect=None):
+def _finding(check, model, record_id, message, *, ida=None, field=None, have=None, expect=None, also=()):
+    """One difference. ``also`` names the other records involved, as (model, id) pairs: a reader opens them."""
     out = {'check': check, 'model': model, 'record_id': record_id, 'ida': ida, 'message': message}
+    if involved := [{'model': m, 'record_id': pk} for m, pk in also if pk]:
+        out['also'] = involved
     if field is not None:
         out['field'] = field
     if have is not None:
@@ -99,6 +107,12 @@ def _pending_data(pending) -> dict:
     if isinstance(pending.changes, dict) and pending.changes:
         return pending.changes
     return pending.config if isinstance(pending.config, dict) else {}
+
+
+def _named_by(changes) -> list:
+    """The payment and the document a cash Pending names, as (model, id) pairs."""
+    changes = changes if isinstance(changes, dict) else {}
+    return [(key.removesuffix('_id'), changes.get(key)) for key in ('cash_id', 'invoice_id', 'receipt_id')]
 
 
 def check_inventory(item_id=None) -> tuple[list, dict]:
@@ -155,7 +169,7 @@ def check_inventory(item_id=None) -> tuple[list, dict]:
             findings.append(_finding(
                 'inventory.layer_range', 'inventorylayer', layer.pk,
                 f"layer {layer.pk} (item {layer.item_id}): received {received}, issued {issued}, "
-                f"scrapped {scrapped} — out more than came in"))
+                f"scrapped {scrapped} — out more than came in", also=[('item', layer.item_id)]))
 
     for pk, item in items.items():
         quantity = item.quantity or {}
@@ -219,7 +233,8 @@ def check_inventory(item_id=None) -> tuple[list, dict]:
         if _d((line.quantity or {}).get('active')) > 0:
             findings.append(_finding(
                 'inventory.receipt_without_layer', 'receiptline', line.pk,
-                f"receipt line {line.pk} (receipt {line.receipt_id}) received stock but has no layer"))
+                f"receipt line {line.pk} (receipt {line.receipt_id}) received stock but has no layer",
+                also=[('receipt', line.receipt_id)]))
 
     return findings, {'items': len(items), 'layers': len(shelf)}
 
@@ -242,7 +257,8 @@ def check_pendings(stuck_minutes=STUCK_MINUTES, item_id=None) -> tuple[list, dic
         findings.append(_finding(
             'pending.stuck', 'pending', p.pk,
             f"pending {p.pk} ({p.purpose}, {p.model_name} {p.record_id}) unapplied after "
-            f"{p.attempts} attempts — the record says it moved, the books say it did not"))
+            f"{p.attempts} attempts — the record says it moved, the books say it did not",
+            also=[(p.model_name, p.record_id)] + _named_by(p.changes)))
 
     # Processed but never applied: the applier marks 'applied' and dt_processed together,
     # close_queued marks 'canceled' and dt_processed together. 'pending' with dt_processed
@@ -255,7 +271,7 @@ def check_pendings(stuck_minutes=STUCK_MINUTES, item_id=None) -> tuple[list, dic
             'pending.limbo', 'pending', p.pk,
             f"pending {p.pk} ({p.purpose}: {c.get('amount')} from cash {c.get('cash_id')} to "
             f"{'receipt ' + str(c.get('receipt_id')) if c.get('receipt_id') else 'invoice ' + str(c.get('invoice_id'))}) "
-            f"is marked processed but was never applied — it counts on neither side"))
+            f"is marked processed but was never applied — it counts on neither side", also=_named_by(c)))
 
     # Written processed, in one transaction with the ledger and the balance it records: an open one
     # is from an older version, whose balance update failed or whose invoice had no customer.
@@ -264,7 +280,7 @@ def check_pendings(stuck_minutes=STUCK_MINUTES, item_id=None) -> tuple[list, dic
             'pending.ledger_sync', 'pending', p.pk,
             f"pending {p.pk} (ledger-sync, invoice {p.record_id}) was left open by an older version of "
             f"WebClerk. Run manage.py rebuild_invoice_ledgers: it rebuilds each invoice's ledger, refreshes "
-            f"its customer's balance and closes it."))
+            f"its customer's balance and closes it.", also=[('invoice', p.record_id)]))
 
     backlog = defaultdict(int)
     for purpose in (Pending.objects.filter(dt_processed=0).exclude(handled)
@@ -497,7 +513,7 @@ def check_cash_row_orgs(org_id=None) -> list:
             'ledger.cash_org', 'cash', cash.pk,
             f"cash {cash.pk} ({cash.ida}) names no customer and its ledger row is on {said[0]}; its invoice "
             f"{cash.invoice_id} puts it on {said[1]}. Run manage.py rebuild_invoice_ledgers, which makes the row "
-            f"again from the cash.", ida=cash.ida, field='ledger.org_id'))
+            f"again from the cash.", ida=cash.ida, field='ledger.org_id', also=[('invoice', cash.invoice_id)]))
     return findings
 
 
@@ -586,7 +602,7 @@ def check_orphan_applications() -> list:
                 f"pending {pk} applied {amount} to {gone} (no longer in the database); {left}. Restore "
                 f"the missing record from a backup, unapply what is left, then delete the record in "
                 f"WebClerk, which keeps the books in step.",
-                have=amount, expect=Decimal(0)))
+                have=amount, expect=Decimal(0), also=[(key.removesuffix('_id'), pk) for key, pk in target if pk in exists[key]]))
     return sorted(findings, key=lambda f: f['record_id'])
 
 
@@ -693,6 +709,142 @@ COST_LINE_DOCUMENTS = ('purchase', 'order', 'quote', 'workorder')
 ADVISORY = frozenset({'document.ended_but_moved', 'document.ended_but_standing', 'gl.manual_inventory_entry', 'line_cost_zero', 'package.invoice_missing', 'package.more_than_ordered', 'pending.ledger_sync'})
 
 
+#: A check that raised: its area was not checked, so nothing in it is known to balance (never ADVISORY).
+COULD_NOT_RUN = 'check.could_not_run'
+#: The areas check_balances runs, in order, as a reader names them.
+AREAS = {'inventory': 'Stock', 'ended_documents': 'Documents that ended', 'line_costs': 'Costs on open lines',
+         'pending': 'Recorded changes waiting', 'cash': 'Money: payments, documents, ledger and stored balances',
+         'gl': 'General ledger', 'packages': 'Packages'}
+#: Every kind of finding: the area that looks for it, what it compares in plain words, and one sentence of coaching:
+#: what usually causes a difference and what a person does to put it right. Kept here, beside the checks, and read by
+#: the Balance Check report (balance_report.py). A kind with no words here is still listed, under its code and with no
+#: coaching; tests/test_balance_check_report.py holds this list to the kinds the checks write, and the readme to it.
+#: "The server's keeper" is whoever runs manage.py commands for the company.
+EXPLAINED = {
+    'inventory.pending_journal': ('inventory', "Each stock figure of an item equals the stock changes recorded for it",
+        "Usually a program or an import changed the figure without recording the change, or one change was applied twice: no entry "
+        "of yours causes it, so report it with the item number before anyone counts the item again."),
+    'inventory.available': ('inventory', "An item's available equals its on hand less its allocated",
+        "Usually left by an import or an older version, since the figure is worked out each time stock moves: report it with "
+        "the item number."),
+    'inventory.layers': ('inventory', "An item's on hand (with its open shortages) equals what its cost layers hold",
+        "Usually stock moved without its cost layer moving, in an import or a document ended by an older version: find the "
+        "document in the item's history and report it, because an adjustment moves both sides and leaves the difference."),
+    'inventory.layer_range': ('inventory', "No cost layer has had more go out than came in",
+        "Usually an issue was recorded twice, or a receipt was reduced after its goods had gone out: open the item, find the "
+        "receipt behind the layer and correct its quantity."),
+    'inventory.deficit_stale': ('inventory', "No shortage is still open once the stock is back",
+        "Usually stock came back by a path that did not fill the shortage (an import, or a receipt from an older version): "
+        "report it with the item number, as the next receipt will not fill it either."),
+    'inventory.in_process': ('inventory', "An item's in process equals the parts its work orders hold",
+        "Usually a work order was ended or removed while it held parts: open the item's work orders and complete the one "
+        "holding them, or return its parts to stock."),
+    'inventory.not_tracked_stock': ('inventory', "An item marked not tracked holds no stock",
+        "Usually the item was marked not tracked while it still held stock: untick not tracked, bring its stock to zero with "
+        "an inventory adjustment, then tick it again."),
+    'inventory.commitments': ('inventory', "On quote, on order, on purchase and on work order equal what the open documents commit",
+        "Usually a document was closed, removed or imported without giving its commitment back: the server's keeper runs "
+        "manage.py rebuild_commitment_buckets, which sets the four figures from the open documents."),
+    'inventory.receipt_without_layer': ('inventory', "Every receipt line that put stock on the shelf has its cost layer",
+        "Usually a receipt from an import or an older version: reverse the receipt and enter it again, which makes the layer."),
+    'document.ended_but_counted': ('ended_documents', "No void, canceled or deleted document still counts in a balance",
+        "It ended before an ended document gave back what it did: set its status to planned and save, then set it back and "
+        "save, and it gives back its goods and money and is worth nothing; or delete it."),
+    'document.ended_but_moved': ('ended_documents', "No void, canceled or deleted document still holds goods it moved",
+        "It ended before an ended document gave back its goods: set its status to planned and save, then set it back and "
+        "save; or delete it."),
+    'document.ended_but_standing': ('ended_documents', "No void, canceled or inactive document still stands posted",
+        "It was ended while posted, which is now refused: set its status back to released (or have it made active), reverse "
+        "or unjournalize it, then end it."),
+    'line_cost_zero': ('line_costs', "No open line is at cost 0 while its item has a cost",
+        "Usually the line was saved before the cost was filled in for you: set the cost on the line, or leave it if 0 is what "
+        "it cost."),
+    'pending.stuck': ('pending', "Every recorded stock or cash change has been applied",
+        "Usually the server stopped, or the change met an error, between recording and applying: open the pending record to "
+        "read its error, and give its number to the server's keeper to apply it."),
+    'pending.limbo': ('pending', "No cash application is marked processed without having been applied",
+        "Left by an older version, and the amount counts on neither the payment nor the document: open both, and apply the "
+        "payment again if the document is short of it."),
+    'pending.ledger_sync': ('pending', "No ledger refresh is left unconfirmed",
+        "Left open by an older version: the server's keeper runs manage.py rebuild_invoice_ledgers, which rebuilds the "
+        "invoice's ledger, refreshes its customer's balance and closes it."),
+    'cash.available': ('cash', "Each payment's available equals its amount less what is applied and refunded",
+        "Usually an application or a refund was changed by an import or an older version without the payment following: "
+        "report it with the payment number; the applications listed on the payment are the true figure."),
+    'cash.overspent': ('cash', "No payment has more applied than it holds",
+        "Usually two people applied the same payment at once, or its amount was lowered after it was applied: open the "
+        "payment and unapply the excess, or raise the amount to what was really paid."),
+    'cash.refund_not_posted': ('cash', "Every refund on a posted payment has its journal entry",
+        "The refund was recorded after the payment was journalized: unjournalize the payment and journalize it again, which "
+        "posts the refund with it."),
+    'cash.customer': ('cash', "Each customer's invoices, payments and ledger agree with one another",
+        "Usually follows from another difference on the same customer listed here: put that one right first, then have the "
+        "server's keeper run manage.py reconcile_financials for the customer."),
+    'cash.vendor': ('cash', "Each vendor's receipts, payments and ledger agree with one another",
+        "Usually follows from another difference on the same vendor listed here: put that one right first, then have the "
+        "server's keeper run manage.py reconcile_financials for the vendor."),
+    'invoice.received': ('cash', "Each invoice's received equals the payments applied to it",
+        "Usually an application was changed without the invoice following (an import or an older version): open the invoice, "
+        "unapply and apply the payment again, and it is set from its applications."),
+    'invoice.adjusted': ('cash', "Each invoice's adjusted equals the discounts and write-offs applied to it",
+        "Usually an adjustment was changed without the invoice following: open the invoice, take the adjustment off and "
+        "apply it again."),
+    'invoice.balance': ('cash', "Each invoice's balance equals its total less received and adjusted",
+        "Usually the total changed after money was applied, in an import or an older version: open the invoice and save it, "
+        "and if the balance stays wrong, unapply and apply its payment again."),
+    'receipt.paid': ('cash', "Each receipt's paid equals the payments applied to it",
+        "Usually an application was changed without the receipt following: open the receipt, unapply and apply the payment "
+        "again."),
+    'receipt.balance': ('cash', "Each receipt's balance equals its total less paid",
+        "Usually the total changed after it was paid, in an import or an older version: open the receipt and save it, and "
+        "if the balance stays wrong, unapply and apply its payment again."),
+    'ledger.terms': ('cash', "Every invoice and receipt has terms that can be read",
+        "The document names terms that are not in the Terms list, and the company has no default: set its terms to one "
+        "that is on the list."),
+    'ledger.rows': ('cash', "Each invoice and receipt has the ledger rows its terms call for",
+        "Usually the terms or the total changed after the rows were made, or a row was removed: the server's keeper runs "
+        "manage.py rebuild_invoice_ledgers (rebuild_payable_ledgers for a receipt), which makes the rows again."),
+    'ledger.sum': ('cash', "Each document's ledger rows add up to its balance",
+        "Usually a payment was applied or taken off without the rows following: the server's keeper runs manage.py "
+        "rebuild_invoice_ledgers (rebuild_payable_ledgers for a receipt), which makes the rows from the document."),
+    'ledger.account': ('cash', "Each customer's and vendor's ledger equals their unpaid documents less their payments not yet applied",
+        "Usually a row was left behind by a document that changed hands, ended or was removed: the server's keeper runs "
+        "manage.py rebuild_invoice_ledgers (and rebuild_payable_ledgers), which makes each row again from its record."),
+    'ledger.no_record': ('cash', "No ledger row stands for a record that is gone",
+        "The invoice, receipt or payment was removed and its row stayed: the server's keeper runs manage.py "
+        "rebuild_invoice_ledgers, which removes the row."),
+    'ledger.cash_org': ('cash', "A payment that names no customer is on its invoice's customer's account",
+        "The invoice changed customer and its payment did not follow: the server's keeper runs manage.py "
+        "rebuild_invoice_ledgers, which makes the row again from the payment."),
+    'org.stored_due': ('cash', "Each customer's and vendor's stored balances equal their records",
+        "Usually a document or payment changed without the stored figures being refreshed: the server's keeper runs "
+        "manage.py reconcile_financials for the customer or vendor, which brings them into step."),
+    'pending.orphan': ('cash', "No money is applied to a payment or document that is gone",
+        "A record was removed outside WebClerk while money was applied to it: restore it from a backup, unapply what is "
+        "left, then delete it in WebClerk, which keeps the books in step."),
+    'gl.inventory_vs_layers': ('gl', "The inventory accounts equal the posted stock at its cost",
+        "Usually a document whose shortage was filled before the fix of 2026-12-29, or a line posted at a cost its layer "
+        "does not hold: unjournalize that document and journalize it once more, and it posts what it should."),
+    'gl.manual_inventory_entry': ('gl', "No manual entry on the inventory accounts stands against the stock",
+        "A manual inventory value entry explains the difference, as accounting meant when typing it: when the stock is "
+        "corrected, reverse the entry (Reverse Entry on its row)."),
+    'package.order_missing': ('packages', "Every package names an order that is there",
+        "The order was removed while its package held goods: void the package, or set its order to the one the goods "
+        "belong to."),
+    'package.invoice_missing': ('packages', "Every package that names an invoice names one that is there",
+        "The invoice was removed after the package was invoiced: clear the invoice on the package, or invoice the order "
+        "again."),
+    'package.invoiced_beyond_order': ('packages', "No order line has more invoiced than was ordered",
+        "More was packed and invoiced than the line ordered: raise the quantity on the order line to what was shipped, or "
+        "credit the excess."),
+    'package.more_than_ordered': ('packages', "No order line has more in packages than was ordered",
+        "That is right when goods were credited and packed again; otherwise void the package that repeats them."),
+    COULD_NOT_RUN: (None, "Every check ran",
+        "A check met an error and stopped, so what it covers is not known to balance: give the error shown to the "
+        "server's keeper, and run the check again once it is fixed."),
+}
+
+
 def check_ended_documents() -> tuple[list, dict]:
     """Documents that have ended and stand in the GL, or have goods in on a receipt (services/reversal.py), and those that ended
     before an ended one gave back what it did, and still hold it (services/ended.py)."""
@@ -746,7 +898,7 @@ def check_line_costs(item_id=None) -> tuple[list, dict]:
                 f'{doc_key} {document.ida or document.pk} line {line.line_number or line.pk}: unit cost is 0, '
                 f'and {named} costs {costs[of]:g}. A line at 0 values what it receives or builds at nothing. '
                 f'Set the cost on the line, or leave it if 0 is what it cost.',
-                ida=document.ida, field='cost.unit', have=0, expect=costs[of]))
+                ida=document.ida, field='cost.unit', have=0, expect=costs[of], also=[(doc_key, document.pk), ('item', of)]))
     return findings, {'lines': lines_read, 'items_costed': len(costs)}
 
 
@@ -767,7 +919,8 @@ def check_packages(item_id=None, org_id=None) -> tuple[list, dict]:
         named = {getattr(p, column) for p in packages if column == 'order_id' or p.invoice_id}
         there = set(model.objects.filter(pk__in=named).values_list('pk', flat=True))
         findings += [_finding(check, 'package', p.pk, f'package {p.ida} is of {model._meta.model_name} '
-                              f'{getattr(p, column)}, which is not there', ida=p.ida, field=column)
+                              f'{getattr(p, column)}, which is not there', ida=p.ida, field=column,
+                              also=[(m, pk) for m, pk in (('order', p.order_id), ('invoice', p.invoice_id)) if f'{m}_id' != column])
                      for p in packages if getattr(p, column) in named - there]
     packed = quantities_in(packages)
     for line in OrderLine.objects.filter(pk__in=packed).order_by('pk'):
@@ -781,7 +934,7 @@ def check_packages(item_id=None, org_id=None) -> tuple[list, dict]:
             'package.invoiced_beyond_order' if over else 'package.more_than_ordered', 'order_line', line.pk,
             f'order line {line.pk} (order {line.order_id}) has {packed[line.pk]:g} in packages and {ordered:g} ordered'
             + (f', and {invoiced:g} invoiced' if over else '. That is right when goods were credited and packed again.'),
-            field='quantity.active', have=invoiced if over else packed[line.pk], expect=ordered))
+            field='quantity.active', have=invoiced if over else packed[line.pk], expect=ordered, also=[('order', line.order_id)]))
     return findings, {'packages': len(packages), 'order_lines': len(packed)}
 
 
@@ -793,35 +946,37 @@ def check_balances(scope=('inventory', 'cash', 'pending', 'gl', 'packages'), ite
     data for the users to fix, listed and counted, and no imbalance). ``counts`` groups findings
     by check, so a reader sees at a glance which axis drifted.
     """
+    import logging
     from django.conf import settings
+    from django.db import transaction
     findings, checked = [], {}
+
+    def run(area, check, *args):
+        """One area. A check that raises is a finding of its own, so the answer is never "balanced" over an area
+        nobody looked at; the others still run (in a transaction of its own: a failed query spoils only itself)."""
+        try:
+            with transaction.atomic():
+                found, counted = check(*args)
+        except Exception as e:  # noqa: BLE001: whatever stopped it, the reader is told
+            logging.getLogger(__name__).exception('balance check: %s could not run', area)
+            found, counted = [_finding(COULD_NOT_RUN, area, None, f'The check of "{AREAS[area]}" could not run '
+                                       f'({type(e).__name__}: {e}), so nothing it covers is known to balance.')], {'could_not_run': True}
+        findings.extend(found)
+        checked[area] = counted
+
     if 'inventory' in scope:
-        f, c = check_inventory(item_id)
-        findings += f
-        checked['inventory'] = c
+        run('inventory', check_inventory, item_id)
         if not item_id:
-            f, c = check_ended_documents()
-            findings += f
-            checked['ended_documents'] = c
-        f, c = check_line_costs(item_id)
-        findings += f
-        checked['line_costs'] = c
+            run('ended_documents', check_ended_documents)
+        run('line_costs', check_line_costs, item_id)
     if 'pending' in scope:
-        f, c = check_pendings(stuck_minutes, item_id)
-        findings += f
-        checked['pending'] = c
+        run('pending', check_pendings, stuck_minutes, item_id)
     if 'cash' in scope and not item_id:
-        f, c = check_cash(org_id)
-        findings += f
-        checked['cash'] = c
+        run('cash', check_cash, org_id)
     if 'gl' in scope and not item_id:
-        f, c = check_gl_inventory()
-        findings += f
-        checked['gl'] = c
+        run('gl', check_gl_inventory)
     if 'packages' in scope:
-        f, c = check_packages(item_id, org_id)
-        findings += f
-        checked['packages'] = c
+        run('packages', check_packages, item_id, org_id)
 
     counts = defaultdict(int)
     for f in findings:
