@@ -110,6 +110,11 @@ def check_preview(ctx) -> None:
     preview = ctx.data.get('_totals_preview')
     if not isinstance(preview, dict):
         return
+    # A document that ends out of the GL is worth nothing by rule (ended.py), whatever the screen added up
+    # before Save: that is the save doing what was asked, not a figure to warn about (browser pass m21, defect 19).
+    from apps.transactions.services.ended import is_worth_nothing
+    if is_worth_nothing(ctx.obj, ctx.model_key):
+        return
     # The totals as the database holds them now: the recompute ran before the after hooks
     # (save.py: _post_persist, then refresh_from_db), and a reprice in this same hook saves
     # lines through their own instances, so the row is read, not the object in hand.
