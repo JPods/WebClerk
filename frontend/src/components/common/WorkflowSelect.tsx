@@ -134,14 +134,14 @@ const unjournalize = (model: string): ActionDef => ({
   done: (result) => `Unjournalized: ${result?.reversed ?? 0} journal rows reversed`,
 });
 
-/** A document has comments a copy could carry: any channel with an entry a person or a command wrote. The line
- *  that says the document was emailed is never copied (record_clone), so it alone is nothing to ask about. */
-export const hasComments = (r: { comments?: unknown } | null | undefined): boolean => {
-  const comments = r?.comments;
-  return !!comments && typeof comments === 'object'
-    && Object.values(comments).some((said) => Array.isArray(said)
-      && said.some((entry: { source?: unknown } | null) => entry?.source !== 'email'));
-};
+/** A document has comments a copy could carry: any channel, of the document or of one of its lines (Bill, Q898),
+ *  with an entry a person or a command wrote. The line that says the document was emailed is never copied
+ *  (record_clone), so it alone is nothing to ask about. */
+const said = (comments: unknown): boolean => !!comments && typeof comments === 'object'
+  && Object.values(comments as Record<string, unknown>).some((entries) => Array.isArray(entries)
+    && entries.some((entry: { source?: unknown } | null) => entry?.source !== 'email'));
+export const hasComments = (r: { comments?: unknown; lines?: unknown } | null | undefined): boolean =>
+  said(r?.comments) || (Array.isArray(r?.lines) && r.lines.some((line: { comments?: unknown } | null) => said(line?.comments)));
 
 /** Workflow, Clone on a document (Bill, 2026-12-30, Q885 and Q891): the person is told what the copy's lines will
  *  be and asked whether the comments go along; the server does as answered, the same for every role. The copy's
@@ -153,7 +153,7 @@ const cloneOf = (model: string): Pick<ActionDef, 'command' | 'confirm' | 'yesNo'
     + "at today's costs and prices, and each line's discount is kept. Everything else is as on a new "
     + `${model} for this customer today: its terms, price level, tax, addresses, contact and dates are not this one's.`,
   yesNo: { field: 'include_comments', when: hasComments,
-    words: `Copy the comments of this ${model} to the new one as well?\n\nOK: the comments are copied.\nCancel: the copy is made without them.` },
+    words: `Copy the comments of this ${model} and of its lines to the new one as well?\n\nOK: the comments are copied.\nCancel: the copy is made without them.` },
   done: cloneDone,
   params: () => ({ include_children: true }),
 });

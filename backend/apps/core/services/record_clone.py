@@ -26,8 +26,9 @@ whole as before.
 
 Comments: the caller says (``include_comments``; the screen asks the person). True: the copy
 carries the source's comments, every channel, with who wrote each and when, whatever the caller's
-role (they are the server's copy, not the caller's typing). Anything else: none. A caller that does
-not send it gets none. Lines' own comments are not copied either way.
+role (they are the server's copy, not the caller's typing), and so does each of its lines (Bill,
+2026-12-30, Q898: "yes"). Anything else: none, on the document or on a line. A caller that does
+not send it gets none.
 
 Lines are set as if being entered today (line_payload): the copy's line carries what a person types
 (item, quantity, a typed tax rate, the line's discount on price and on cost) and the server works
@@ -308,6 +309,27 @@ def _header_as_entered(model_cls, behaviour, values: dict) -> dict:
     return kept
 
 
+def _copy_line_comments(actor, model_key: str, sources: list, copy_of) -> int:
+    """Each line of the copy takes the comments of the line it is the copy of, as the document takes its own
+    (_comments_of), stamps kept: the lines are sent as the server's own (server_set), as a conversion's are. How
+    many comments went."""
+    from apps.core.services.door import Refused
+    from apps.core.services.save import save_record
+    ours = list(copy_of.lines.order_by('line_number', 'pk'))
+    if len(ours) != len(sources):
+        raise Refused(500, 'lines_changed', f'Nothing was made: the copy has {len(ours)} lines and its source has '
+                      f'{len(sources)}, so the comments on its lines cannot be copied line for line.')
+    lines, count = [], 0
+    for line, made in zip(sources, ours):
+        said = _comments_of(line)
+        if said:
+            lines.append({'id': made.pk, 'comments': said})
+            count += sum(len(entries) for entries in said.values() if isinstance(entries, list))
+    if lines:
+        save_record(actor, {'id': copy_of.pk}, model_key=model_key, server_set={'lines': lines})
+    return count
+
+
 def clone(actor, model_key: str, source, include_children: bool = True,
           include_comments: bool = False) -> Dict[str, Any]:
     """Make the copy through the door as `actor`; one transaction (see the module doc)."""
@@ -331,6 +353,7 @@ def clone(actor, model_key: str, source, include_children: bool = True,
     if status:
         values['status'] = status
     lines: List[Dict[str, Any]] = []
+    sources: list = []
     hours: Dict[int, tuple] = {}
     if include_children and model_key in CHILDREN_MAP:
         from django.apps import apps as dj_apps
@@ -396,6 +419,7 @@ def clone(actor, model_key: str, source, include_children: bool = True,
         # those entries are the answer's ``repriced``, and its messages are sentences.
         if hours:
             said += _hold_hours(obj, hours)
+        on_lines = _copy_line_comments(actor, model_key, sources, obj) if include_comments and lines else 0
         if lines and model_key == 'invoice':
             # Its lines' reps and rates as they stand on the source: the copy made negative is its credit memo (Q876).
             from apps.transactions.services.pricing.commission_compute import copy_line_commission
@@ -416,7 +440,9 @@ def clone(actor, model_key: str, source, include_children: bool = True,
     return {'clone_id': obj.pk, 'clone_ida': getattr(obj, 'ida', '') or '', 'model_name': model_key,
             'source_id': source.pk, 'source_ida': cloned_from['ida'],
             'lines_cloned': obj.lines.count() if lines else 0, 'repriced': repriced,
-            'comments_cloned': sum(len(said_there) for said_there in comments.values() if isinstance(said_there, list)),
+            # every comment that came along, and how many of them are on its lines
+            'comments_cloned': on_lines + sum(len(said_there) for said_there in comments.values() if isinstance(said_there, list)),
+            'line_comments_cloned': on_lines,
             'not_saved': sorted(not_saved),
             'messages': [*(m for m in said if isinstance(m, str)), *([TODAYS_FIGURES] if lines else []),
                          *([TODAYS_HEADER.format(model=model_key, party='vendor' if getattr(obj, 'vendor_id', None)
@@ -453,7 +479,7 @@ def register() -> None:
         priced = model_key in PRICED
         register_command(model_key, 'clone', clone_command,
                          says=('clone_id', 'clone_ida', 'model_name', 'source_id', 'source_ida',
-                               'lines_cloned', 'comments_cloned', 'not_saved', 'messages'),
+                               'lines_cloned', 'comments_cloned', 'line_comments_cloned', 'not_saved', 'messages'),
                          holds={'repriced': Holds(model_key, says=('resolved_by',),
                                                   shows=repriced_shows('lines.') if priced else {})},
                          # the copy's number, its items' quantities, the Actions its save opens, the

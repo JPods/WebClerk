@@ -73,7 +73,14 @@ describe('Clone asks whether the comments go along', () => {
     expect(asked).toHaveBeenCalledTimes(2);
     expect(String(asked.mock.calls[0][0])).toContain("today's costs and prices");
     expect(String(asked.mock.calls[0][0])).toContain("each line's discount is kept");
+    expect(String(asked.mock.calls[0][0])).toContain(`as on a new ${model} for this customer today`);
     expect(String(asked.mock.calls[1][0])).toContain(`Copy the comments of this ${model}`);
+  });
+  it('asks when only a line has comments, and says the lines are included (Q898)', async () => {
+    const asked = clone('order', { id: 7, comments: { public: [] }, lines: [{ id: 1 }, { id: 2, comments: COMMENTS }] }, [true, true]);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/wcapi/order/7/clone/', { include_children: true, include_comments: true }));
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(String(asked.mock.calls[1][0])).toContain('Copy the comments of this order and of its lines');
   });
   it('sends no when the person answers no, and still makes the copy', async () => {
     const asked = clone('order', { id: 7, comments: COMMENTS }, [true, false]);

@@ -119,6 +119,56 @@ def test_no_or_nothing_said_copies_no_comments_for_every_role(role, body, shippe
     assert _said(doc.comments) == COMMENTS                      # the source keeps its own
 
 
+# Bill, 2026-12-30, Q898 ("yes"): with yes, the comments on each line come along too; with no, neither kind.
+
+LINE_COMMENTS = {'public': [{'mgs': 'Blue, not green', 'user': 'Sam Sales', 'user_id': 7, 'time': 'Dec 4, 2026, 09:00 AM UTC'}],
+                 'private': [{'mgs': 'Substitute allowed', 'user': 'Ann Admin', 'user_id': 8, 'time': 'Dec 5, 2026, 09:00 AM UTC'}]}
+
+
+def _with_line_comments(model_key='order'):
+    doc, _item_ = _source(model_key, comments=COMMENTS)
+    line = doc.lines.get(line_number=20)
+    type(line).objects.filter(pk=line.pk).update(comments=LINE_COMMENTS)
+    return doc
+
+
+def _line_said(copy):
+    return {line.line_number: _said(line.comments) for line in copy.lines.order_by('line_number')}
+
+
+@pytest.mark.parametrize('model_key', ['quote', 'order', 'invoice'])
+@pytest.mark.parametrize('role', ROLES)
+def test_yes_copies_the_comments_on_the_lines_too_for_every_role(role, model_key, shipped_access):  # noqa: F811
+    doc = _with_line_comments(model_key)
+    _person, client = _client(role)
+    copy, result = _copy(_clone(client, doc, include_comments=True), doc)
+    assert _line_said(copy) == {10: {}, 20: LINE_COMMENTS, 30: {}}      # on its own line, who wrote each and when as they were
+    assert _said(copy.comments) == CARRIED
+    assert (result['comments_cloned'], result['line_comments_cloned']) == (4, 2)
+    assert not [path for path in result['not_saved'] if 'comments' in path]
+    assert _said(doc.lines.get(line_number=20).comments) == LINE_COMMENTS       # the source keeps its own
+
+
+@pytest.mark.parametrize('role', ROLES)
+@pytest.mark.parametrize('body', [{'include_comments': False}, {}], ids=['no', 'not-said'])
+def test_no_copies_neither_the_documents_comments_nor_its_lines(role, body, shipped_access):  # noqa: F811
+    doc = _with_line_comments()
+    _person, client = _client(role)
+    copy, result = _copy(_clone(client, doc, **body), doc)
+    assert _line_said(copy) == {10: {}, 20: {}, 30: {}} and _said(copy.comments) == {}
+    assert (result['comments_cloned'], result['line_comments_cloned']) == (0, 0)
+
+
+def test_the_copys_lines_keep_todays_figures_when_their_comments_come_along(shipped_access):  # noqa: F811
+    """The comments go to the lines in a save of their own: it moves no price, cost or quantity."""
+    doc = _with_line_comments()
+    _person, client = _client('sales')
+    with_them, _r = _copy(_clone(client, doc, include_comments=True), doc)
+    without, _r = _copy(_clone(client, doc), doc)
+    assert _figures(with_them) == _figures(without)
+    assert [line.quantity['active'] for line in with_them.lines.order_by('line_number')] == [3, 2, 1]
+
+
 @pytest.mark.parametrize('answer', ['yes', 1, None, 'true'])
 def test_an_answer_that_is_not_true_or_false_is_refused_and_nothing_is_made(answer):
     doc, _item_ = _source(comments=COMMENTS)
