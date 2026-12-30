@@ -313,20 +313,15 @@ def _cash_posted_and_not_reversed(GlJournal, cash_id: int) -> bool:
 
 def _taken_short(parent_model: str, line_ids) -> list:
     """[(deficit, cost)] these lines' document posts for stock it took before it was there, at each shortage's unit
-    cost: what is still open, and what was filled since by a receipt that left this part to the document."""
-    from apps.core.models.pending import DEFICIT_PURPOSE
-    from apps.products.services.inventory.inventory_layers import left_to_the_document
-    Pending = dj_apps.get_model('core', 'Pending')
-    deficits = list(Pending.objects.filter(purpose=DEFICIT_PURPOSE, changes__parent_model=parent_model,
-                                           changes__parent_id__in=list(line_ids)).order_by('pk'))
-    left = left_to_the_document([d.pk for d in deficits])
-    taken = []
-    for deficit in deficits:
-        still = Decimal('0') if deficit.dt_processed else Decimal(str(deficit.incremental_remaining('deficit_qty')))
-        cost = still * Decimal(str((deficit.changes or {}).get('unit_cost') or 0)) + left.get(deficit.pk, Decimal('0'))
-        if cost:
-            taken.append((deficit, cost))
-    return taken
+    cost: what is still open, and what was filled since by a receipt that left this part to the document
+    (inventory_layers.short_parts, the parts that are the document's)."""
+    from apps.products.services.inventory.inventory_layers import short_parts
+    taken: dict = {}
+    for part in short_parts(parent_model, line_ids):
+        if part['documents']:
+            deficit, cost = taken.get(part['deficit'].pk, (part['deficit'], Decimal('0')))
+            taken[deficit.pk] = (deficit, cost + part['qty'] * part['unit_cost'])
+    return [(deficit, cost) for deficit, cost in taken.values() if cost]
 
 
 def _invoice_cost_of_goods(lines):

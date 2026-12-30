@@ -61,6 +61,7 @@ def create_layer(
     serial_numbers: Optional[list] = None,
     reason: str = 'Receipt',
     recalc: bool = True,
+    movement_metadata: Optional[dict] = None,
 ) -> InventoryLayer:
     """Create a new inventory layer on receipt. Landed cost computed at create time (#8)."""
     item = Item.objects.get(id=item_id)
@@ -102,6 +103,7 @@ def create_layer(
         reason=reason,
         parent_model=parent_model,
         parent_id=parent_id,
+        **({'metadata': movement_metadata} if movement_metadata else {}),
     )
 
     # Update item average cost (the applier recalculates once per apply instead)
@@ -406,18 +408,122 @@ def _short_posted(deficit) -> bool:
     return False
 
 
+def fills_of(deficit_ids) -> list:
+    """[(fill, movement)] of these shortages: each time stock that came in filled one (fill_deficits), with the
+    movement that issued it from the layer that came in."""
+    return [(move.metadata['deficit_fill'], move) for move in InventoryMovement.objects.select_related(
+        'inventory_layer').filter(metadata__deficit_fill__deficit_id__in=list(deficit_ids)).order_by('pk')]
+
+
 def left_to_the_document(deficit_ids) -> dict:
     """{deficit id: cost} of these shortages that their fills left to the document that took them short: each fill made
     while that document stood posted (short_posted), at the shortage's unit cost. The receipt's journal posts only the
     difference to its layer's cost for those (journalize._shortage_filled), so the document's own journal carries this
     part every time it posts: unjournalized and journalized again, it posts what it posted the first time."""
     left: dict = {}
-    for fill in InventoryMovement.objects.filter(
-            metadata__deficit_fill__short_posted=True,
-            metadata__deficit_fill__deficit_id__in=list(deficit_ids)).values_list('metadata__deficit_fill', flat=True):
-        left[fill['deficit_id']] = (left.get(fill['deficit_id'], Decimal('0'))
-                                    + Decimal(str(fill['qty'])) * Decimal(str(fill['unit_cost'])))
+    for part in short_parts(deficit_ids=deficit_ids):
+        if part['filled'] and part['documents']:
+            left[part['deficit'].pk] = left.get(part['deficit'].pk, Decimal('0')) + part['qty'] * part['unit_cost']
     return left
+
+
+def short_parts(parent_model: str = '', line_ids=(), *, deficit_ids=None) -> list:
+    """What these lines took before it was there, in parts, each at the unit cost it went out at:
+    [{deficit, line_id, qty, unit_cost, filled, documents, source}], oldest shortage first.
+
+    - still open: at the shortage's unit cost, the document's to post (``documents``);
+    - filled while the document stood posted: at the shortage's unit cost, still the document's (the receipt posts
+      only the difference to its own cost);
+    - filled before the document posted: at the cost of the layer that filled it, which the receipt's journal posts
+      whole; the document posts nothing for it.
+    ``source`` names the shortage, open or filled, so what a credit memo has brought back of it is found again
+    (taken_out)."""
+    from apps.core.models.pending import DEFICIT_PURPOSE, Pending
+    if deficit_ids is not None:
+        deficits = list(Pending.objects.filter(purpose=DEFICIT_PURPOSE, pk__in=list(deficit_ids)).order_by('pk'))
+    else:
+        deficits = list(Pending.objects.filter(purpose=DEFICIT_PURPOSE, changes__parent_model=parent_model,
+                                               changes__parent_id__in=list(line_ids)).order_by('pk'))
+    filled: dict = {}
+    for fill, move in fills_of([d.pk for d in deficits]):
+        filled.setdefault(fill['deficit_id'], []).append((fill, move))
+    parts = []
+    for deficit in deficits:
+        changes = deficit.changes or {}
+        line_id = changes.get('parent_id')
+        still = Decimal('0') if deficit.dt_processed else Decimal(str(deficit.incremental_remaining('deficit_qty')))
+        if still > 0:
+            parts.append({'deficit': deficit, 'line_id': line_id, 'qty': still, 'filled': False, 'documents': True,
+                          'unit_cost': Decimal(str(changes.get('unit_cost') or 0)), 'source': f'short:{deficit.pk}'})
+        for fill, move in filled.get(deficit.pk, []):
+            theirs = bool(fill.get('short_posted'))
+            landed = Decimal(str(((move.inventory_layer.cost if move.inventory_layer else {}) or {}).get('landed') or 0))
+            parts.append({'deficit': deficit, 'line_id': line_id, 'qty': Decimal(str(fill['qty'])), 'filled': True,
+                          'documents': theirs, 'unit_cost': Decimal(str(fill['unit_cost'])) if theirs else landed,
+                          'source': f'short:{deficit.pk}'})
+    return parts
+
+
+#: The mark on a movement that brought goods back for a credit memo: {line_id, source}, the invoice line they
+#: were sold on and the part of what it took (a layer, a shortage) they are the return of.
+CREDIT = 'credit'
+
+
+def taken_out(line_ids) -> list:
+    """What these invoice lines took out of stock and no credit memo has brought back yet, in parts, each at the
+    unit cost it went out at (Bill, 2026-12-30, Q884: a credit memo returns goods at the cost the invoice took
+    out): [{line_id, source, qty, unit_cost}]. The same figures the invoice's journal posts as cost of goods
+    (journalize._invoice_cost_of_goods): each layer it consumed at the layer's landed cost, and what it took short
+    (short_parts). Less what movements marked CREDIT for the line have returned of each part."""
+    line_ids = [int(i) for i in line_ids]
+    if not line_ids:
+        return []
+    layers: dict = {}
+    for move in InventoryMovement.objects.select_related('inventory_layer').filter(
+            parent_model='invoiceline', parent_id__in=line_ids, inventory_layer__isnull=False).order_by('pk'):
+        key = (move.parent_id, f'layer:{move.inventory_layer_id}')
+        part = layers.setdefault(key, {'line_id': move.parent_id, 'source': key[1], 'qty': Decimal('0'),
+                                       'unit_cost': Decimal(str((move.inventory_layer.cost or {}).get('landed') or 0))})
+        part['qty'] -= Decimal(str(move.quantity))
+    # A shortage's parts the document posts come first: they are what a memo made before a fill brought back.
+    shorts = sorted(short_parts('invoiceline', line_ids), key=lambda part: not part['documents'])
+    parts = list(layers.values()) + [{'line_id': int(short['line_id']), 'source': short['source'], 'qty': short['qty'],
+                                      'unit_cost': short['unit_cost']} for short in shorts]
+    back: dict = {}
+    for line_id, source, qty in InventoryMovement.objects.filter(
+            **{f'metadata__{CREDIT}__line_id__in': line_ids}).values_list(
+            f'metadata__{CREDIT}__line_id', f'metadata__{CREDIT}__source', 'quantity'):
+        back[(line_id, source)] = back.get((line_id, source), Decimal('0')) + Decimal(str(qty))
+    for part in parts:
+        key = (part['line_id'], part['source'])
+        returned = min(max(back.get(key, Decimal('0')), Decimal('0')), max(part['qty'], Decimal('0')))
+        part['qty'] -= returned
+        back[key] = back.get(key, Decimal('0')) - returned
+    return [part for part in parts if part['qty'] > 0]
+
+
+def split_return(line_ids, qty: Decimal) -> tuple:
+    """(parts, rest): how a return of ``qty`` credited to these invoice lines goes back. Each part of what they
+    took out and still have out (taken_out) takes its share, in proportion to what it has out, so the return
+    costs per unit what the sale cost per unit; the last part takes the remainder of the rounding. ``rest`` is
+    what the lines never took, or already had back: it comes back as a return that names no invoice line does."""
+    qty = Decimal(str(qty))
+    parts = taken_out(line_ids)
+    total = sum((part['qty'] for part in parts), Decimal('0'))
+    if total <= 0 or qty <= 0:
+        return [], qty
+    if qty >= total:
+        return parts, qty - total
+    shared, left = [], qty
+    for part in parts[:-1]:
+        share = min((qty * part['qty'] / total).quantize(COST_DECIMALS, rounding=ROUND_HALF_UP), left)
+        if share > 0:
+            shared.append({**part, 'qty': share})
+            left -= share
+    last = min(left, parts[-1]['qty'])
+    if last > 0:
+        shared.append({**parts[-1], 'qty': last})
+    return shared, left - last
 
 
 def _short_target(deficit) -> str:

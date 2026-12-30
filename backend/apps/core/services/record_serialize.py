@@ -211,13 +211,13 @@ def visible_queryset(model_key: str, *, actor) -> Tuple[type[Model], QuerySet]:
             raise ValueError("invalid model")
         if not access.public_fields(model_key):
             return ModelCls, ModelCls.objects.none()
-        return ModelCls, ModelCls.objects.filter(access.level_q(actor), is_active=True)
+        return ModelCls, ModelCls.objects.filter(access.level_q(actor, model_key), is_active=True)
 
     ModelCls, qs = get_queryset(model_key, actor=actor)
     if not actor.is_guarded:
         return ModelCls, qs
     if any(f.name == 'security_level' for f in ModelCls._meta.concrete_fields):
-        qs = qs.filter(access.level_q(actor))
+        qs = qs.filter(access.level_q(actor, model_key))
     qs = qs.filter(inject_role_filters(actor, model_key))
     from apps.core.services.behaviours import behaviour_for
     qs = behaviour_for(model_key).rows_visible_to(actor, qs)
@@ -228,6 +228,33 @@ def visible_queryset(model_key: str, *, actor) -> Tuple[type[Model], QuerySet]:
         from django.db.models import Q
         qs = ModelCls.objects.filter(Q(pk__in=qs.values('pk')) | Q(pk=actor.user_id))
     return ModelCls, qs
+
+def waiting_to_be_published(actor, model_key: str, record, made: bool = False) -> Optional[str]:
+    """The words for a record of the company's own that this actor is not shown because nobody has published it
+    (access.not_published_yet); None when they are shown it, or when that is not why."""
+    from apps.core.services import access
+    from apps.core.services.door import as_actor
+    actor = as_actor(actor)
+    if record is None or access.model_key(model_key) not in access.PUBLISHED_MODELS or not actor.is_guarded:
+        return None
+    if visible_queryset(model_key, actor=actor)[1].filter(pk=record.pk).exists():
+        return None
+    return access.not_published_yet(actor, model_key, record, made)
+
+
+def unseen(actor, model_key: str, record_id):
+    """The refusal for a record this actor is not shown (visible_queryset): to them it does not exist, unless it is
+    one of the company's own that nobody has published yet, which is said, with who publishes it."""
+    from apps.core.services import access
+    from apps.core.services.door import Refused
+    ModelCls = registry.resolve(model_key or "")
+    said = None
+    if ModelCls is not None and access.model_key(model_key) in access.PUBLISHED_MODELS:
+        said = waiting_to_be_published(actor, model_key, ModelCls._base_manager.filter(pk=record_id).first())
+    if said:
+        return Refused(403, 'not_published', said, {'model_name': model_key, 'id': record_id})
+    return Refused(404, 'not_found', 'Record not found', 'Record not found')
+
 
 def get_item(model_key: str, *, request, id: Any) -> Optional[Model]:
     from apps.core.services.door import Actor

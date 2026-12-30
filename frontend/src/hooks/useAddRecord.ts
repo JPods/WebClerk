@@ -11,8 +11,10 @@ export function useAddRecord(): (model: string) => Promise<void> {
   const { ensureWindow } = useWindowManager();
   return useCallback(async (model: string) => {
     try {
-      const { id } = await newRecord(model);
-      ensureWindow(`/${model}/${id}`, `${model} #${id}`);
+      const made = await newRecord(model);
+      // Made, and not theirs to open until it is published: said, and no page that would read "not found".
+      if (made.not_published) { dispatch(showToast({ message: made.not_published, type: 'info' })); return; }
+      ensureWindow(`/${model}/${made.id}`, `${model} #${made.id}`);
     } catch (err) {
       dispatch(showToast({ message: `No ${model} was made: ${refusedFrom(err).message}`, type: 'error' }));
     }

@@ -517,15 +517,18 @@ class Pending(CoreModel):
         consume: take by the item's costing method (short → an open deficit).
         give_back: settle the line's own shortfall first, then return to the layers it consumed,
             newest first; anything its history cannot place lands at average cost.
-        return: a layer of its own at the item's average cost (Bill, 2026-09-26).
+        return: a layer of its own at the item's average cost (Bill, 2026-09-26); when the line credits invoice
+            lines (``credits``), layers of its own at the costs those lines took the goods out at, each part in
+            proportion (Bill, 2026-12-30, Q884; inventory_layers.split_return), and only what they never took
+            at average.
         return_shrink: take the line's return layers back down, newest first.
         What happened is written to changes['consumed'] and the line's event: its cost of goods.
         """
         from decimal import Decimal
         from django.core.exceptions import ValidationError
         from apps.products.services.inventory.inventory_layers import (
-            _get_item_avg_cost, consume_by_item_method, create_layer, give_back,
-            recalc_average_cost, settle_deficit)
+            CREDIT, _get_item_avg_cost, consume_by_item_method, create_layer, give_back,
+            recalc_average_cost, settle_deficit, split_return)
         from apps.products.models import Item
         from apps.products.models.inventory_layer import InventoryLayer, InventoryMovement
 
@@ -535,14 +538,15 @@ class Pending(CoreModel):
         live = self._line_history(config)
         layers, cost, short, settled, method = [], Decimal('0'), Decimal('0'), Decimal('0'), None
 
-        def _return_layer(qty, warehouse_id, why, unit=None, flag='return'):
+        def _return_layer(qty, warehouse_id, why, unit=None, flag='return', credit=None):
             nonlocal cost
             if unit is None:
                 unit = _get_item_avg_cost(Item.objects.only('id', 'cost').get(pk=item_id))
             layer = create_layer(item_id, warehouse_id, qty, unit, parent_model=doc_type,
-                                 parent_id=doc_id, reason=why, recalc=False)
+                                 parent_id=doc_id, reason=why, recalc=False,
+                                 movement_metadata={CREDIT: credit} if credit else None)
             layers.append({'layer_id': layer.pk, 'qty': float(-qty), 'unit_cost': float(unit),
-                           flag: True})
+                           flag: True, **({CREDIT: credit} if credit else {})})
             cost -= qty * unit
             return layer
 
@@ -550,8 +554,11 @@ class Pending(CoreModel):
             """Take the line's own layers (its returns, or what it found) back down, newest first."""
             nonlocal cost
             held: dict = {}
+            credits: dict = {}
             for e in (e for h in history for e in (h.get('layers') or []) if e.get(flag)):
                 held[e['layer_id']] = held.get(e['layer_id'], Decimal('0')) - Decimal(str(e['qty']))
+                if e.get(CREDIT):
+                    credits[e['layer_id']] = e[CREDIT]
             for layer_id in sorted(held, reverse=True):
                 if qty <= 0:
                     break
@@ -563,13 +570,16 @@ class Pending(CoreModel):
                 # found or returned is an issue from that layer, one movement of its own.
                 layer.mark_issue(take)
                 layer.save(update_fields=['quantity', 'dt_modified', 'version'])
+                # A return that credited an invoice line, taken back, is no longer that line's credit.
+                credit = credits.get(layer_id)
                 InventoryMovement.objects.create(
                     item_id=item_id, warehouse=layer.warehouse, inventory_layer=layer,
                     site_code=layer.warehouse.site_code, movement_type=InventoryMovement.MOVEMENT_ISSUE,
                     quantity=-take, reason=f'{flag} taken back'[:120],
-                    parent_model=doc_type, parent_id=doc_id)
+                    parent_model=doc_type, parent_id=doc_id, **({'metadata': {CREDIT: credit}} if credit else {}))
                 unit = Decimal(str((layer.cost or {}).get('landed') or 0))
-                layers.append({'layer_id': layer_id, 'qty': float(take), 'unit_cost': float(unit), flag: True})
+                layers.append({'layer_id': layer_id, 'qty': float(take), 'unit_cost': float(unit), flag: True,
+                               **({CREDIT: credit} if credit else {})})
                 cost += take * unit
                 qty -= take
             return qty
@@ -699,7 +709,13 @@ class Pending(CoreModel):
                         layers[-1]['fallback'] = 'avg'
                         layers[-1].pop('return', None)
             elif spec.get('return'):
-                _return_layer(Decimal(str(spec['return'])), spec['warehouse_id'], 'Return')
+                # Worked out here, under the item's lock: what the credited lines still have out.
+                parts, rest = split_return(spec.get('credits') or [], Decimal(str(spec['return'])))
+                for part in parts:
+                    _return_layer(part['qty'], spec['warehouse_id'], 'Return', unit=part['unit_cost'],
+                                  credit={'line_id': part['line_id'], 'source': part['source']})
+                if rest > 0:
+                    _return_layer(rest, spec['warehouse_id'], 'Return')
             elif spec.get('return_shrink'):
                 qty = _shrink_own(Decimal(str(spec['return_shrink'])), 'return')
                 if qty > 0:

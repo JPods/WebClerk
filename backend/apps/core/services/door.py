@@ -234,6 +234,8 @@ class SaveResult:
     linked: bool = False
     messages: List[str] = field(default_factory=list)
     warning: Optional[str] = None
+    #: The words for a record the caller is not shown now that it is saved, because nobody has published it.
+    not_published: Optional[str] = None
 
     def payload(self) -> Dict[str, Any]:
         data = {
@@ -245,6 +247,8 @@ class SaveResult:
         }
         if self.messages:
             data['messages'] = list(self.messages)
+        if self.not_published:
+            data['not_published'] = self.not_published
         return data
 
 

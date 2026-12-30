@@ -212,7 +212,9 @@ export async function wcapiSave<T>(model: string, body: any, recordId?: number |
 }
 
 /** `record` is what the caller's role views of it: its `version` is on the answer itself. */
-export type NewRecordResult = { id: number; version?: number | null; record: Record<string, any> };
+/** `not_published`: the record was made and this person is not shown it until someone publishes it (an item,
+ *  for a role other than production or an admin); the server's sentence. Its page is then not opened. */
+export type NewRecordResult = { id: number; version?: number | null; record: Record<string, any>; not_published?: string };
 
 /**
  * POST /wcapi/<model>/ — the server makes an empty record (Setting defaults, then the model's
@@ -469,10 +471,11 @@ export function clearOptionCache(modelName?: string): void {
 }
 
 /** The record asked for does not exist, or this person may not see it (the server answers
- *  both the same way: success with record null). */
+ *  both the same way: success with record null). `why` is the server's sentence when there is one to
+ *  give: the record is the company's own and nobody has published it yet (`not_published`). */
 export class RecordNotFound extends Error {
-  constructor(public model: string, public id: number | string) {
-    super(`${model} ${id} was not found`);
+  constructor(public model: string, public id: number | string, public why?: string) {
+    super(why || `${model} ${id} was not found`);
     this.name = 'RecordNotFound';
   }
 }
@@ -487,7 +490,7 @@ export async function getRecord(model_name: string, id: number) {
     cache: false,
   } as any);
   if (payload && typeof payload === 'object' && 'record' in payload && (payload as any).record == null) {
-    throw new RecordNotFound(resolved, id);
+    throw new RecordNotFound(resolved, id, (payload as any).not_published || undefined);
   }
   return payload;
 }

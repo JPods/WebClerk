@@ -89,7 +89,7 @@ def _load_or_new(actor: Actor, model_cls, model_key: str, record_id, expected_ve
     if not record_id:
         obj = model_cls()
         # Gate 1 on the way in: every record starts where its creator can see it (Bill, 2026-09-23); a
-        # published model's starts unpublished, the company's own (access.new_record_level). A payload
+        # published model's starts unpublished, at 0 (access.new_record_level). A payload
         # that names a level, and may write it, overrides this at assign.
         if hasattr(obj, 'security_level'):
             from apps.core.services.access import new_record_level
@@ -100,9 +100,9 @@ def _load_or_new(actor: Actor, model_cls, model_key: str, record_id, expected_ve
     # channel, so an unseen record answers exactly like a missing one. The lock is taken on
     # the bare row — the channel's filters can carry DISTINCT, which FOR UPDATE refuses.
     if actor.is_guarded:
-        from apps.core.services.record_serialize import visible_queryset
+        from apps.core.services.record_serialize import unseen, visible_queryset
         if not visible_queryset(model_key, actor=actor)[1].filter(pk=record_id).exists():
-            raise Refused(404, 'not_found', 'Record not found', 'Record not found')
+            raise unseen(actor, model_key, record_id)
     try:
         obj = model_cls.objects.select_for_update().get(id=record_id)
     except model_cls.DoesNotExist:  # type: ignore[attr-defined]
@@ -954,11 +954,18 @@ def save_record(actor: Actor, data: dict, *, model_key: Optional[str] = None,
     # What the caller is told of the record is what a read would tell them (L9-001).
     from apps.core.services.field_projection import written_record
     record = written_record(actor, model_key, obj)
+    # A record its maker is not then shown (an item, unpublished: access.PUBLISHED_MODELS) is said, and what a
+    # read would not tell them the answer does not either.
+    from apps.core.services.record_serialize import waiting_to_be_published
+    not_published = waiting_to_be_published(actor, model_key, obj, made=created)
+    if not_published:
+        record = {k: record[k] for k in ('id', 'ida') if k in record}
+        messages.append(not_published)
 
     result = SaveResult(
         obj=obj, obj_id=getattr(obj, 'id', None), model_key=model_key, created=created,
         record=record, version=getattr(obj, 'version', None), linked=ctx.linked,
-        messages=messages,
+        messages=messages, not_published=not_published,
         warning=_setting_warning(actor, model_key, obj),
     )
     console_logger.info("[SAVE] %s #%s saved by %s", model_key, result.obj_id, actor.describe())
@@ -1090,7 +1097,8 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     # user's hook for this slot. Everything after the base is what every model gets.
     ctx = HookContext(actor=actor, verb='save', model_key=model_key, obj=obj, data=data,
                       is_update=is_update, changed=_changed(obj, snapshot), was=snapshot,
-                      costs_are_servers=lines_cost_is_servers)   # a clone's costs are a copy, not the caller's figures
+                      costs_are_servers=lines_cost_is_servers,   # a clone's costs are a copy, not the caller's figures
+                      servers=frozenset(server_set or ()))
     ctx.messages += notes
     if not_saved:
         ctx.messages.append(not_saved)
@@ -1302,7 +1310,8 @@ def _within_scope(actor: Actor, obj, model_key: str) -> None:
     transaction — it must pass the actor's role and scope, or the whole edit is refused and
     rolled back. A rep takes orders for their own customers; a Connection writes only what
     its scope names. Level is not checked here: the door gives a new record a level its
-    creator sees (access.new_record_level).
+    creator sees, except an item, which starts unpublished and which its maker may not be
+    shown (access.new_record_level; save_record then says so in its answer).
     """
     if not actor.is_guarded:
         return

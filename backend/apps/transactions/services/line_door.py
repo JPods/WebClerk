@@ -286,13 +286,35 @@ def _stock_warehouse(line) -> int:
     return warehouse_id
 
 
+def credited_lines(line) -> list:
+    """The ids of the invoice lines a credit memo's line credits: the sale the goods come back from (Q884).
+
+    A memo made by Workflow, Clone on an invoice names the line it is the copy of (refs.cloned_from.invoice_line_id,
+    record_clone). A memo made from the order (To Invoice again, the quantity made negative) is for an order line:
+    it credits that order line's other invoice lines. Only lines of the same item. A memo that names neither is
+    bare: [] (its goods come back at the item's average cost)."""
+    from apps.transactions.models.base_line_model import line_item_id
+    InvoiceLine = type(line)
+    refs = line.refs if isinstance(line.refs, dict) else {}
+    copied = (refs.get('cloned_from') or {}).get('invoice_line_id') if isinstance(refs.get('cloned_from'), dict) else None
+    if copied:
+        sold = InvoiceLine.objects.filter(pk=copied).exclude(pk=line.pk)
+    elif line.parent_line_id:
+        sold = InvoiceLine.objects.filter(parent_line_id=line.parent_line_id).exclude(invoice_id=line.invoice_id)
+    else:
+        return []
+    item_id = line_item_id(line)
+    return [other.pk for other in sold.order_by('pk') if line_item_id(other) == item_id]
+
+
 def _invoice_layer_specs(line, header, before_active: float, after_active: float) -> list:
     """What an invoice line's change does to the layers (plan §16d), in the order to apply.
 
     A positive line sells: more consumes by the item's costing method, less gives back to the
     layers this line consumed. A negative line is a return: it lands in a layer of its own at
     the item's average cost, and a smaller return takes that layer back down. A line crossing
-    zero does both.
+    zero does both. A return that credits invoice lines (credited_lines) names them, and comes
+    back at the cost they took the goods out at (Bill, 2026-12-30, Q884).
     """
     specs = []
     # What this line has had done to its layers so far, carried with a give-back: a deleted
@@ -306,7 +328,7 @@ def _invoice_layer_specs(line, header, before_active: float, after_active: float
         specs.append({'give_back': -sold, 'history': history})
     returned = round(max(-after_active, 0) - max(-before_active, 0), 6)
     if returned > 0:
-        specs.append({'return': returned, 'warehouse_id': _stock_warehouse(line)})
+        specs.append({'return': returned, 'warehouse_id': _stock_warehouse(line), 'credits': credited_lines(line)})
     elif returned < 0:
         specs.append({'return_shrink': -returned, 'history': history})
     return specs

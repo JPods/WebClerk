@@ -1151,7 +1151,12 @@ class WCAPIGetView(APIView):
         if record_id is not None:
             obj = services.get_item(model_key, request=request, id=record_id)
             if not obj:
-                return api_response(data={"model_name": model_key, "record": None}, status_code=status.HTTP_200_OK)
+                # One of the company's own that nobody has published yet is said to its people (access.not_published_yet).
+                waiting = services.unseen(Actor.from_request(request), model_key, record_id)
+                answer = {"model_name": model_key, "record": None}
+                if waiting.code == 'not_published':
+                    answer["not_published"] = waiting.message
+                return api_response(data=answer, status_code=status.HTTP_200_OK)
 
             allow = None
             logger = logging.getLogger(__name__)

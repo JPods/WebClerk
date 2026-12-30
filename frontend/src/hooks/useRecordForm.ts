@@ -223,6 +223,8 @@ export function useRecordForm(opts: RecordFormOptions) {
   const [locked, setLocked] = useState<string[]>([]);      // the fields the record's own state locks: the server's list
   // How a journalized document is corrected, in the server's words (reversal.how_reversed); null for any other record.
   const [howReversed, setHowReversed] = useState<string | null>(null);
+  // Why there is no record to show, when the server says: it is there and not yet this person's to open.
+  const [notFoundWhy, setNotFoundWhy] = useState<string | null>(null);
   const [mayChecklist, setMayChecklist] = useState(false);      // and its answer for a checklist on it
   const [editData, setEditData] = useState<any>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -264,6 +266,7 @@ export function useRecordForm(opts: RecordFormOptions) {
       setMayChecklist((response as any)?.may_checklist === true);
       setLocked((response as any)?.locked ?? []);
       setHowReversed((response as any)?.how_reversed || null);
+      setNotFoundWhy(null);
       setData(record);
       setEditData({ ...record });
     } catch (err) {
@@ -271,6 +274,7 @@ export function useRecordForm(opts: RecordFormOptions) {
       if (!(err instanceof RecordNotFound)) {
         dispatch(showToast({ message: `Failed to load ${modelName}`, type: 'error' }));
       }
+      setNotFoundWhy(err instanceof RecordNotFound ? err.why || null : null);
       setData(null);
       setEditData(null);
     } finally {
@@ -527,7 +531,7 @@ export function useRecordForm(opts: RecordFormOptions) {
 
   return {
     data, editData, currentData, isEditing, loading, saving, saveBlocked, hasChanges,
-    editTier, canEdit, mayEdit, mayChecklist, locked, howReversed, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null,
+    editTier, canEdit, mayEdit, mayChecklist, locked, howReversed, notFoundWhy, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null,
     withLines, preview, previewError,
     fetchData, startEdit, cancel, setField, setLines, pickPartyFrom, save, addNew, setData, setEditData,
     comm: { card: commCard, spec: commCard && communicationField(modelName, commCard.field),

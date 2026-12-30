@@ -41,6 +41,7 @@ export function usePanelAdd(model: string, opts: PanelAddOptions | null) {
       const spec = (await getModelDefinition(model))?.config?.layout?.card?.add as CardSpec | undefined;
       if (spec?.fields?.length) { setCard({ spec, anchor }); return; }
       const made = await makeUnderParent(model, opts);
+      if (made.not_published) { dispatch(showToast({ message: made.not_published, type: 'info' })); return; }
       windowManager.ensureWindow(getModelDetailPath(model, made.id),
         getModelWindowTitle(model, made.id, made.record?.ida), getModelWindowPreset(model));
     } catch (err: any) {

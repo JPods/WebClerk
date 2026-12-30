@@ -167,6 +167,26 @@ def _line_payload(line) -> Dict[str, Any]:
     return {k: v for k, v in values.items() if v not in (None, '', [], {})}
 
 
+def _name_the_lines_copied(actor, source, copy_of) -> None:
+    """Each line of an invoice's copy names the invoice line it is the copy of: refs.cloned_from.invoice_line_id.
+    Made negative, the copy is that invoice's credit memo, and its goods come back at the cost that line took them
+    out at (Bill, 2026-12-30, Q884; line_door.credited_lines). The server's own note, as the header's
+    refs.cloned_from is, so it passes the role's field list."""
+    from apps.core.services.door import Refused
+    from apps.core.services.save import save_record
+    theirs, ours = list(source.lines.order_by('line_number', 'pk')), list(copy_of.lines.order_by('line_number', 'pk'))
+    if len(theirs) != len(ours):
+        raise Refused(500, 'lines_changed', f'Nothing was made: the copy has {len(ours)} lines and invoice '
+                      f'{source.ida or source.pk} has {len(theirs)}, so its lines cannot be named one for one.')
+    lines = []
+    for line, made in zip(theirs, ours):
+        refs = dict(made.refs) if isinstance(made.refs, dict) else {}
+        origin = refs.get('cloned_from') if isinstance(refs.get('cloned_from'), dict) else {}
+        lines.append({'id': made.pk, 'refs': {**refs, 'cloned_from': {**origin, 'invoice_line_id': line.pk}}})
+    if lines:
+        save_record(actor, {'id': copy_of.pk}, model_key='invoice', server_set={'lines': lines})
+
+
 def _leave_hours(sources: list, lines: list) -> Dict[int, tuple]:
     """Set each line of recorded hours to 0 in the copy: {its item: (name, the time entries)}."""
     from apps.transactions.models.base_line_model import line_item_id
@@ -348,6 +368,7 @@ def clone(actor, model_key: str, source, include_children: bool = True,
             # Its lines' reps and rates as they stand on the source: the copy made negative is its credit memo (Q876).
             from apps.transactions.services.pricing.commission_compute import copy_line_commission
             copy_line_commission(actor, source, obj)
+            _name_the_lines_copied(actor, source, obj)
         repriced = [entry for m in said if isinstance(m, dict) for entry in m.get('repriced') or []]
         # Only a sell document's lines are priced again for the copy's customer (reprice.PRICED).
         from apps.transactions.services.reprice import PRICED, reprice_line
@@ -403,5 +424,7 @@ def register() -> None:
                          # the copy's number, its items' quantities, the Actions its save opens, the
                          # erosion a document's own discount is recorded as, and on the source's
                          # recorded hours that the copy did not get them (_hold_hours)
+                         # An invoice's copy sells its lines again until a person changes them: the stock
+                         # layers it draws on, when the item has any, and their movements (as order~to_invoice).
                          posts=(*NEW_DOCUMENT_POSTS, 'action', 'accounts.erosion',
-                                *(('time_entry',) if model_key == 'invoice' else ())))
+                                *(('time_entry', 'inventory_layer', 'products.inventorymovement') if model_key == 'invoice' else ())))
