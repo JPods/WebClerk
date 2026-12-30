@@ -386,3 +386,31 @@ def test_a_kind_with_no_words_is_still_shown():
               'findings': [balance_checker._finding('zz.new_kind', 'item', None, 'zz new', have=3, expect=1)]}
     html = balance_report.page(result, {})
     assert 'Not balanced: 1 difference(s)' in html and 'zz.new_kind' in html and 'No words are written' in html
+
+
+# ── an installation that already has its reports ──
+
+def test_an_installation_gets_the_report_once_and_keeps_its_own():
+    import importlib
+    from django.apps import apps
+    from apps.core.models import Report
+    moved = importlib.import_module('apps.core.migrations.0130_balance_check_for_an_installation')
+    ships = shipped_report('RPT-BALANCE-CHECK')
+    same = [k for k in ships if k not in ('uuid', 'refs', 'metadata', 'prefs')]
+    assert {k: moved.REPORT[k] for k in same} == {k: ships[k] for k in same} and moved.REPORT['uuid'] == ships['uuid']
+    run_it = lambda: moved.forward(apps, None)  # noqa: E731
+    Report.objects.all().delete()
+    run_it()
+    assert not Report.objects.exists(), 'a new installation is given it by its package'
+    other = Report.objects.create(ida='520', name='Trial Balance', target_model='gl_journal')
+    run_it(); run_it()                                        # twice: one record
+    row = Report.objects.get(ida='RPT-BALANCE-CHECK')
+    assert Report.objects.count() == 2 and row.is_active and row.dt_created > 0
+    assert {k: getattr(row, k) for k in same} == {k: ships[k] for k in same} and str(row.uuid) == ships['uuid']
+    assert balance_report.is_this(row) and _run(_client('accounting')).status_code == 200
+    for own in ({'ida': 'RPT-BALANCE-CHECK'}, {'uuid': ships['uuid']}):       # the company's own, by either key, is left
+        Report.objects.exclude(pk=other.pk).delete()
+        Report.objects.create(**{'ida': 'zz-own', **own}, name='Our own', target_model='gl_journal', is_active=False)
+        run_it()
+        assert [(r.name, r.is_active) for r in Report.objects.exclude(pk=other.pk)] == [('Our own', False)]
+    assert moved.Migration.operations[0].reverse_code is moved.migrations.RunPython.noop
