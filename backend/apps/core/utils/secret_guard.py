@@ -30,7 +30,10 @@ from dataclasses import dataclass
 
 _SHAPES = [
     ("anthropic_key", r"sk-ant-[A-Za-z0-9_\-]{20,}"),
-    ("openai_key", r"sk-(?:proj-)?[A-Za-z0-9_\-]{32,}"),
+    # A key of this kind starts with its "sk-": it is not found in the middle of a word. Without that, WebClerk's own
+    # one-time link token (Django's "<seconds since 2001 in base 36>-<32 hex>") read as one whenever the number ended
+    # in "sk", one second in every 1296, and the link made then was refused for its whole life (suite m27, S3).
+    ("openai_key", r"(?<![A-Za-z0-9])sk-(?:proj-)?[A-Za-z0-9_\-]{32,}"),
     ("stripe_key", r"(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}"),
     ("aws_access_key", r"(?:AKIA|ASIA)[0-9A-Z]{16}"),
     ("github_token", r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}"),
