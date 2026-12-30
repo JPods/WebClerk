@@ -146,6 +146,7 @@ def _header(invoice) -> Dict[str, Any]:
 
 
 def credit_memo(ctx) -> Dict[str, Any]:
+    """Make the credit memo of an invoice: a new invoice whose lines are the invoice's at the negative of what is left to credit."""
     from apps.core.services.door import Refused
     from apps.core.services.save import save_record
     from apps.core.services.comment_stamp import append_comment

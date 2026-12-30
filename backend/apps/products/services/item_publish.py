@@ -24,6 +24,7 @@ from common.levels import PUBLISHED_LEVEL, UNPUBLISHED_LEVEL
 
 
 def publish(ctx) -> Dict[str, Any]:
+    """Publish an item a person made, so everyone whose role reads items sees it. Changes nothing else on the item."""
     item = ctx.obj
     label = item.ida or f'#{item.pk}'
     if item.security_level != UNPUBLISHED_LEVEL:
