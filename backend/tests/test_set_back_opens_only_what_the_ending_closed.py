@@ -58,3 +58,19 @@ def test_one_line_closed_by_hand_and_one_by_the_ending(admin, buyer):  # noqa: F
     _status(admin, order, 'canceled')
     _status(admin, order, 'released')
     assert _complete(lines) == [True, False] and _figures(buyer)[1] == 50
+
+
+def test_a_line_added_to_a_canceled_order_does_not_replace_the_list(admin, buyer):  # noqa: F811
+    """Canceled: lines 1 and 2 are closed and listed. A third line is added while it is canceled: it commits nothing, so it is closed
+    and listed too. The list was written over with the third alone (ended._release), so set back only the third opened and the two the
+    order was canceled with stayed closed: 150.00 of it never to be invoiced. Set back, all three open: 150.00 + 2 x 10.00."""
+    order, lines = _two_lines(admin, buyer)
+    _status(admin, order, 'canceled')
+    item = Item.objects.create(name='Lamp', flags={'not_tracked': True})
+    save_record(admin, {'id': order.pk, 'lines': [{'item': {'item_id': item.pk}, 'price': {'unit': 10}, 'quantity': {'active': 2}}]},
+                model_key='order')
+    lines.append(OrderLine.objects.exclude(pk__in=[line.pk for line in lines]).get(order=order))
+    assert _complete(lines) == [True, True, True]
+    assert sorted(Order.objects.get(pk=order.pk).metadata['ended']['lines']) == sorted(line.pk for line in lines)
+    _status(admin, order, 'released')
+    assert _complete(lines) == [False, False, False] and _figures(buyer)[1] == 170

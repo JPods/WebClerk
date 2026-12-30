@@ -406,7 +406,9 @@ def _release(document) -> None:
         ticked.append(line.pk)
     if ticked:
         document.refresh_from_db()
-        document.metadata = {**(document.metadata or {}), 'ended': {'lines': ticked}}
+        # Added to what an earlier save of the ended document ticked (a line added since), not in its place.
+        before = ((document.metadata or {}).get('ended') or {}).get('lines') or []
+        document.metadata = {**(document.metadata or {}), 'ended': {'lines': sorted({*before, *ticked})}}
         document.save(update_fields=['metadata', 'dt_modified', 'version'])
 
 
