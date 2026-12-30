@@ -120,28 +120,71 @@ def _refuse_unlisted(rows: List[Dict[str, Any]]) -> None:
                       {'models': sorted(wrong), 'rows': sorted(i for at in wrong.values() for i in at)})
 
 
+#: An adjustment is still open at one of these: nobody has held, locked, completed or ended it.
+OPEN_ADJUSTMENT = ('', 'new', 'planned')
+
+
+def _not_open(here) -> str:
+    """What an adjustment that is here already is, when a file may no longer change it; '' while it is still open.
+    What was done decides before the status does: a journal entry or a line that moved stock is there whatever
+    word the status holds now."""
+    from apps.transactions.services.validate_status import word
+    if here.dt_journaled:
+        return 'journalized'
+    if any(here.lines.values_list('events', flat=True)):
+        return 'complete'
+    said = word(here.status)
+    return '' if said in OPEN_ADJUSTMENT else said
+
+
 def _refuse_other_workorders(rows: List[Dict[str, Any]]) -> None:
     """A workorder row is an inventory adjustment that is still open: kind count, and every line a restate line, which moves
     nothing until a person completes it (transactions/services/inventory_adjustment.py). A count or adjust line would move
-    stock as it is imported, and a build is made here."""
+    stock as it is imported, and a build is made here.
+
+    A row makes an adjustment, or changes one that is here and still open (_not_open). Of a workorder that is here, what
+    is stored decides what it is: a row does not change its kind, and does not set one that was held, completed or ended
+    back to planned."""
     from apps.core.services.door import resolve_model
-    wrong: List[str] = []
+    shape: List[str] = []
+    other: List[str] = []
+    closed: List[str] = []
     for i, row in enumerate(rows):
         model_cls, _, key = resolve_model(row['model_name'])
         if key != 'workorder':
             continue
         here = model_cls.objects.filter(uuid=row['uuid']).first()
+        named = f'Row {i} (workorder {row["uuid"]})'
+        if here is not None:
+            if here.kind != 'count' or set(here.lines.values_list('line_type', flat=True)) - {'restate'}:
+                other.append(f'{named} is {here.ida or here.pk} here')
+                continue
+            state = _not_open(here)
+            if state:
+                closed.append(f'{named} is {here.ida or here.pk} here, and it is {state}')
+                continue
         lines = row.get('lines') if isinstance(row.get('lines'), list) else []
         types = {l.get('line_type') for l in lines if isinstance(l, dict)}
-        held = set(here.lines.values_list('line_type', flat=True)) if here else set()
-        if (row.get('kind', here.kind if here else None) != 'count' or (types | held) - {'restate'} or not (lines or here)
-                or str(row.get('status') or 'planned').lower() != 'planned' or (here and here.status == 'complete')):
-            wrong.append(f'Row {i} (workorder {row["uuid"]})')
-    if wrong:
-        raise Refused(409, 'workorder_not_an_adjustment',
-                      f'{", ".join(wrong[:20])}: a bundle brings a workorder in only as an open inventory adjustment: "kind": "count", '
-                      '"status" left out or "planned", and lines whose "line_type" is "restate". A person previews and '
-                      'completes it in WebClerk.', {'rows': len(wrong)})
+        if (row.get('kind', here.kind if here else None) != 'count' or types - {'restate'} or not (lines or here)
+                or str(row.get('status') or 'planned').lower() != 'planned'):
+            shape.append(named)
+    told = []
+    if shape:
+        told.append(f'{", ".join(shape[:20])}: a bundle brings a workorder in only as an open inventory adjustment: "kind": "count", '
+                    '"status" left out or "planned", and lines whose "line_type" is "restate". A person previews and '
+                    'completes it in WebClerk.')
+    if other:
+        told.append(f'{", ".join(other[:20])}: that workorder is not an inventory adjustment (a count workorder of restate lines), '
+                    'and a row does not make it one. Take the row out and change the workorder in WebClerk; for an adjustment, '
+                    'give the row a uuid of its own.')
+    if closed:
+        told.append(f'{", ".join(closed[:20])}. A bundle changes an adjustment only while it is still open (planned, and not '
+                    'yet completed). To adjust the items again, send the row with a new uuid, for the record and for each line: '
+                    'that makes another adjustment. To change this one, a person sets it back to planned in WebClerk first, '
+                    'which a completed or journalized one does not allow.')
+    if told:
+        code = 'workorder_not_an_adjustment' if shape or other else 'adjustment_not_open'
+        raise Refused(409, code, ' '.join(told), {'rows': len(shape) + len(other) + len(closed)})
 
 
 def _refuse_ways_in(rows: List[Dict[str, Any]]) -> None:

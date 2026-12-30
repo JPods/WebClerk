@@ -465,3 +465,38 @@ def test_stock_that_came_on_no_receipt_is_the_adjustments_own():
     made = InventoryLayer.objects.filter(item=item).latest('id')
     assert (made.lot, made.parent_model, made.parent_id) == ('L-1', 'workorderline', wo.lines.get().pk)
     clean(item)
+
+
+@pytest.mark.parametrize('state', ['journalized', 'unjournalized', 'set back to planned'])
+@pytest.mark.parametrize('says', [{'new_quantity': 7}, {'new_quantity': 10}])
+def test_a_completed_line_is_the_record_of_it_and_does_not_change(state, says):
+    """Its account, reason and figures are what was done and what the entry was posted from: they stay, journalized or
+    not and whatever the status says now, for a line that changed nothing too (scrub B2). Unjournalized and journalized
+    again, it posts to the account it had."""
+    from apps.accounts.services.journalize import journalize_workorder
+    from apps.core.services.door import Refused
+    from apps.transactions.models.hard_delete import JournalizedDeleteRefused
+    item = _posted_stock((10, 4.0))
+    wo = adjustment((item, {**says, 'reason': 'Water damage', 'account': SHRINK}))
+    finish(wo)
+    if state != 'journalized':
+        do('unjournalize', wo, reason='Wrong period')
+    if state == 'set back to planned':
+        type(wo).objects.filter(pk=wo.pk).update(status='planned')
+    line = wo.lines.get()
+    was = dict(line.adjustment)
+    for change in ({'adjustment': {**was, 'account': VARIANCE}}, {'adjustment': {**was, 'reason': 'Another'}},
+                   {'adjustment': {**was, 'new_quantity': 5}}, {'adjustment': {'change': 1}}, {'_delete': True}):
+        if state == 'journalized' and '_delete' in change:      # the journal's own refusal comes first
+            with pytest.raises(JournalizedDeleteRefused):
+                _save({'id': wo.pk, 'lines': [{'id': line.pk, '_dirty': True, **change}]})
+            continue
+        with pytest.raises(Refused) as refused:
+            _save({'id': wo.pk, 'lines': [{'id': line.pk, '_dirty': True, **change}]})
+        assert refused.value.code == 'adjustment_complete', (change, refused.value.code, refused.value.message)
+    line.refresh_from_db()
+    assert line.adjustment == was
+    if state != 'journalized' and says['new_quantity'] == 7:
+        type(wo).objects.filter(pk=wo.pk).update(status='complete')
+        assert journalize_workorder(wo.pk)['created'] == 2
+        assert in_gl_all(wo) == {INVENTORY: -12.0, SHRINK: 12.0}

@@ -311,12 +311,30 @@ def _cash_posted_and_not_reversed(GlJournal, cash_id: int) -> bool:
     return _posted_and_not_reversed(GlJournal, cash_id, 'cash')
 
 
+def _taken_short(parent_model: str, line_ids) -> list:
+    """[(deficit, cost)] these lines' document posts for stock it took before it was there, at each shortage's unit
+    cost: what is still open, and what was filled since by a receipt that left this part to the document."""
+    from apps.core.models.pending import DEFICIT_PURPOSE
+    from apps.products.services.inventory.inventory_layers import left_to_the_document
+    Pending = dj_apps.get_model('core', 'Pending')
+    deficits = list(Pending.objects.filter(purpose=DEFICIT_PURPOSE, changes__parent_model=parent_model,
+                                           changes__parent_id__in=list(line_ids)).order_by('pk'))
+    left = left_to_the_document([d.pk for d in deficits])
+    taken = []
+    for deficit in deficits:
+        still = Decimal('0') if deficit.dt_processed else Decimal(str(deficit.incremental_remaining('deficit_qty')))
+        cost = still * Decimal(str((deficit.changes or {}).get('unit_cost') or 0)) + left.get(deficit.pk, Decimal('0'))
+        if cost:
+            taken.append((deficit, cost))
+    return taken
+
+
 def _invoice_cost_of_goods(lines):
     """(movements, {item_id: cost}) for an invoice's lines: each unposted movement of theirs at its
     layer's fixed landed cost (issued out is cost, given back is negative cost), plus what each line
-    still owes as an open deficit, at the deficit's unit cost."""
+    took short, at the deficit's unit cost: what is still open, and what a receipt filled since and
+    left to this invoice (inventory_layers.left_to_the_document)."""
     InventoryMovement = dj_apps.get_model('products', 'InventoryMovement')
-    Pending = dj_apps.get_model('core', 'Pending')
     line_ids = [l.pk for l in lines]
     movements = list(InventoryMovement.objects.select_related('inventory_layer').filter(
         parent_model='invoiceline', parent_id__in=line_ids, dt_journaled=0))
@@ -324,14 +342,9 @@ def _invoice_cost_of_goods(lines):
     for move in movements:
         unit = Decimal(str(((move.inventory_layer.cost if move.inventory_layer else {}) or {}).get('landed') or 0))
         cost[move.item_id] = cost.get(move.item_id, Decimal('0')) - Decimal(str(move.quantity)) * unit
-    from apps.core.models.pending import DEFICIT_PURPOSE
-    for deficit in Pending.objects.filter(purpose=DEFICIT_PURPOSE, dt_processed=0,
-                                          changes__parent_model='invoiceline',
-                                          changes__parent_id__in=line_ids):
-        short = deficit.incremental_remaining('deficit_qty')
-        unit = Decimal(str((deficit.changes or {}).get('unit_cost') or 0))
+    for deficit, short in _taken_short('invoiceline', line_ids):
         item_id = int(deficit.record_id)
-        cost[item_id] = cost.get(item_id, Decimal('0')) + Decimal(str(short)) * unit
+        cost[item_id] = cost.get(item_id, Decimal('0')) + short
     return movements, {k: v.quantize(Decimal('0.01')) for k, v in cost.items()}
 
 
@@ -1009,8 +1022,6 @@ def journalize_workorder(workorder_id: int) -> dict:
     WorkOrder = dj_apps.get_model('transactions', 'WorkOrder')
     WorkOrderLine = dj_apps.get_model('transactions', 'WorkOrderLine')
     InventoryMovement = dj_apps.get_model('products', 'InventoryMovement')
-    Pending = dj_apps.get_model('core', 'Pending')
-    from apps.core.models.pending import DEFICIT_PURPOSE
 
     wo = WorkOrder.objects.filter(pk=workorder_id).first()
     if wo is None:
@@ -1075,17 +1086,13 @@ def journalize_workorder(workorder_id: int) -> dict:
                 continue
             labor = labor or _role('labor_applied', used_by)
             _pair(scrap if line.line_type == 'scrap' else wip, labor, event['cost'], event['id'])
-    for deficit in Pending.objects.filter(purpose=DEFICIT_PURPOSE, dt_processed=0,
-                                          changes__parent_model='workorderline',
-                                          changes__parent_id__in=list(lines)):
+    for deficit, short in _taken_short('workorderline', lines):
         event_id = f'deficit-{deficit.pk}'
         if event_id in posted:
             continue
         line = lines.get((deficit.changes or {}).get('parent_id'))
-        short = Decimal(str(deficit.incremental_remaining('deficit_qty')))
-        unit = Decimal(str((deficit.changes or {}).get('unit_cost') or 0))
         target = scrap if line is not None and line.line_type == 'scrap' else wip
-        _pair(target, _inventory(int(deficit.record_id)), short * unit, event_id)
+        _pair(target, _inventory(int(deficit.record_id)), short, event_id)
 
     if not is_count and (wo.status or '') == 'complete':
         # What WIP still holds for this workorder once it is complete: rounding in the build's
