@@ -125,6 +125,15 @@ const unjournalize = (model: string): ActionDef => ({
   done: (result) => `Unjournalized: ${result?.reversed ?? 0} journal rows reversed`,
 });
 
+/** What Clone tells: the copy by its number, which the form then opens (madeDocument), and what of the source it
+ *  does not carry. The server names every field the copy did not take (not_saved); comments are the ones a person
+ *  would look for. */
+export const cloneDone = (r: any): string => {
+  const copy = `${r?.model_name ?? 'record'} ${r?.clone_ida || `#${r?.clone_id}`}`;
+  const noComments = Array.isArray(r?.not_saved) && r.not_saved.some((path: unknown) => String(path).split('.')[0] === 'comments');
+  return `Copied: this is the copy, ${copy}` + (noComments ? '. Its comments were not copied' : '');
+};
+
 export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
   // package~void_label (fulfillment/packages.py; Bill, Q872): the way out the server names, "open the package and
   // choose Workflow, Void label", for a package whose carrier label stands (requested or bought) and for the invoice
@@ -174,7 +183,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'complete_order', label: 'Complete', command: 'complete', reload: true, edits: true,
       params: () => ({}) },
     { key: 'clone_record', label: 'Clone', command: 'clone', needs: ['order', 'create'], edits: true,
-      confirm: 'Duplicate this order with fresh dates?',
+      confirm: 'Duplicate this order with fresh dates?', done: cloneDone,
       params: () => ({ include_children: true }) },
     ...lockAndUnlock('order'),
   ],
@@ -191,7 +200,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'packages', label: 'Packages', saveFirst: true, when: (r) => r?.parent_model === 'order' && !!r?.parent_id,
       opens: (r) => `${PageRoutes.packing}?order=${r.parent_id}` },
     { key: 'clone_record', label: 'Clone',
-      confirm: 'Duplicate this invoice with fresh dates?',
+      confirm: 'Duplicate this invoice with fresh dates?', done: cloneDone,
       params: (r) => ({ model_name: 'invoice', record_id: r.id, include_children: true }) },
     ...lockAndUnlock('invoice'),
     unjournalize('invoice'),
@@ -211,7 +220,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       confirm: 'Post directly to invoice (over-the-counter)?',
       params: () => ({}) },
     { key: 'clone_record', label: 'Clone', command: 'clone', needs: ['quote', 'create'], edits: true,
-      confirm: 'Duplicate this quote with fresh dates?',
+      confirm: 'Duplicate this quote with fresh dates?', done: cloneDone,
       params: () => ({ include_children: true }) },
     ...lockAndUnlock('quote'),
   ],
