@@ -110,10 +110,12 @@ def check_preview(ctx) -> None:
     preview = ctx.data.get('_totals_preview')
     if not isinstance(preview, dict):
         return
-    # A document that ends out of the GL is worth nothing by rule (ended.py), whatever the screen added up
-    # before Save: that is the save doing what was asked, not a figure to warn about (browser pass m21, defect 19).
-    from apps.transactions.services.ended import is_worth_nothing
-    if is_worth_nothing(ctx.obj, ctx.model_key):
+    # A document that has ended out of the GL gave back what it did (ended.py): an invoice or a receipt is worth
+    # nothing, and an order, quote, purchase or workorder has let go of what it committed, whatever the screen added
+    # up before Save. That is the save doing what was asked, not a figure to warn about (browser pass m21, defect 19;
+    # still said of a purchase and an order in the m24 pass).
+    from apps.transactions.services.ended import is_ended
+    if is_ended(ctx.obj) and not getattr(ctx.obj, 'dt_journaled', 0):
         return
     # The totals as the database holds them now: the recompute ran before the after hooks
     # (save.py: _post_persist, then refresh_from_db), and a reprice in this same hook saves
