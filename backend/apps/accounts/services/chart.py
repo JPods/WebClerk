@@ -138,6 +138,15 @@ def _mapped_code(role: str) -> str:
     return defaults.get(role) or ''
 
 
+def mapped_account(role: str) -> str:
+    """The account the company profile maps to a posting role as it stands, or '' when it maps none. It reads and
+    nothing else: no recommended set is asked for and nothing is refused (the balance check, which repairs nothing).
+    A posting asks role_account, which requires the account."""
+    if role not in ROLES:
+        raise UndefinedAccountError(f'Unknown GL role "{role}". Known roles: {", ".join(ROLES)}.')
+    return _mapped_code(role)
+
+
 def role_account(role: str, *, used_by: str = '', required: bool = True) -> str:
     """The account code the company assigns to a posting role.
 

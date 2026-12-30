@@ -106,6 +106,10 @@ difference from the general ledger and leaves its cause in place.
   every posted stock movement at its layer's cost, less what posted documents took short.
 - **No manual entry on the inventory accounts stands against the stock.** Advice. An entry accounting typed is
   named, and what it alone explains is no fault.
+- Beside these the check reports, and does not judge, what stands in received-not-billed: goods received that no
+  vendor bill has cleared yet, and landed cost someone else bills. It reads the account the company profile gives
+  the role `received_not_billed` (`config.gl_defaults.received_not_billed`), the account a receipt posts to, so a
+  chart with its own account numbers gets the same figure.
 
 ### Packages
 - **Every package names an order that is there.**

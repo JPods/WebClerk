@@ -696,7 +696,7 @@ def check_gl_inventory() -> tuple[list, dict]:
     (the receipt not yet journalized, or the document unjournalized) that part is expected to be out.
     Manual entries on those accounts are named, and what they alone explain is advice.
     Received-not-billed left on a receipt is the accrual for landed cost billed by someone else:
-    reported, not a fault."""
+    reported, not a fault. Its account is the one the company profile gives the role received_not_billed."""
     from django.apps import apps as dj_apps
     from django.db.models import Q
     GlAccount = dj_apps.get_model('accounts', 'GlAccount')
@@ -748,11 +748,14 @@ def check_gl_inventory() -> tuple[list, dict]:
         findings.append(_finding('gl.inventory_vs_layers', 'gl_journal', None,
                                  f'GL inventory {gl} differs from the posted layers {expect}',
                                  field='inventory', have=gl, expect=expect))
-    rnb = GlAccount.objects.filter(ida__startswith='2050').values_list('ida', flat=True)
-    accrual = sum((_d(d) - _d(c) for d, c in GlJournal.objects.filter(account__in=list(rnb))
-                   .values_list('debit', 'credit')), Decimal('0'))
+    # By the account's role, which is what journalize_receipt posts by (Bill, Q878), not by its number: a company that
+    # renumbered its chart gets the same figure. A profile that maps no account to the role has posted no receipt.
+    from apps.accounts.services.chart import mapped_account
+    rnb = mapped_account('received_not_billed')
+    accrual = sum((_d(d) - _d(c) for d, c in GlJournal.objects.filter(account=rnb)
+                   .values_list('debit', 'credit')), Decimal('0')) if rnb else Decimal('0')
     return findings, {'gl_inventory': float(gl), 'posted_layers': float(expect),
-                      'received_not_billed': float(accrual)}
+                      'received_not_billed': float(accrual), 'received_not_billed_account': rnb}
 
 
 #: Documents whose open lines carry a cost onward: into a receipt, a work order, an invoice.
