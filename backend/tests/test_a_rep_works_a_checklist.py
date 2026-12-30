@@ -105,7 +105,7 @@ def test_no_other_record_takes_a_reps_checklist_though_they_edit_it(desk, the_se
     client, person, customer = desk['client'], desk['person'], desk['customer']
     from apps.core.models import Contact
     contact = Contact.objects.create(email='buyer@example.com', customer_id=customer.pk, **SEEN)
-    action = Action.objects.create(action={'en': 'Call'}, status='open', refs={'links': {'rep': [{'id': person.pk}]}}, **SEEN)
+    action = Action.objects.create(action={'en': 'Call'}, status='open', refs={'links': {'contact': [{'id': person.pk}]}}, **SEEN)
     invoice = Invoice.objects.create(customer_id=customer.pk, rep_id=desk['mine'], **SEEN)
     for model, row in {'customer': customer, 'contact': contact, 'action': action, 'invoice': invoice}.items():
         assert client.get(f'/wcapi/{model}/{row.pk}/').json()['data']['may_checklist'] is False, model

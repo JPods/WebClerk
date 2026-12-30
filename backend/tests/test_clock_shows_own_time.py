@@ -29,7 +29,7 @@ def timed(shipped_access):
 
 def _a_reps_action(action):
     person, client = login('rep')
-    Action.objects.filter(pk=action.pk).update(refs={'links': {'rep': [{'id': person.pk}]}})
+    Action.objects.filter(pk=action.pk).update(refs={'links': {'contact': [{'id': person.pk}]}})
     return person, client
 
 

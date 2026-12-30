@@ -8133,9 +8133,20 @@
                 "@rep_view"
               ],
               "scope": {
-                "refs__links__rep__contains": [
+                "OR": [
                   {
-                    "id": "$user.contact_id"
+                    "refs__links__rep__contains": [
+                      {
+                        "id": "$user.org_ids.rep"
+                      }
+                    ]
+                  },
+                  {
+                    "refs__links__contact__contains": [
+                      {
+                        "id": "$user.contact_id"
+                      }
+                    ]
                   }
                 ]
               },
@@ -8209,16 +8220,31 @@
                 "@rep_view_less_cost_margin_commission_process"
               ],
               "scope": {
-                "refs__links__vendor__contains": [
+                "OR": [
                   {
-                    "id": "$user.org_ids.vendor"
+                    "refs__links__vendor__contains": [
+                      {
+                        "id": "$user.org_ids.vendor"
+                      }
+                    ]
+                  },
+                  {
+                    "refs__links__contact__contains": [
+                      {
+                        "id": "$user.contact_id"
+                      }
+                    ]
                   }
                 ]
               },
               "create": true,
               "delete": false,
               "edit_scope": {
-                "assigned_to_id": "$user.contact_id"
+                "assigned_to__contains": [
+                  {
+                    "id": "$user.contact_id"
+                  }
+                ]
               }
             },
             "customer": {
@@ -8274,9 +8300,20 @@
                 "@rep_view_less_cost_margin_commission_process"
               ],
               "scope": {
-                "refs__links__manufacturer__contains": [
+                "OR": [
                   {
-                    "id": "$user.org_ids.manufacturer"
+                    "refs__links__manufacturer__contains": [
+                      {
+                        "id": "$user.org_ids.manufacturer"
+                      }
+                    ]
+                  },
+                  {
+                    "refs__links__contact__contains": [
+                      {
+                        "id": "$user.contact_id"
+                      }
+                    ]
                   }
                 ]
               },
@@ -61418,20 +61455,31 @@
               "edit_scope": {}
             },
             "vendor": {
-              "edit": [],
               "view": [
                 "@customer_view"
               ],
+              "edit": [],
               "scope": {
-                "refs__links__vendor__contains": [
+                "OR": [
                   {
-                    "id": "$user.org_ids.vendor"
+                    "refs__links__vendor__contains": [
+                      {
+                        "id": "$user.org_ids.vendor"
+                      }
+                    ]
+                  },
+                  {
+                    "refs__links__contact__contains": [
+                      {
+                        "id": "$user.contact_id"
+                      }
+                    ]
                   }
                 ]
               },
+              "edit_scope": {},
               "create": false,
-              "delete": false,
-              "edit_scope": {}
+              "delete": false
             },
             "superuser": {
               "edit": [
@@ -61504,6 +61552,60 @@
               "create": true,
               "delete": false,
               "edit_scope": {}
+            },
+            "rep": {
+              "view": [
+                "@customer_view"
+              ],
+              "edit": [],
+              "scope": {
+                "OR": [
+                  {
+                    "refs__links__rep__contains": [
+                      {
+                        "id": "$user.org_ids.rep"
+                      }
+                    ]
+                  },
+                  {
+                    "refs__links__contact__contains": [
+                      {
+                        "id": "$user.contact_id"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "edit_scope": {},
+              "create": false,
+              "delete": false
+            },
+            "manufacturer": {
+              "view": [
+                "@customer_view"
+              ],
+              "edit": [],
+              "scope": {
+                "OR": [
+                  {
+                    "refs__links__manufacturer__contains": [
+                      {
+                        "id": "$user.org_ids.manufacturer"
+                      }
+                    ]
+                  },
+                  {
+                    "refs__links__contact__contains": [
+                      {
+                        "id": "$user.contact_id"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "edit_scope": {},
+              "create": false,
+              "delete": false
             }
           },
           "publish": {

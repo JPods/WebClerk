@@ -944,8 +944,40 @@ def _held_to_the_rulings(key: str, roles: dict) -> dict:
 #: documents, and a document it was made from or that was made from it, each go by their own rep.
 _REP_SEES = {'OR': [{'rep_id__in': '$user.org_ids.rep'}, {'customer__rep_id__in': '$user.org_ids.rep'}]}
 _REP_CHANGES = {'rep_id__in': '$user.org_ids.rep'}
+
+#: Who works with the company from outside on its projects (Bill, 2026-12-30: "Reps, vendors, manufacturers should
+#: only see Projects and actions where they are listed in refs.links... These can display in Kanban and Gantt. We
+#: want to collaborate with outside contributors.").
+COLLABORATORS = ('rep', 'vendor', 'manufacturer')
+#: The models that ruling names.
+COLLABORATED = ('project', 'action')
+
+
+def listed_in_links(role: str) -> dict:
+    """The rows that list this login in refs.links: its organization under the role's own key (refs.links.vendor
+    holds vendor organizations, and so on), or the person under refs.links.contact, where a project's people
+    (Kanban's Project Contacts) and an Action's assignee are written. The one statement of it: the shipped files
+    carry exactly this for each of COLLABORATORS on each of COLLABORATED, and core 0133 gives it to a stored
+    definition that still has the scope shipped before it."""
+    return {'OR': [{f'refs__links__{role}__contains': [{'id': f'$user.org_ids.{role}'}]},
+                   {'refs__links__contact__contains': [{'id': '$user.contact_id'}]}]}
+
+
+def collaborator_project_block(role: str) -> dict:
+    """A collaborator's block on a project: what a customer may be shown of one (the definition's customer_view set:
+    no budget, profit, process or partner comments), read only, the projects that list them."""
+    return {'view': ['@customer_view'], 'edit': [], 'scope': listed_in_links(role), 'edit_scope': {},
+            'create': False, 'delete': False}
+
+
+#: The Actions a vendor changes (their tags and status): the ones assigned to them. Action.assigned_to is a list of
+#: people, [{id, ...}]. The shipped files said {'assigned_to_id': ...}, a field an Action does not have, so a vendor
+#: opening any Action by its id got a server error (found with the ruling above; core 0133 corrects a stored one).
+VENDOR_CHANGES_ACTIONS = {'assigned_to__contains': [{'id': '$user.contact_id'}]}
+
 REP_SCOPES = {
-    'action': {'scope': {'refs__links__rep__contains': [{'id': '$user.contact_id'}]}, 'edit_scope': {}},
+    'action': {'scope': listed_in_links('rep'), 'edit_scope': {}},
+    'project': {'scope': listed_in_links('rep'), 'edit_scope': {}},
     'contact': {'scope': {'customer__rep_id__in': '$user.org_ids.rep'},
                 'edit_scope': {'customer__rep_id__in': '$user.org_ids.rep'}},
     'customer': {'scope': {'rep_id__in': '$user.org_ids.rep'}, 'edit_scope': {'rep_id__in': '$user.org_ids.rep'}},

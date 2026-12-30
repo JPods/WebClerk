@@ -58,10 +58,11 @@ def test_a_parent_that_does_not_exist_is_refused(service):
 
 def test_a_parent_the_caller_cannot_read_is_refused(service):
     action, _serial = service
+    from apps.core.services import access
     from tests.test_order_commands import _grant
     # A rep reads only the Actions that link them (the shipped scope); this one does not.
     _grant('action', 'rep', {'view': ['id', 'status'], 'edit': [], 'create': True,
-                             'scope': {'refs__links__rep__contains': [{'id': '$user.contact_id'}]}})
+                             'scope': access.listed_in_links('rep')})
     response = _client('rep').post('/wcapi/purchase/', {'_parent': {'link': 'action', 'id': action.pk}}, format='json')
     assert response.status_code == 404 and 'not one you can read' in response.json()['message']
 

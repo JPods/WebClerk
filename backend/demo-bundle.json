@@ -8024,9 +8024,20 @@
                 "@rep_view"
               ],
               "scope": {
-                "refs__links__rep__contains": [
+                "OR": [
                   {
-                    "id": "$user.contact_id"
+                    "refs__links__rep__contains": [
+                      {
+                        "id": "$user.org_ids.rep"
+                      }
+                    ]
+                  },
+                  {
+                    "refs__links__contact__contains": [
+                      {
+                        "id": "$user.contact_id"
+                      }
+                    ]
                   }
                 ]
               },
@@ -8100,16 +8111,31 @@
                 "@rep_view_less_cost_margin_commission_process"
               ],
               "scope": {
-                "refs__links__vendor__contains": [
+                "OR": [
                   {
-                    "id": "$user.org_ids.vendor"
+                    "refs__links__vendor__contains": [
+                      {
+                        "id": "$user.org_ids.vendor"
+                      }
+                    ]
+                  },
+                  {
+                    "refs__links__contact__contains": [
+                      {
+                        "id": "$user.contact_id"
+                      }
+                    ]
                   }
                 ]
               },
               "create": true,
               "delete": false,
               "edit_scope": {
-                "assigned_to_id": "$user.contact_id"
+                "assigned_to__contains": [
+                  {
+                    "id": "$user.contact_id"
+                  }
+                ]
               }
             },
             "customer": {
@@ -8165,9 +8191,20 @@
                 "@rep_view_less_cost_margin_commission_process"
               ],
               "scope": {
-                "refs__links__manufacturer__contains": [
+                "OR": [
                   {
-                    "id": "$user.org_ids.manufacturer"
+                    "refs__links__manufacturer__contains": [
+                      {
+                        "id": "$user.org_ids.manufacturer"
+                      }
+                    ]
+                  },
+                  {
+                    "refs__links__contact__contains": [
+                      {
+                        "id": "$user.contact_id"
+                      }
+                    ]
                   }
                 ]
               },
@@ -55228,48 +55265,29 @@
         "access": {
           "roles": {
             "rep": {
-              "edit": [],
               "view": [
-                "id",
-                "uuid",
-                "ida",
-                "dt_created",
-                "dt_modified",
-                "version",
-                "is_active",
-                "security_level",
-                "dt_approved",
-                "times_used",
-                "dt_last_used",
-                "purpose",
-                "status",
-                "is_deleted",
-                "is_archived",
-                "metadata",
-                "refs",
-                "prefs",
-                "actions",
-                "comments",
-                "health_rating",
-                "name",
-                "dt_kanban",
-                "situation",
-                "objective",
-                "priority",
-                "attention",
-                "contact_id",
-                "tasks",
-                "burndown",
-                "category",
-                "intent",
-                "logistics",
-                "slug",
-                "config",
-                "dt_start",
-                "dt_end",
-                "parent",
-                "percent_complete"
+                "@customer_view"
               ],
+              "edit": [],
+              "scope": {
+                "OR": [
+                  {
+                    "refs__links__rep__contains": [
+                      {
+                        "id": "$user.org_ids.rep"
+                      }
+                    ]
+                  },
+                  {
+                    "refs__links__contact__contains": [
+                      {
+                        "id": "$user.contact_id"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "edit_scope": {},
               "create": false,
               "delete": false
             },
@@ -55312,14 +55330,29 @@
               "delete": true
             },
             "vendor": {
-              "edit": [],
               "view": [
-                "id",
-                "ida",
-                "dt_created",
-                "status",
-                "name"
+                "@customer_view"
               ],
+              "edit": [],
+              "scope": {
+                "OR": [
+                  {
+                    "refs__links__vendor__contains": [
+                      {
+                        "id": "$user.org_ids.vendor"
+                      }
+                    ]
+                  },
+                  {
+                    "refs__links__contact__contains": [
+                      {
+                        "id": "$user.contact_id"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "edit_scope": {},
               "create": false,
               "delete": false
             },
@@ -55413,6 +55446,33 @@
               "create": true,
               "delete": false,
               "edit_scope": {}
+            },
+            "manufacturer": {
+              "view": [
+                "@customer_view"
+              ],
+              "edit": [],
+              "scope": {
+                "OR": [
+                  {
+                    "refs__links__manufacturer__contains": [
+                      {
+                        "id": "$user.org_ids.manufacturer"
+                      }
+                    ]
+                  },
+                  {
+                    "refs__links__contact__contains": [
+                      {
+                        "id": "$user.contact_id"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "edit_scope": {},
+              "create": false,
+              "delete": false
             }
           },
           "publish": {
@@ -55440,7 +55500,123 @@
               "email"
             ]
           },
-          "query_scope": {}
+          "query_scope": {},
+          "sets": {
+            "customer_view": [
+              "actions.kind",
+              "actions.required",
+              "actions.status",
+              "actions.what",
+              "actions.when",
+              "actions.who",
+              "attention",
+              "burndown",
+              "category",
+              "comments.public.user",
+              "comments.public.user_id",
+              "comments.public.key",
+              "comments.public.source",
+              "comments.public.mgs",
+              "comments.public.time",
+              "contact_id",
+              "dt_approved",
+              "dt_created",
+              "dt_end",
+              "dt_kanban",
+              "dt_last_used",
+              "dt_modified",
+              "dt_start",
+              "health_rating",
+              "id",
+              "ida",
+              "intent",
+              "is_active",
+              "is_archived",
+              "logistics.deadline",
+              "logistics.resources",
+              "logistics.timezone",
+              "metadata.access.edit",
+              "metadata.access.view",
+              "metadata.audit_trail.action",
+              "metadata.audit_trail.dt",
+              "metadata.audit_trail.user_id",
+              "metadata.explanation",
+              "metadata.flags.keywords_pending",
+              "metadata.flags.schema_rev",
+              "metadata.health.accuracy",
+              "metadata.health.completeness",
+              "metadata.health.consistency",
+              "metadata.health.freshness",
+              "metadata.health.rating",
+              "metadata.history.accessed.contact_id",
+              "metadata.history.accessed.dt",
+              "metadata.history.created.contact_id",
+              "metadata.history.created.dt",
+              "metadata.history.modified.contact_id",
+              "metadata.history.modified.dt",
+              "metadata.history.synced.contact_id",
+              "metadata.history.synced.dt",
+              "metadata.history.verified.contact_id",
+              "metadata.history.verified.dt",
+              "metadata.images.hr",
+              "metadata.images.md",
+              "metadata.images.source",
+              "metadata.images.tn",
+              "metadata.import_data.dt_delete_on",
+              "metadata.import_data.dt_imported",
+              "metadata.import_data.risk",
+              "metadata.import_data.source",
+              "metadata.import_data.status",
+              "metadata.priority",
+              "metadata.publish",
+              "metadata.security",
+              "metadata.version",
+              "metadata.versioning.changed_fields",
+              "name",
+              "objective.scope.in",
+              "objective.scope.out",
+              "objective.success.definition",
+              "objective.success.metrics",
+              "objective.summary",
+              "parent",
+              "parent_id",
+              "percent_complete",
+              "prefs.action.color",
+              "prefs.gantt.weight",
+              "prefs.pinned",
+              "prefs.search.dt_saved",
+              "prefs.search.keyword",
+              "prefs.search.limit",
+              "prefs.search.model_name",
+              "prefs.search.name",
+              "prefs.search.ordering",
+              "prefs.search.search_fields",
+              "prefs.tags",
+              "priority",
+              "purpose",
+              "refs.demo_source",
+              "refs.keywords",
+              "refs.source.id",
+              "refs.source.type",
+              "refs.tags",
+              "security_level",
+              "situation",
+              "slug",
+              "status",
+              "tasks.completed",
+              "tasks.items.done",
+              "tasks.items.id",
+              "tasks.items.title",
+              "tasks.items.weight",
+              "tasks.notes",
+              "tasks.total",
+              "tasks.weight_completed",
+              "tasks.weight_total",
+              "times_used",
+              "uuid",
+              "version"
+            ]
+          }
         },
         "layout": {
           "card": {
