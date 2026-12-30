@@ -19,11 +19,11 @@ class GlJournalBehaviour(ModelBehaviour):
             source = f'{row.source_model} {row.source_id}' if row.source_model and row.source_id else 'its record'
             raise Refused(409, 'gl_row_is_posted',
                           (f'GL entry {row.ida or row.pk} is posted, and no save or delete changes it. To correct it, '
-                           + ('reverse it with a reason (Workflow > Reverse entry) and post it again as it should be.' if manual
+                           + ('reverse it with a reason (Workflow, Reverse entry) and post it again as it should be.' if manual
                               else f'unjournalize {source} with a reason, correct that record, and journalize it again.'))
                           if ctx.is_update or ctx.verb == 'delete' else
                           ('A GL row is written only when its record is journalized. Enter the invoice, cash, receipt '
-                           'or workorder, and journalize it. An adjusting entry is posted from an account of the chart, with Workflow > Journal entry.'),
+                           'or workorder, and journalize it. An adjusting entry is posted from an account of the chart, with Workflow, Journal entry.'),
                           {'id': row.pk, 'source_model': row.source_model, 'source_id': row.source_id})
         super().hook(moment, ctx)
 

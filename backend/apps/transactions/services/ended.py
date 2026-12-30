@@ -185,7 +185,7 @@ def _label_that_stands(invoice, status: str) -> None:
             named = ' '.join(str(part) for part in (label.get('carrier') or package.carrier, package.tracking or label.get('tracking')) if part)
             _stop(invoice, status, f'package {package.ida or package.pk} has a carrier label{f" ({named})" if named else ""} that is '
                                    f'{label.get("state")} and still stands, so the carrier is still paid to move it. Void the label '
-                                   f'first, or remove it from the package; then this invoice can be '
+                                   f'first: {packages.VOID_LABEL}. Then this invoice can be '
                                    f'{reversal.ACT.get(status) or f"set to {status}"}.', package_id=package.pk)
 
 

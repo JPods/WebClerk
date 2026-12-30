@@ -271,7 +271,7 @@ COMPONENTS = [
     },
     {
         'name': 'AddCashModal',
-        'source': 'apps/transactions/components/AddCashModal.tsx',
+        'source': 'apps/transactions/components/AddCashDialog.tsx',   # was AddCashModal.tsx; the name stays, it keys the record
         'description': 'Enter Cash dialog — record cash against an invoice.',
         'body': (
             'Create a new cash record: amount, method, reference number, date. '

@@ -158,7 +158,7 @@ class Command(BaseCommand):
                 value = str(ck.value_at(conn, path))
                 if ck.address_holds_one(value):
                     raise CommandError('That is an address with a key in it. Note the key, --remove the address, then enter both '
-                                       'again: the address without it, and the key under Workflow > Keys.')
+                                       'again: the address without it, and the key under Workflow, Keys.')
                 try:
                     ck.write(conn, {opts['as_name']: value})
                 except ck.KeysUnavailable as e:
@@ -200,4 +200,4 @@ class Command(BaseCommand):
                 Log.write('audit', 'connection_keys_removed', model_name='connection', record_id=conn.pk,
                           name=f'{conn.name}: its keys were removed at the server', details={'keys': names})
                 self.stdout.write(f'  Connection {conn.pk} {conn.name}: removed {", ".join(names) or "nothing"}. Enter its keys again '
-                                  f'(Workflow > Keys on the Connection).')
+                                  f'(Workflow, Keys on the Connection).')

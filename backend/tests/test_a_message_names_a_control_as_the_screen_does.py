@@ -29,3 +29,39 @@ def test_an_order_with_invoices_is_sent_to_workflow_complete(admin, buyer):  # n
     _invoice(admin, order, line, 4)
     said = _refuse(lambda: _status(admin, order, 'canceled'), 'order_has_invoices')
     assert 'open the order and choose Workflow, Complete' in said and 'order~complete' not in said, said
+
+
+def test_the_card_commands_write_a_menu_and_its_entry_one_way():
+    """"Workflow, Settle charge", as every message here spells it; cash_commands.py wrote "Workflow > Settle charge" in eight
+    places (the lead, 2026-12-29). test_cash_commands.py asserts one of them where it is said."""
+    import inspect
+
+    from apps.transactions.services.cash import cash_commands
+    source = inspect.getsource(cash_commands)
+    assert 'Workflow > ' not in source
+    for control in ('Workflow, Settle charge', 'Workflow, Settle refund', 'Workflow, Keys'):
+        assert control in ' '.join(source.split()).replace("' f'", '').replace("' '", ''), control
+
+
+def test_no_message_or_seed_writes_workflow_with_an_arrow_head():
+    """"Workflow, Keys", "Workflow, Reverse entry", "Workflow, Journal entry": a menu and its entry are written one way in every
+    module (the lead, 2026-12-29). The carriers, the GL row guard, the Connection guard, connection_keys and two seeds wrote
+    "Workflow > ...". A migration is frozen as it ran (sync 0018) and is not read here."""
+    from pathlib import Path
+    apps = Path(__file__).resolve().parents[1] / 'apps'
+    arrowed = sorted(str(p.relative_to(apps)) for p in apps.rglob('*.py')
+                     if 'migrations' not in p.parts and 'Workflow > ' in p.read_text())
+    assert arrowed == []
+    spelled = {'transactions/services/fulfillment/carriers/base.py': ('(Workflow, Keys)', 'choose Workflow, Keys.'),
+               'accounts/behaviours.py': ('(Workflow, Reverse entry)', 'with Workflow, Journal entry.'),
+               'sync/behaviours.py': ('Enter them again: Workflow, Keys.',),
+               'sync/management/commands/connection_keys.py': ('under Workflow, Keys.', '(Workflow, Keys on the Connection)'),
+               'core/management/commands/seed_connections.py': ('enter them with Workflow, Keys',),
+               'transactions/management/commands/seed_shipping_service.py': ('choose Workflow, Keys',)}
+    for name, controls in spelled.items():
+        source = (apps / name).read_text()
+        for control in controls:
+            assert control in source, (name, control)
+    menu = (apps.parents[1] / 'frontend/src/components/common/WorkflowSelect.tsx').read_text()
+    for label in ('Keys', 'Reverse entry', 'Journal entry'):
+        assert f"label: '{label}'" in menu, label

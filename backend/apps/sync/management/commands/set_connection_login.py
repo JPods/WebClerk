@@ -8,7 +8,7 @@
 On demo data --test sends nothing: email from it goes only to a signed-in person's own demo
 address (common/outbound_mail.py). Sign in, fill yours in, and release a document instead.
 
-The screen does the same (Workflow > Keys on the Connection); this is for a person at the server. The
+The screen does the same (Workflow, Keys on the Connection); this is for a person at the server. The
 login is kept encrypted (services/connection_keys.py).
 
 The password is asked for with no echo, never taken from the command line (it would stay in the

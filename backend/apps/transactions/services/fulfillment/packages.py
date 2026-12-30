@@ -215,10 +215,66 @@ def void(ctx) -> Dict[str, Any]:
         _refuse('package_is_invoiced', f'Package {package.ida} is on an invoice. Delete that invoice if it is not '
                 'journalized, and the package is void and its goods are back on the order. If it is, make a credit memo.')
     if label_stands(package):
-        _refuse('label_bought', f'Package {package.ida} has a carrier label. Void the label first.')
+        _refuse('label_bought', f'Package {package.ida} has a carrier label. Void the label first: {VOID_LABEL}.')
     package.status = VOID
     package.save()
     return {'package_id': package.pk, 'status': VOID, 'process_note': 'package~void: its goods are the order\'s to pack again'}
+
+
+#: How a person voids a label, as the screen spells it. Every refusal that a standing label causes names it (Bill, Q872).
+VOID_LABEL = 'open the package and choose Workflow, Void label'
+
+
+def _asks_carrier(package):
+    """The carrier that can void this label itself, or None: labels are bought here (carriers.base.LABELS_OFFERED), the package
+    names the Connection it was bought through, and that carrier has a cancel call of its own."""
+    from apps.sync.models.connection import Connection
+    from .carriers import base
+    if not base.LABELS_OFFERED or not package.connection_id:
+        return None
+    connection = Connection.objects.filter(pk=package.connection_id).first()
+    if connection is None or base.carrier_class(connection).cancel_shipment is base.CarrierBase.cancel_shipment:
+        return None
+    return base.get_carrier(connection)
+
+
+def void_label(ctx) -> Dict[str, Any]:
+    """package~void_label {reason?}: the way out for a package whose label stands (label_stands), and for the invoice or order
+    that label keeps from ending (Bill, Q872: "reject and coach until the label has been removed or voided").
+
+    Where the carrier can void it (_asks_carrier), the carrier is asked, and the label is voided only when it says so: no answer,
+    or no, changes nothing. Where it cannot (a label made outside this system, a carrier with no cancel call, labels not bought
+    here), the person says it is voided and why; who, when and why are kept on the package. We coach; we do not police."""
+    from django.utils import timezone
+    package = ctx.obj
+    if not label_stands(package):
+        said = (package.label or {}).get('state') or 'none'
+        _refuse('no_label_to_void', f'Package {package.ida} has no carrier label that stands (its label is {said}). Nothing was changed.')
+    data = {k: v for k, v in (ctx.data or {}).items() if not k.startswith('_')}
+    unknown = sorted(set(data) - {'reason'})
+    if unknown:
+        _refuse('nothing_to_record', f'package~void_label takes a reason. You sent {", ".join(unknown)}.', status=400)
+    reason = _text(data.get('reason'), 'reason')
+    carrier = _asks_carrier(package)
+    if carrier is not None:
+        if not package.tracking:
+            _refuse('no_tracking_number', f'Package {package.ida} has no tracking number to give {carrier.carrier_name}. Enter it '
+                    '(Tracking), then void the label again.')
+        if not carrier.cancel_shipment(package.tracking):        # unreachable or unclear is the carrier's own refusal, raised
+            _refuse('label_not_voided', f'{carrier.carrier_name} did not void the label of package {package.ida} ({package.tracking}). '
+                    'Nothing was changed. Void it with the carrier, or ask them why it cannot be voided.')
+        how = f'by {carrier.carrier_name}, which confirmed it'
+    else:
+        if not reason:
+            _refuse('reason_required', f'Say why the label of package {package.ida} is void (reason): for example, "voided on the '
+                    'carrier\'s site, refund requested". No carrier is asked here, so your word is the record.', status=400)
+        how = 'by hand; no carrier was asked'
+    was = (package.label or {}).get('state')
+    package.label = {**(package.label or {}), 'state': 'voided', 'dt_voided': int(timezone.now().timestamp() * 1000)}
+    package.save()
+    # The door stamps the note with who and when (verbs._process_note): that, with dt_voided, is the record of a hand's word.
+    return {'package_id': package.pk, 'label_state': 'voided', 'asked_carrier': carrier is not None,
+            'process_note': f'package~void_label: label voided {how}; it was {was}.' + (f' Reason: {reason}' if reason else '')}
 
 
 def barcode(ctx) -> Dict[str, Any]:
@@ -240,7 +296,7 @@ class PackageBehaviour(ModelBehaviour):
         if document is not None:
             refuse_if_locked(ctx, document=document)
 
-    before_tracking = before_insure = before_void = _locked
+    before_tracking = before_insure = before_void = before_void_label = _locked
 
     def rows_visible_to(self, actor, rows):
         """A rep reads the packages of the orders they read, a customer those of the invoices they read: the
@@ -318,7 +374,7 @@ def void_with_order(sender, instance, created=False, **kwargs) -> None:
         return
     for package in open_on(instance.pk).select_for_update():
         if label_stands(package):
-            _refuse('label_bought', f'Package {package.ida} is open and has a carrier label. Void the label before the order ends.')
+            _refuse('label_bought', f'Package {package.ida} is open and has a carrier label. Void the label before the order ends: {VOID_LABEL}.')
         package.status = VOID
         _comment(package, f'Void: order {instance.ida} is {instance.status}, so what was set aside in it is not shipping.', 'order')
         package.save()
@@ -376,3 +432,4 @@ def register_commands() -> None:
     register_command('package', 'insure', insure, says=('package_id',), roles=OPERATIONS_ROLES)
     register_command('package', 'barcode', barcode, says=('package_id', 'bars'), roles=OPERATIONS_ROLES)
     register_command('package', 'void', void, says=('package_id',), roles=OPERATIONS_ROLES)
+    register_command('package', 'void_label', void_label, says=('package_id', 'label_state', 'asked_carrier'), roles=OPERATIONS_ROLES)

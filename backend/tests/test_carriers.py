@@ -236,7 +236,7 @@ def test_no_keys_is_a_refusal_that_says_what_to_do(client, django_user_model, ca
     Connection.objects.filter(pk=conn.pk).update(status='active')
     answer = _rates(_login(client, django_user_model, is_superuser=True), conn)
     assert answer.status_code == 409
-    assert conn.name in answer.json()['message'] and 'Workflow > Keys' in answer.json()['message']
+    assert conn.name in answer.json()['message'] and 'Workflow, Keys' in answer.json()['message']
 
 
 def test_a_draft_with_keys_is_not_used(client, django_user_model, carriers, no_network):

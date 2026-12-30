@@ -249,10 +249,10 @@ def _record_cash_change(cash, event: str, was=(None, None), **more) -> None:
                  'acted_by': actor.user_id if actor else None, **more})
 
 
-def record_refund(cash, cents: int, event_id: str) -> None:
-    """A refund the gateway made, as every other change in cash: one finished Pending per refund, applied to a document or not
-    (Bill, Q865). What it took off a document is said by that application's reversal; this says the money left the cash."""
-    _record_cash_change(cash, 'refunded', refund=cents / 100, gateway_event_id=event_id)
+def record_refund(cash, amount: Decimal, event_id: str) -> None:
+    """The part of a card refund that was on no document: one finished Pending, as every other change in cash (Bill, Q865). The
+    part that came off a document is that application's reversal, and is not said twice (cash_commands.reverse_refund)."""
+    _record_cash_change(cash, 'refunded', refund=float(_d(amount)), gateway_event_id=event_id)
 
 
 def _before_cash_save(sender, instance, update_fields=None, **kwargs):

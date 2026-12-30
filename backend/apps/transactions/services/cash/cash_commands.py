@@ -71,9 +71,9 @@ class CannotCharge(Exception):
     """The gateway's keys are missing or cannot be used: nothing can be sent, so nothing is charged."""
 
 
-NO_KEYS = ("Card payments are not set up: the payment gateway's keys must be entered, with Workflow > Keys on its "
+NO_KEYS = ("Card payments are not set up: the payment gateway's keys must be entered, with Workflow, Keys on its "
            'Connection. Nothing was sent to the gateway.')
-NONE_IN_USE = ('Card payments are not set up: no Spreedly Connection is in use. Enter its keys with Workflow > Keys '
+NONE_IN_USE = ('Card payments are not set up: no Spreedly Connection is in use. Enter its keys with Workflow, Keys '
                'on the Spreedly Connection, then set its status to active. Nothing was sent to the gateway.')
 SEVERAL_IN_USE = ('Card payments are off: more than one Spreedly Connection is active, and WebClerk does not choose '
                   'between them. Set all but one to paused. Nothing was sent to the gateway.')
@@ -187,7 +187,7 @@ def uncharged_coaching(cash) -> str:
     """Why a card payment that holds no money yet is not journalized, and what to do about it."""
     if cash.status in CHARGE_OUT:
         return (f'The card charge has no answer yet, so there is no money to post. Settle it first: look up order '
-                f'wc3-{cash.pk} with the card processor and record what it shows with Workflow > Settle charge, then '
+                f'wc3-{cash.pk} with the card processor and record what it shows with Workflow, Settle charge, then '
                 f'journalize.')
     return ('The card has not been charged, so there is no money to post. Finish the card payment, then journalize; or '
             'delete this cash record if no payment is coming.')
@@ -205,7 +205,7 @@ def _refuse_a_second_charge(cash, invoice) -> None:
                   f'A card payment of {amount:.2f} on invoice {invoice.ida or invoice.pk} was already sent and its outcome '
                   f'is not known: the card may have been charged. Nothing was charged now. Another card payment is taken '
                   f'when accounting or an admin has looked it up with the card processor and recorded what it shows '
-                  f'(cash {out.pk}, Workflow > Settle charge).', {'id': out.pk, 'status': out.status})
+                  f'(cash {out.pk}, Workflow, Settle charge).', {'id': out.pk, 'status': out.status})
 
 
 def _charge_for(ctx) -> Dict[str, Any]:
@@ -400,7 +400,7 @@ def _charge_unknown(cash_id: int, why: str) -> str:
     append_comment(cash, 'process',
                    f'The outcome of the card charge of {amount} is unknown: the card processor gave no clear answer, so the '
                    f'card may have been charged. Look up order wc3-{cash.pk} with the processor and record what it shows '
-                   f'with Workflow > Settle charge; until then no other card payment of its invoice is taken.',
+                   f'with Workflow, Settle charge; until then no other card payment of its invoice is taken.',
                    user=held.get('by'), source='cash~pay')
     cash.save(update_fields=['status', 'metadata', 'comments', 'version', 'dt_modified'])
     return (f'The card processor gave no clear answer to this payment of {amount}, so the card may have been charged. '
@@ -628,7 +628,7 @@ def refund(ctx) -> Dict[str, Any]:
         raise Refused(409, 'refund_unsettled',
                       f"A refund of {asked_before['amount_cents'] / 100:.2f} of cash {cash.pk} was asked and its outcome is "
                       f'not known: the money may already have gone back. Look up the charge {cash.gateway_transaction_id} '
-                      f'with the card processor, then record what it shows with Workflow > Settle refund (accounting or an '
+                      f'with the card processor, then record what it shows with Workflow, Settle refund (accounting or an '
                       f'admin). Nothing was sent.', {'id': cash.pk, 'status': cash.status})
     if cash.status not in ('complete', 'partially-refunded') or not cash.gateway_transaction_id:
         raise Refused(409, 'cash_not_refundable',
@@ -688,7 +688,7 @@ def _refund_unknown(cash_id: int, cents: int, why: str, acted_by: Optional[int])
     cash = Cash.objects.select_for_update().get(pk=cash_id)
     message = (f'The outcome of the refund of {cents / 100:.2f} is unknown: the card processor gave no clear '
                f'answer, so the money may already have gone back to the customer. Look up the charge '
-               f'{cash.gateway_transaction_id} with the processor and record what it shows with Workflow > Settle '
+               f'{cash.gateway_transaction_id} with the processor and record what it shows with Workflow, Settle '
                f'refund; until then no other refund of this Cash is sent. Its money and its invoice were not changed.')
     cash.metadata['refund_asked'] = {**(_refund_asked(cash) or {}), 'answered': True}      # it answered, and not clearly
     cash.add_audit_entry('refund_unknown', {'amount_cents': cents, 'message': why, 'by': acted_by})
@@ -783,7 +783,6 @@ def record_refund(cash_id: int, cents: int, *, event_id: str,
                   acted_by: Optional[int] = None) -> Optional[str]:
     """What the gateway refunded, kept first: from here the money is spent, and no refund is out."""
     from apps.transactions.models import Cash
-    from apps.transactions.services.cash import cash_door
     from apps.transactions.services.cash.cash_pending import refresh_cash_available
 
     cash = Cash.objects.select_for_update().get(pk=cash_id)
@@ -799,7 +798,6 @@ def record_refund(cash_id: int, cents: int, *, event_id: str,
     cash.status = 'refunded' if total >= _cents(cash.amount) else 'partially-refunded'
     cash.add_audit_entry('gateway_refund', {'amount_cents': cents})
     cash.save()
-    cash_door.record_refund(cash, cents, event_id)
     refresh_cash_available(cash)
     return cash.status
 
@@ -849,6 +847,11 @@ def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = Non
         raise cash_door.CashDoorError(
             f'refund {event_id} of cash {cash.pk}: {left} is neither unapplied nor on a '
             f'document — the cash was over-refunded')
+    # Each refunded dollar is in one Pending (Bill, Q865): what came off a document is in that application's reversal, above;
+    # the rest, money the cash held unapplied and the refund's part of a surcharge, was on no document and is said here.
+    on_none = Decimal(int(entry['amount_cents'])) / Decimal(100) - reversed_total
+    if on_none > 0:
+        cash_door.record_refund(cash, on_none, event_id)
 
     cash.refresh_from_db()
     refunds = _refunds(cash)
@@ -1020,7 +1023,7 @@ def receive(ctx) -> Dict[str, Any]:
         signed = gateway.is_signed(event)
     except SigningKeyMissing as e:       # the provider will retry
         logger.error('A payment webhook was refused and nothing was recorded: %s. Enter the signing secret of the '
-                     'Spreedly environment as the Signing key, with Workflow > Keys on the Spreedly Connection.', e)
+                     'Spreedly environment as the Signing key, with Workflow, Keys on the Spreedly Connection.', e)
         raise Refused(503, 'webhook_not_set_up', 'This WebClerk cannot check payment events yet.') from e
     if not signed:
         logger.warning('A payment webhook was refused: its signature is not the one the signing key on the Spreedly '
