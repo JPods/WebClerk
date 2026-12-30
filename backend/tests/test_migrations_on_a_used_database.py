@@ -628,11 +628,20 @@ def test_0018_makes_the_draft_where_there_is_no_spreedly_connection_and_a_seed_l
     assert conn.uuid and conn.dt_created > 1_700_000_000_000 and _gateway_settings() == 0
     [spec] = [s for s in CONNECTIONS if s['ida'] == conn.ida]
     assert conn.config == {**{k: v for k, v in spec['config'].items() if k != 'token_rule'}, 'gateway': ACCOUNTS, 'currency': 'CAD'}
-    assert (conn.name, conn.type, conn.purpose, conn.rules, conn.metadata['class'],
-            ' '.join(said['text'] for said in conn.comments['public'])) == (
-        spec['name'], spec['type'], spec['purpose'], spec['rules'], 'cash', spec['comment'])
+    assert (conn.name, conn.type, conn.purpose, conn.rules, conn.metadata['class']) == (
+        spec['name'], spec['type'], spec['purpose'], spec['rules'], 'cash')
+    # Each writes its own comment. The migration's is as it ran ("Workflow > Keys"); the seed's names the control as
+    # the screen does today ("Workflow, Keys", e5624331). They say the same thing and are not compared word for word.
+    said = [entry['text'] for entry in conn.comments['public']]
+    assert said == [_module('sync', LIST).COMMENT, _module('sync', '0019_card_events_are_off').SAID]
+    assert 'Workflow > Keys' in said[0] and 'Workflow, Keys' in spec['comment'] and spec['comment'].endswith(said[1])
+    # A later seed leaves the draft the migration made as it is: no second Connection, and nothing on it rewritten,
+    # its comment and the company's gateway accounts included.
+    made = Connection.objects.filter(pk=conn.pk).values().get()
     call_command('seed_connections', only=conn.ida, verbosity=0)
-    assert Connection.objects.get(ida=conn.ida).config['gateway'] == ACCOUNTS
+    assert Connection.objects.filter(config__provider='spreedly').count() == 1
+    assert Connection.objects.filter(ida=conn.ida).values().get() == made
+    assert made['config']['gateway'] == ACCOUNTS
 
 
 def test_0018_makes_nothing_on_a_new_database(capsys):
