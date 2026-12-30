@@ -21,12 +21,13 @@ afterEach(cleanup);
 it('a rep is shown the pages a rep uses, and none of the company\'s own', () => {
   auth.user = { id: 1, role: 'rep' };
   render(<AppSidebar />);
-  expect(screen.getByText('Transactions')).toBeTruthy();
-  for (const name of STAFF_ONLY) expect(screen.queryByText(name)).toBeNull();
+  // The owner's list (Bill, 2026-12-30, Q888), and no Kanban or Gantt, which the first list held.
+  for (const name of ['Dashboard', 'Products', 'Transactions', 'Orgs']) expect(screen.getByText(name)).toBeTruthy();
+  for (const name of [...STAFF_ONLY, 'Kanban', 'Gantt']) expect(screen.queryByText(name)).toBeNull();
 });
 
 it('an employee is still shown them', () => {
   auth.user = { id: 2, role: 'sales' };
   render(<AppSidebar />);
-  for (const name of STAFF_ONLY) expect(screen.getByText(name)).toBeTruthy();
+  for (const name of [...STAFF_ONLY, 'Kanban', 'Gantt']) expect(screen.getByText(name)).toBeTruthy();
 });
