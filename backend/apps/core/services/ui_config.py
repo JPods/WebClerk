@@ -12,6 +12,7 @@ All user interface preferences live in one namespace: config.ui
 
 Called via wcapi/manage { action: "save_ui_config", config_ui: { theme: { active: "dark" } } }
 """
+import copy
 import logging
 from django.apps import apps
 
@@ -102,12 +103,12 @@ def get_ui_config(contact_id: int = None) -> dict:
     Contact = apps.get_model('core', 'Contact')
     cid = contact_id
     if not cid:
-        return {**DEFAULT_UI_CONFIG}
+        return copy.deepcopy(DEFAULT_UI_CONFIG)
 
     try:
         contact = Contact.objects.get(id=cid)
     except Contact.DoesNotExist:
-        return {**DEFAULT_UI_CONFIG}
+        return copy.deepcopy(DEFAULT_UI_CONFIG)
 
     config = contact.config if isinstance(contact.config, dict) else {}
     ui = config.get('ui', {})
@@ -199,9 +200,14 @@ def migrate_prefs_to_config_ui(contact_id: int) -> dict:
 
 
 def _deep_merge(target: dict, source: dict):
-    """Recursively merge source into target. Source wins on leaf conflicts."""
+    """Recursively merge source into target. Source wins on leaf conflicts.
+
+    What is taken from ``source`` is a copy. Taken by reference, the default's own ``navbar`` dict became part of
+    the first answer, the next merge wrote that person's saved menu into DEFAULT_UI_CONFIG itself, and from then
+    until the server restarted everyone who had saved no menu was shown that person's (browser pass 2026-12-30,
+    defect 12)."""
     for key, val in source.items():
         if key in target and isinstance(target[key], dict) and isinstance(val, dict):
             _deep_merge(target[key], val)
         else:
-            target[key] = val
+            target[key] = copy.deepcopy(val)
