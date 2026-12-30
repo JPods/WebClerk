@@ -127,13 +127,17 @@ def test_journalizing_an_unreleased_receipt_releases_it_in_the_same_act(status):
 
 
 @pytest.mark.usefixtures('chart_of_accounts')
-def test_a_receipt_on_hold_still_posts_and_stays_on_hold():
+def test_a_receipt_on_hold_is_not_posted_and_stays_on_hold():
+    """Bill, Q873: on-hold holds a receipt out of the GL, as it holds an invoice. Its goods are in all the same."""
+    from apps.core.services.door import Refused
     from apps.transactions.models import Receipt
     receipt, _ = _received()
     Receipt.objects.filter(pk=receipt.pk).update(status='on-hold', terms='N30')
-    run_command(Actor.system(), 'journalize', 'receipt', receipt.pk, {})
+    with pytest.raises(Refused) as refused:
+        run_command(Actor.system(), 'journalize', 'receipt', receipt.pk, {})
+    assert refused.value.code == 'journal_held' and 'take it off hold' in refused.value.message
     receipt.refresh_from_db()
-    assert receipt.status == 'on-hold' and receipt.dt_journaled
+    assert receipt.status == 'on-hold' and not receipt.dt_journaled
 
 
 # ── the one-off move of older receipts, through the door ─────────────────

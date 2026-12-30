@@ -52,7 +52,8 @@ BLOCKS: Dict[str, Dict[str, Any]] = {
                'to_post': 'if it is to be kept, {release}'},
     'canceled': {'kinds': ('invoice', 'cash'), 'why': 'it was canceled',
                  'to_post': 'if it does stand, {release}'},
-    'on-hold': {'kinds': ('invoice', 'cash'), 'why': 'a person put it on hold',
+    # A hold is a hold for every kind (Bill, Q873: "yes, on-hold and no-journal").
+    'on-hold': {'kinds': KINDS, 'why': 'a person put it on hold',
                 'to_post': 'take it off hold: {release}'},
     'consigned': {'kinds': ('invoice',), 'why': 'the goods are consigned, not sold',
                   'to_post': 'when they are sold, {release}'},
