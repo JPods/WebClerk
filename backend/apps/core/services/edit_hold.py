@@ -98,6 +98,17 @@ def release(actor, model_key: str, record_id) -> dict:
     return {'released': False}
 
 
+def end(model_key: str, record_id) -> None:
+    """Nobody holds this record any more, whoever did: it was locked by hand (document_lock.lock), and a lock is
+    not an edit hold. Left in place, the hold would outlast the form and answer the next person "X is editing"
+    in place of the lock's own words."""
+    current = cache.get(_key(model_key, record_id))
+    if current:
+        cache.delete(_key(model_key, record_id))
+        if str(cache.get(_mine_key(current.get('contact_id'), model_key))) == str(record_id):
+            cache.delete(_mine_key(current.get('contact_id'), model_key))
+
+
 def check(actor, model_key: str, record_id) -> None:
     """A save of a record someone else holds is refused, with who and until when."""
     current = holder(model_key, record_id)

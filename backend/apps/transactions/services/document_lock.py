@@ -34,8 +34,9 @@ LOCKABLE_MODELS = ('quote', 'order', 'invoice', 'purchase', 'receipt')
 #: journal preview, packed figures and packing list (which write nothing), and its checklists: the work is
 #: often signed off after it is invoiced. 'unapply' and 'applied' are not here: a document locked by hand is unlocked by
 #: an admin before money is taken back off it (Bill, 2026-12-28, Q820), and cash~unapply reads this set, so the invoice,
-#: the receipt and the cash refuse it in the same words.
-COMMANDS_WHILE_LOCKED = frozenset({'unlock', 'add_cash', 'apply_balance', 'transfer_credit', 'totals', 'journal_preview', 'packed', 'packing',
+#: the receipt and the cash refuse it in the same words. 'release' gives back an edit hold, which is not the lock and
+#: writes nothing on the document: refused, the locker's own hold outlasted the form (browser pass m21, defect 8).
+COMMANDS_WHILE_LOCKED = frozenset({'unlock', 'release', 'add_cash', 'apply_balance', 'transfer_credit', 'totals', 'journal_preview', 'packed', 'packing',
                                    *CHECKLIST_COMMANDS})
 #: What a save to a locked document may carry: the record's address, its version, comments.
 SAVE_KEYS_WHILE_LOCKED = frozenset({'id', 'version', 'model_name', 'comments'})
@@ -77,7 +78,7 @@ def locked_coaching(model_key: str, obj, lock: Dict[str, Any]) -> str:
     return (f'{model_key} {getattr(obj, "ida", None) or obj.pk} is locked — by {by} on '
             f'{_when(int(lock.get("dt") or 0))}: {lock.get("reason") or "no reason given"}. '
             f'Comments and payments still go through, and what is paid stays on it. To change anything else, unlock it first: '
-            f'an admin or superuser can.')
+            f'an admin or superuser can. They open it and choose Workflow, Unlock, and say why.')
 
 
 def _reason(ctx) -> str:
@@ -105,6 +106,10 @@ def lock(ctx) -> Dict[str, Any]:
     metadata = dict(obj.metadata or {})
     metadata['health'] = {**(metadata.get('health') or {}), 'lock': entry}
     _write(obj, metadata, LOCKED)
+    # The lock stands in for every edit hold on the document, the locker's own too: the next person is told it is
+    # locked and how it is unlocked, not that someone is editing.
+    from apps.core.services import edit_hold
+    edit_hold.end(ctx.model_key, obj.pk)
     return {'id': obj.pk, 'lock': entry, 'status': LOCKED}
 
 
