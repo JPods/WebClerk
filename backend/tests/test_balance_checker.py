@@ -296,3 +296,12 @@ def test_a_run_narrowed_to_one_customer_says_what_it_did_not_narrow(capsys):
     call_command('check_balances', '--item-id', str(item.pk))
     said = capsys.readouterr().out
     assert f'BALANCED for item {item.pk} only' in said and 'not run: ended_documents, cash, gl' in said
+
+
+def test_stock_on_an_untracked_item_is_written_as_quantities_not_as_floats():
+    from apps.core.services.balance_checker import check_inventory
+    from apps.products.models import Item
+    item = Item.objects.create(name='zz untracked', ida='ZZ-NT', flags={'not_tracked': True})
+    Item.objects.filter(pk=item.pk).update(quantity={'on_hand': 5})
+    said, = [f['message'] for f in check_inventory(item.pk)[0] if f['check'] == 'inventory.not_tracked_stock']
+    assert 'holds on_hand 5 in its buckets and 0 in layers' in said and '5.0' not in said

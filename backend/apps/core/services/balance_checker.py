@@ -248,13 +248,12 @@ def check_inventory(item_id=None) -> tuple[list, dict]:
                     f"item {label}: in_process {in_process} but metadata.on_assembly points at "
                     f"{on_assembly}", ida=label, field='in_process', have=in_process, expect=on_assembly))
             if item.is_not_tracked:
-                held = {b: float(_d(quantity.get(b))) for b in BUCKETS
-                        if abs(_d(quantity.get(b))) > TOLERANCE}
+                held = ', '.join(f'{b} {_quantity(quantity.get(b))}' for b in BUCKETS if abs(_d(quantity.get(b))) > TOLERANCE)
                 if held or abs(shelf[pk]) > TOLERANCE:
                     findings.append(_finding(
                         'inventory.not_tracked_stock', 'item', pk,
-                        f"item {label} is not tracked (flags.not_tracked) but holds buckets {held} "
-                        f"and layers {shelf[pk]}", ida=label))
+                        f"item {label} is not tracked (flags.not_tracked) but holds {held or 'nothing'} in its buckets "
+                        f"and {_quantity(shelf[pk])} in layers", ida=label))
         except Unreadable as e:
             findings.append(_unread('item', pk, e, item.ida or item.name))
 
