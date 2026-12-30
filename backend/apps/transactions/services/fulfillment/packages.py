@@ -307,8 +307,8 @@ def open_on(order_id: int):
 def void_with_order(sender, instance, created=False, **kwargs) -> None:
     """The order has ended, completed or canceled by any door: what was set aside in its open packages is not
     shipping, so they are void, as its open backorders are closed."""
-    from apps.transactions.services.close_transaction import CLOSED_STATUSES
-    if created or instance.status not in CLOSED_STATUSES:
+    from apps.transactions.services.validate_status import COMPLETING, NEGATING, own_word
+    if created or own_word(instance) not in NEGATING | COMPLETING:     # the words every other rule reads as ended or finished
         return
     for package in open_on(instance.pk).select_for_update():
         if (package.label or {}).get('state') in LABEL_PAID:
