@@ -143,7 +143,8 @@ class Serial(BaseModel):
         """Received into stock. The vendor and purchase are refs.links, written when the serial is
         born under them (`new` with a parent, 2026-11-30); the receipt's line is refs.source."""
         cfg = self.config or default_serial_config()
-        cfg['cost'] = cost
+        if cost is not None:
+            cfg['cost'] = cost
         cfg['dt_received'] = now_ms()
         self.config = cfg
         self.status = 'received'
@@ -190,9 +191,13 @@ class Serial(BaseModel):
         return entries[0].get('id') if entries and isinstance(entries[0], dict) else None
 
     def make_available(self):
-        """Put into available inventory after inspection or return processing."""
+        """Put into available inventory after inspection or return processing, or because the invoice line that
+        shipped it gave it up. In stock, nobody has it: the sale's links and the customer on its site both go
+        (the site kept the customer and the links did not: browser walk 2026-12-30, defect 23)."""
         cfg = self.config or default_serial_config()
         self.set_sale_links(customer=None, invoice=None, order=None)
+        if isinstance(self.site, dict) and 'customer_id' in self.site:
+            self.site = {k: v for k, v in self.site.items() if k != 'customer_id'}
         cfg['sales_line_ref'] = None
         cfg['dt_shipped'] = None
         cfg['days_on_plan'] = 0
@@ -228,14 +233,16 @@ class Serial(BaseModel):
     #: A placeholder until Bill sets the company's figure.
     SHELF_LIFE_DAYS = 90
 
-    def issue_on_invoice(self, customer_id, invoice_id, sales_line_ref=None, price: float = 0.0, cost: float = 0.0, discount: float = 0.0):
-        """Issue (ship) on invoice."""
+    def issue_on_invoice(self, customer_id, invoice_id, sales_line_ref=None, price: float = 0.0, cost: float | None = None, discount: float = 0.0):
+        """Issue (ship) on invoice. The unit's cost is its own, what it was received at: a sale that names none
+        leaves it (it was set to 0, and a unit that came back from a voided invoice had lost it: defect 23)."""
         now = now_ms()
         cfg = self.config or default_serial_config()
         self.set_sale_links(customer=customer_id, invoice=invoice_id)
         cfg['sales_line_ref'] = sales_line_ref
         cfg['price'] = price
-        cfg['cost'] = cost
+        if cost is not None:
+            cfg['cost'] = cost
         cfg['discount'] = discount
         cfg['dt_shipped'] = now
         # Calculate days on plan
