@@ -147,7 +147,7 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
   return (
     <AddRelatedDialog
       isOpen={isOpen}
-      title={model === 'order' ? 'Add a deposit' : model === 'receipt' ? 'Pay this bill' : isCredit ? 'Refund this credit memo' : 'Add cash'}
+      title={model === 'order' ? 'Add a deposit' : model === 'receipt' ? 'Pay this bill' : isCredit ? 'Refund this credit memo' : 'Enter Cash'}
       subtitle={<>{partyName ? `${partyName} · ` : ''}{formatCurrency(balance)} open</>}
       fields={fields}
       initial={{ amount: balance > 0 || isCredit ? String(balance) : '', method: 'check', date: today() }}

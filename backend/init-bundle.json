@@ -98162,6 +98162,10 @@
           "dt_completed": {
             "type": "date",
             "label": "dt completed"
+          },
+          "adjustment": {
+            "type": "json",
+            "label": "adjustment"
           }
         },
         "enrichment": {},
