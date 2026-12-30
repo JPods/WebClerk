@@ -13,7 +13,7 @@ import pytest
 from tests.command_roles import login, result, run, shipped_access  # noqa: F401
 from tests.shipped_reports import report
 from tests.test_bundle_rows_are_held import _boss, _bundle, _cmd, agents  # noqa: F401
-from tests.test_inventory_adjustment import INVENTORY, SHRINK, VARIANCE, _posted_stock, clean, dollars, finish, in_gl
+from tests.test_inventory_adjustment import INVENTORY, SHRINK, VARIANCE, _posted_stock, adjustment, clean, dollars, finish, in_gl
 from tests.test_stock_layers_follow_sales import _on_hand
 from tests.test_what_a_connection_may_not_write_is_left_out import _approved
 from tests.test_workorder_build import _bom, _item
@@ -164,6 +164,60 @@ def test_a_bundle_does_not_reach_a_workorder_that_is_not_an_adjustment():
         with pytest.raises(bundle_import.Refused) as refused:
             bundle_import._records(_bundle([row]))
         assert refused.value.code == 'workorder_not_an_adjustment'
+
+
+def _row_for(wo, **says):
+    """A row that names an adjustment that is here, and restates its line."""
+    return {'model_name': 'workorder', 'uuid': str(wo.uuid), **says,
+            'lines': [{'uuid': str(line.uuid), 'line_type': 'restate', 'adjustment': {'new_quantity': 8}} for line in wo.lines.all()]}
+
+
+def _refused_row(row):
+    from apps.sync.services import bundle_import
+    with pytest.raises(bundle_import.Refused) as refused:
+        bundle_import._records(_bundle([row]))
+    return refused.value
+
+
+@pytest.mark.parametrize('status', ['', 'new', 'planned'])
+def test_a_row_changes_an_adjustment_that_is_still_open(status):
+    from apps.sync.services import bundle_import
+    wo = adjustment((_posted_stock((10, 4.0)), {'change': -1}))
+    type(wo).objects.filter(pk=wo.pk).update(status=status)
+    for says in ({}, {'status': 'planned'}, {'kind': 'count'}):
+        assert bundle_import._records(_bundle([_row_for(wo, **says)]))
+
+
+@pytest.mark.parametrize('status', ['signoff-request', 'no-journal', 'on-hold', 'locked', 'closed', 'canceled', 'complete'])
+def test_a_row_does_not_set_an_adjustment_back_to_planned(status):
+    """It was refused only at exactly "complete": a row saying "planned" lifted a signoff or no-journal hold and revived a
+    canceled one."""
+    wo = adjustment((_posted_stock((10, 4.0)), {'change': -1}))
+    type(wo).objects.filter(pk=wo.pk).update(status=status)
+    for says in ({'status': 'planned'}, {}):
+        refused = _refused_row(_row_for(wo, **says))
+        assert refused.code == 'adjustment_not_open'
+        assert f'it is {status}' in refused.message and 'new uuid' in refused.message and str(wo.uuid) in refused.message
+    wo.refresh_from_db()
+    assert wo.status == status
+
+
+@pytest.mark.parametrize('unjournalized', [False, True])
+def test_a_row_does_not_reach_a_completed_adjustment_whatever_its_status_says_now(unjournalized):
+    """Status is not locked by the journal, so a person may have moved it since. What was done decides: the entry, and
+    after an unjournalize the lines that moved the stock."""
+    item = _posted_stock((10, 4.0))
+    wo = adjustment((item, {'change': -1}))
+    finish(wo)
+    if unjournalized:
+        from tests.test_inventory_adjustment import do
+        do('unjournalize', wo, reason='Wrong period')
+    type(wo).objects.filter(pk=wo.pk).update(status='planned')
+    wo.refresh_from_db()
+    refused = _refused_row(_row_for(wo, status='planned'))
+    assert refused.code == 'adjustment_not_open'
+    assert ('it is complete' if unjournalized else 'it is journalized') in refused.message
+    assert wo.lines.get().adjustment['change'] == -1 and _on_hand(item) == 9
 
 
 # ── the door, as a person ───────────────────────────────────────────────

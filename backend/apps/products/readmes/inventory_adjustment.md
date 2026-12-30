@@ -69,4 +69,4 @@ The bundle holds one record for the adjustment:
   ]}]}
 ```
 
-Every uuid of the record and its lines is a new one you make. A record sent again with the same uuids changes the open adjustment; it does not add a second one. A workorder of any other kind, with any other line type, or already complete is refused.
+Every uuid of the record and its lines is a new one you make. A record sent again with the same uuids changes the adjustment while it is still open (planned, and not yet completed); it does not add a second one. Once the adjustment is held, locked, completed, closed, canceled or journalized, the record is refused and the status it has stays: send it with new uuids to make another adjustment. A workorder of any other kind or with any other line type is refused.
