@@ -69,6 +69,19 @@ def _refused(actor, kind, doc):
     return refused.value
 
 
+def test_several_held_documents_are_each_said_to_be_held(admin):
+    """Browser pass m21, defect 20: with two invoices held the page said "2 invoices are not posted, status
+    'no-journal': a person holds it out of the GL." The reason is written of one document, so of several it is said
+    of each; of one it reads as before."""
+    _document('invoice', 'no-journal')
+    one = unposted('invoice')['held'][0]['message']
+    assert one.startswith("1 invoice is not posted, status 'no-journal': a person holds it out of the GL. To post it, ")
+    _document('invoice', 'no-journal')
+    two = unposted('invoice')['held'][0]['message']
+    assert two.startswith("2 invoices are not posted, status 'no-journal', each because a person holds it out of the GL. "
+                          "To post one, ")
+
+
 # ── a blank status never blocks ──
 
 @pytest.mark.parametrize('status', ['', None])
@@ -238,7 +251,7 @@ def test_the_report_counts_what_awaits_signoff_by_its_own_number(admin):
         _document('invoice', status)
     report = unposted('invoice')
     assert [(h['status'], h['count']) for h in report['held']] == [('no-journal', 1), ('signoff-request', 2)]
-    assert report['held'][1]['message'] == ("2 invoices are not posted, status 'signoff-request': it awaits sign-off. "
+    assert report['held'][1]['message'] == ("2 invoices are not posted, status 'signoff-request', each because it awaits sign-off. "
                                             "To post one, when it is signed off, set its status to released, then journalize.")
     assert report['total'] == 1
 

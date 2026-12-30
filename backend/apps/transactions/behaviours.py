@@ -366,9 +366,16 @@ class CashBehaviour(ModelBehaviour):
                    if card and not reversal.settled_by_hand(ctx.obj) else
                    f'Its charge was settled by hand: to send the money back, {reversal.AT_THE_PROCESSOR}; to pay a different document with it, '
                    f'Unapply it and apply it there.' if card else 'To pay a different document with it, Unapply it and apply it there; to take it back, cancel or delete it.')
+            # Said as it is now (browser pass m21, defect 20): one whose applications were all taken back was told
+            # "it has been applied" and to Unapply it, and so was a payment that never was.
+            from apps.transactions.services.cash import cash_door
+            why = ('its card was charged' if card else 'it has been applied' if self._standing(ctx.obj) else
+                   'it was applied and then unapplied' if cash_door._applications(cash=ctx.obj) else 'it is a payment received')
+            if not card and not self._standing(ctx.obj):
+                how = 'To pay a document with it, apply it there (Apply Cash); to take it back, cancel or delete it.'
             raise Refused(409, 'cash_settled',
                           f'Not saved, and nothing was changed. Cash {ctx.obj.ida or ctx.obj.pk} is settled: '
-                          f'{"its card was charged" if card else "it has been applied"}, so its {", ".join(sorted(settled))} '
+                          f'{why}, so its {", ".join(sorted(settled))} '
                           f'cannot be changed by a save. {how}',
                           {'fields': sorted(settled)})
         self._refuse_typed_card_references(ctx)

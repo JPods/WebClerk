@@ -172,7 +172,9 @@ def said(kind: str, status: str, count: int) -> str:
         return f"No {name} has status '{status}' ({_block(kind, status)['why']})."
     who = f'1 {name} is' if count == 1 else f'{count} {name}s are'
     because = LOCKED if status == LOCKED else f"status '{status}'"
-    return (f"{who} not posted, {because}: {_block(kind, status)['why']}. "
+    # The reasons are written of one document ("a person holds it out of the GL"), so of several they are said of each.
+    why = _block(kind, status)['why']
+    return (f"{who} not posted, {because}{': ' if count == 1 else ', each because '}{why}. "
             f"To post {'it' if count == 1 else 'one'}, {to_post(kind, status)}, then journalize.")
 
 

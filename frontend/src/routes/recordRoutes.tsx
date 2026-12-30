@@ -25,7 +25,7 @@ export const TRANSACTION_MODELS = [
 export const DETAIL_MODELS = [
   'contact', 'item', 'customer', 'vendor', 'manufacturer', 'employee', 'rep', 'action', 'touch',
   'document', 'setting', 'report', 'serial', 'package', 'project', 'email', 'phone', 'address', 'domain',
-  'warehouse', 'catalog', 'gl_account', 'ledger', 'audit',
+  'warehouse', 'catalog', 'gl_account', 'gl_journal', 'ledger', 'audit',
   'pending',
 ];
 
