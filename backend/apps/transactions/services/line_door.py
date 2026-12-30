@@ -289,16 +289,17 @@ def _stock_warehouse(line) -> int:
 def credited_lines(line) -> list:
     """The ids of the invoice lines a credit memo's line credits: the sale the goods come back from (Q884).
 
-    A memo made by Workflow, Clone on an invoice names the line it is the copy of (refs.cloned_from.invoice_line_id,
-    record_clone). A memo made from the order (To Invoice again, the quantity made negative) is for an order line:
+    A memo made by Workflow, Credit Memo on an invoice names the line it credits (refs.credits.invoice_line_id,
+    credit_memo.py). A memo made from the order (To Invoice again, the quantity made negative) is for an order line:
     it credits that order line's other invoice lines. Only lines of the same item. A memo that names neither is
     bare: [] (its goods come back at the item's average cost)."""
     from apps.transactions.models.base_line_model import line_item_id
     InvoiceLine = type(line)
     refs = line.refs if isinstance(line.refs, dict) else {}
-    copied = (refs.get('cloned_from') or {}).get('invoice_line_id') if isinstance(refs.get('cloned_from'), dict) else None
-    if copied:
-        sold = InvoiceLine.objects.filter(pk=copied).exclude(pk=line.pk)
+    from apps.transactions.services.credit_memo import credits_of
+    named = credits_of(line).get('invoice_line_id')
+    if named:
+        sold = InvoiceLine.objects.filter(pk=named).exclude(pk=line.pk)
     elif line.parent_line_id:
         sold = InvoiceLine.objects.filter(parent_line_id=line.parent_line_id).exclude(invoice_id=line.invoice_id)
     else:

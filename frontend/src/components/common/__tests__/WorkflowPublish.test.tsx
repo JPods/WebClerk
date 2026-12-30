@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Workflow, Publish on an item (item~publish; the lead's decision, 2026-12-30): offered to production, an admin and a
+// Workflow, Publish on an item (item~publish; Bill, 2026-12-30, Q892: "yes"): offered to production, an admin and a
 // superuser on an item that is unpublished (security_level 0), and to nobody on one that is published.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';

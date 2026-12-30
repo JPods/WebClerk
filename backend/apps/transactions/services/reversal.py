@@ -117,7 +117,8 @@ def _posted(document) -> Optional[str]:
     is_so = f'{_name(document)} for {total:.2f} is journalized, so it is reversed, not ended. To reverse it: '
     if kind == 'invoice':
         memo = ('an invoice for the same quantities' if total < 0 else
-                'a credit memo, a new invoice with the same lines at negative quantities, each for the same order line')
+                'a credit memo (open the invoice and choose Workflow, Credit Memo: the same lines at negative quantities, at '
+                'the prices it charged)')
         return f'{is_so}make {memo}, and journalize that. If it was journalized by mistake: {_UNJOURNALIZE}.'
     if kind == 'cash':
         # Refund card is offered for a card payment only; a check or cash is given back by a cash the other way.

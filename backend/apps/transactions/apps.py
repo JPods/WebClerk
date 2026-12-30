@@ -27,6 +27,9 @@ class TransactionsConfig(AppConfig):
         # An invoice's money: apply_balance by rule (services/cash/invoice_commands.py).
         from .services.cash import invoice_commands
         invoice_commands.register()
+        # invoice~credit_memo: the credit memo of an invoice, at the invoice's prices (services/credit_memo.py).
+        from .services import credit_memo
+        credit_memo.register()
         # Applied money taken back off a document, with a reason (services/cash/unapply_commands.py).
         from .services.cash import unapply_commands
         unapply_commands.register()

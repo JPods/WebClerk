@@ -1,7 +1,7 @@
 """Making a credit memo copies the reps (Bill, Q876: "yes").
 
-A credit memo is an invoice with negative lines and no pointer to the invoice it credits. Made as a copy of an
-invoice (Clone), it takes that invoice's reps and rates as they stand there. Entered bare, through a save or a
+A credit memo is an invoice with negative lines. Made from the invoice it credits (Workflow, Credit Memo:
+invoice~credit_memo; Bill, Q897), it takes that invoice's reps and rates as they stand there. Entered bare, through a save or a
 bundle row, it takes its customer's reps by Populate Commission. A person may change or remove them before
 journalizing; a memo left with none says so when it posts."""
 import uuid
@@ -47,8 +47,13 @@ def _memo_line(quantity=-1, unit=100.0):
     return {'id': -1, 'quantity': {'active': quantity}, 'cost': {'unit': 0}, 'price': {'unit': unit, 'precision': 2, 'is_fixed': True}}
 
 
+def _memo_of(actor, invoice):
+    """Workflow, Credit Memo on the invoice."""
+    return Invoice.objects.get(pk=run_command(actor, 'credit_memo', 'invoice', invoice.pk, {})['invoice_id'])
+
+
 def _negate(actor, memo):
-    """What the person does to the copy: each line at the negative quantity."""
+    """An invoice a person turns into a memo by hand: each line at the negative quantity."""
     out = save_record(actor, {'id': memo.pk, 'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': -line.quantity['active']}}
                                                         for line in memo.lines.all()]}, model_key='invoice')
     memo.refresh_from_db()
@@ -73,7 +78,7 @@ def _reps(memo):
 
 # ── made from an invoice ──
 
-def test_a_memo_copied_from_an_invoice_takes_that_invoices_reps_and_rates(buyer, chart_of_accounts):
+def test_a_memo_made_from_an_invoice_takes_that_invoices_reps_and_rates(buyer, chart_of_accounts):
     """The invoice paid 10%. The customer's rep has since changed to one at 25%: the memo takes back from the rep
     the invoice names, at the invoice's rate."""
     invoice = _invoice(buyer)
@@ -81,12 +86,9 @@ def test_a_memo_copied_from_an_invoice_takes_that_invoices_reps_and_rates(buyer,
     buyer.refs = {'links': {'reps': [{'id': _rep('New Rep', 25).pk}]}}
     buyer.save()
 
-    memo = Invoice.objects.get(pk=run_command(Actor.system(), 'clone', 'invoice', invoice.pk, {})['clone_id'])
+    memo = _memo_of(Actor.system(), invoice)
     assert [(r['name'], r['rate_pct']) for r in memo.lines.get().commission['reps']] == [('Ten Percent Rep', 10)]
-    assert memo.commission['accrued'] is False and _reps(memo) == [('Ten Percent Rep', 10, 10.0)]
-
-    _negate(Actor.system(), memo)
-    assert _reps(memo) == [('Ten Percent Rep', 10, -10.0)]
+    assert memo.commission['accrued'] is False and _reps(memo) == [('Ten Percent Rep', 10, -10.0)]
     out = _journalize(memo)
     assert out['commission_accrued'] == -10.0 and _owed(chart_of_accounts, invoice, memo) == 0.0
     assert not [text for text in out.get('messages', []) if 'no commission' in text]
@@ -99,24 +101,22 @@ def test_a_rate_typed_on_the_invoice_is_the_rate_the_memo_takes_back(buyer, char
         {'id': line.pk, 'commission': {**line.commission, 'reps': [{**line.commission['reps'][0], 'rate_pct': 15, 'override': True}]}}]})
     invoice.refresh_from_db()
     assert invoice.commission['total'] == 15.0
-    memo = Invoice.objects.get(pk=run_command(Actor.system(), 'clone', 'invoice', invoice.pk, {})['clone_id'])
-    _negate(Actor.system(), memo)
+    memo = _memo_of(Actor.system(), invoice)
     assert _reps(memo)[0][2] == -15.0 and memo.lines.get().commission['reps'][0]['override'] is True
 
 
-def test_a_copy_of_an_invoice_with_no_reps_has_none_and_is_not_filled_from_the_customer(buyer, chart_of_accounts):
+def test_the_memo_of_an_invoice_with_no_reps_has_none_and_is_not_filled_from_the_customer(buyer, chart_of_accounts):
     """As they stand on the invoice: nobody was paid on it, so nothing is taken back."""
     invoice = _invoice(buyer, populate=False)
-    memo = Invoice.objects.get(pk=run_command(Actor.system(), 'clone', 'invoice', invoice.pk, {})['clone_id'])
-    _negate(Actor.system(), memo)
+    memo = _memo_of(Actor.system(), invoice)
     assert not _reps(memo) and not memo.lines.get().commission.get('reps')
 
 
-def test_someone_who_may_not_set_commission_still_gets_the_invoices_reps_on_the_copy(buyer, shipped_access):
+def test_someone_who_may_not_set_commission_still_gets_the_invoices_reps_on_the_memo(buyer, shipped_access):
     invoice = _invoice(buyer)
     Invoice.objects.filter(pk=invoice.pk).update(security_level=1)
     sales = Actor(user=Contact.objects.create(email='memo-sales@example.com', role='sales', security_level=5), kind='user')
-    memo = Invoice.objects.get(pk=run_command(sales, 'clone', 'invoice', invoice.pk, {})['clone_id'])
+    memo = _memo_of(sales, invoice)
     assert [(r['name'], r['rate_pct']) for r in memo.lines.get().commission['reps']] == [('Ten Percent Rep', 10)]
 
 
@@ -183,3 +183,12 @@ def test_a_memo_in_a_bundle_row_takes_its_customers_reps(buyer):
            'lines': [{'quantity': {'active': -1}, 'cost': {'unit': 0}, 'price': {'unit': 100.0, 'precision': 2, 'is_fixed': True}, '_dirty': True}]}
     made = bundle_import._save_row(Actor.system(source='bundle'), row)
     assert _reps(Invoice.objects.get(pk=made.obj.pk)) == [('Ten Percent Rep', 10, -10.0)]
+
+
+def test_a_clone_of_an_invoice_is_a_new_sale_and_its_commission_is_a_new_invoices(buyer, chart_of_accounts):
+    """Bill, Q897: a clone is not the way to a memo. It takes nothing of the source's commission; Populate Commission
+    gives it its customer's reps of today, as any new invoice."""
+    invoice = _invoice(buyer)
+    copy = Invoice.objects.get(pk=run_command(Actor.system(), 'clone', 'invoice', invoice.pk, {})['clone_id'])
+    assert not _reps(copy) and not copy.lines.get().commission.get('reps')
+    assert 'credits' not in (copy.refs or {}) and 'invoice_line_id' not in (copy.lines.get().refs.get('cloned_from') or {})

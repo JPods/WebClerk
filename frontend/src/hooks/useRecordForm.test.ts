@@ -310,8 +310,8 @@ describe('movedElsewhere', () => {
 
 describe('a document journalized from its open form (browser pass m21, defect 6)', () => {
   const invoiceLayout: any = { ...orderLayout, model: 'invoice' };
-  const WORDS = 'Invoice 1078-inv for 28.12 is journalized, so it is reversed, not ended. To reverse it: make a credit memo, '
-    + 'a new invoice with the same lines at negative quantities, each for the same order line, and journalize that.';
+  const WORDS = 'Invoice 1078-inv for 28.12 is journalized, so it is reversed, not ended. To reverse it: make a credit memo '
+    + '(open the invoice and choose Workflow, Credit Memo: the same lines at negative quantities, at the prices it charged), and journalize that.';
 
   it('is read again as closed: editing ends, the new version is held, and the form has the words for how it is corrected', async () => {
     const { result } = await load('invoice', { id: 180, version: 10, status: 'released', dt_journaled: 0, lines: [] }, invoiceLayout);

@@ -13,7 +13,7 @@ from tests.test_what_keeps_a_document_out_of_the_gl import _document
 pytestmark = pytest.mark.django_db
 
 SAYS = {'workorder': ('make an inventory adjustment (a count workorder)', ('credit memo', 'reversing cash')),
-        'invoice': ('a credit memo, a new invoice with the same lines at negative quantities', ('inventory adjustment', 'reversing cash')),
+        'invoice': ('a credit memo (open the invoice and choose Workflow, Credit Memo', ('inventory adjustment', 'reversing cash')),
         'receipt': ('unjournalize it, with a reason', ('credit memo', 'reversing cash'))}
 
 

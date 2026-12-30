@@ -5,8 +5,8 @@ then moved the item's average to 4.9725, and the memo brought the 4 back at that
 balanced, and 0.81 was left on 1200-inventory and 5000-cost_of_goods_sold with no goods to show for it.
 
 A memo line that names what it credits brings the goods back at what that sale took them out at: per unit, for the
-quantity credited, each layer's part in proportion. It names it two ways: made by Workflow, Clone on the invoice, by
-the invoice line it is the copy of; made from the order (To Invoice again, the quantity made negative), by the order
+quantity credited, each layer's part in proportion. It names it two ways: made by Workflow, Credit Memo on the invoice
+(invoice~credit_memo; Bill, Q897), by the invoice line it credits; made from the order (To Invoice again, the quantity made negative), by the order
 line, whose other invoice lines it credits. A bare memo names neither and comes back at the average, as before.
 Every stock change here is a line saved through the door, applied by its Pending.
 """
@@ -58,13 +58,14 @@ def _sold(item, qty, **header):
     return invoice, _line(invoice, item, qty)
 
 
-def _memo_by_clone(invoice, quantity=None):
-    """Workflow, Clone on the invoice, then each line at the negative quantity (or ``quantity``)."""
+def _memo_of(invoice, quantity=None):
+    """Workflow, Credit Memo on the invoice: each line at the negative of what is left to credit. With ``quantity``,
+    the person then types that on each line (a part credit, or more than was sold)."""
     from apps.transactions.models import Invoice
-    memo = Invoice.objects.get(pk=_run('clone', 'invoice', invoice.pk)['clone_id'])
-    save_record(Actor.system(), {'id': memo.pk, 'lines': [
-        {'id': line.pk, '_dirty': True, 'quantity': {'active': quantity if quantity is not None else -line.quantity['active']}}
-        for line in memo.lines.all()]}, model_key='invoice')
+    memo = Invoice.objects.get(pk=_run('credit_memo', 'invoice', invoice.pk)['invoice_id'])
+    if quantity is not None:
+        save_record(Actor.system(), {'id': memo.pk, 'lines': [
+            {'id': line.pk, '_dirty': True, 'quantity': {'active': quantity}} for line in memo.lines.all()]}, model_key='invoice')
     memo.refresh_from_db()
     return memo
 
@@ -72,6 +73,13 @@ def _memo_by_clone(invoice, quantity=None):
 def _returns(memo) -> list:
     """The layers the memo's line brought goods back in (not what its copy sold and gave back before it was a memo)."""
     return [e for c in _consumed(memo.lines.get()) for e in c['layers'] if e.get('return')]
+
+
+def _entered(invoice, sold, item, quantity):
+    """A memo whose line is entered at ``quantity`` naming the invoice line it credits, as the command names it."""
+    memo = _invoice(terms='N30')
+    _line(memo, item, quantity, refs={'credits': {'invoice_id': invoice.pk, 'invoice_line_id': sold.pk}})
+    return memo
 
 
 def _j1_stock():
@@ -127,14 +135,14 @@ def test_j1_a_memo_made_from_the_order_brings_the_goods_back_at_what_the_invoice
     assert checked['balanced'], [f['message'] for f in checked['findings']]
 
 
-def test_j1_a_memo_made_by_clone_on_the_invoice_does_the_same():
+def test_j1_a_memo_made_by_the_command_on_the_invoice_does_the_same():
     item = _j1_stock()
     invoice, sold = _sold(item, 4)
     _journalize(invoice)
     _the_average_moves(item)
-    memo = _memo_by_clone(invoice)
+    memo = _memo_of(invoice)
     line = memo.lines.get()
-    assert line.refs['cloned_from']['invoice_line_id'] == sold.pk
+    assert line.refs['credits'] == {'invoice_id': invoice.pk, 'invoice_line_id': sold.pk}
     _journalize(memo)
     assert (_gl(INVENTORY, invoice), _gl(INVENTORY, memo)) == (-19.08, 19.08)
     assert (_gl(INVENTORY), _gl(COGS)) == (0.0, 0.0) and _books_agree() == 0.0
@@ -162,13 +170,31 @@ def test_a_part_credit_takes_each_layers_part_in_proportion_and_the_last_takes_t
     invoice, sold = _sold(item, 4)
     _journalize(invoice)
     assert _gl(COGS, invoice) == 23.0
-    first = _memo_by_clone(invoice, -2)
+    first = _entered(invoice, sold, item, -2)
     assert sorted((e['unit_cost'], e['qty']) for e in _returns(first)) == [(5.0, -0.5), (6.0, -1.5)]
     _journalize(first)
     assert _gl(COGS, first) == -11.5
-    second = _memo_by_clone(invoice, -2)
+    second = _memo_of(invoice)              # the command credits what is left: the other 2
+    assert second.lines.get().quantity['active'] == -2
     _journalize(second)
     assert _gl(COGS, second) == -11.5
+    assert (_gl(INVENTORY, invoice, first, second), _gl(COGS)) == (0.0, 0.0) and _books_agree() == 0.0
+    assert _on_hand(item) == 14 and _layer_value(item) == 113.0
+
+
+def test_a_memo_made_for_all_and_typed_down_then_a_second_for_the_rest_bring_back_what_went_out():
+    """The command's memo is for all 4; the person types 2. What it keeps back is the memo's own layers, last in first
+    out, not half of each (as test_a_memo_made_smaller...): the second memo brings back the rest, and the two together
+    what the invoice took."""
+    item = _stocked(layers=((1, '5.00'), (3, '6.00'), (10, '9.00')))[0]
+    invoice, _sold_line = _sold(item, 4)
+    _journalize(invoice)
+    first = _memo_of(invoice, -2)
+    _journalize(first)
+    second = _memo_of(invoice)
+    assert second.lines.get().quantity['active'] == -2
+    _journalize(second)
+    assert round(_gl(COGS, first) + _gl(COGS, second), 2) == -23.0
     assert (_gl(INVENTORY, invoice, first, second), _gl(COGS)) == (0.0, 0.0) and _books_agree() == 0.0
     assert _on_hand(item) == 14 and _layer_value(item) == 113.0
 
@@ -179,7 +205,7 @@ def test_what_was_never_sold_comes_back_at_the_average():
     invoice, _sold_line = _sold(item, 4)
     _journalize(invoice)
     item.refresh_from_db()
-    memo = _memo_by_clone(invoice, -6)
+    memo = _memo_of(invoice, -6)
     parts = sorted((e['qty'], e['unit_cost'], bool(e.get('credit'))) for e in _returns(memo))
     assert parts == [(-4.0, 4.77, True), (-2.0, 4.77, False)]
     assert _on_hand(item) == 12
@@ -190,10 +216,13 @@ def test_a_second_memo_does_not_bring_the_same_goods_back_at_the_invoices_cost_t
     invoice, _sold_line = _sold(item, 4)
     _journalize(invoice)
     _the_average_moves(item)
-    [first] = _returns(_memo_by_clone(invoice))
+    invoice, sold = invoice, _sold_line
+    [first] = _returns(_memo_of(invoice))
     assert first['credit'] and first['unit_cost'] == 4.77
-    [back] = _returns(_memo_by_clone(invoice))
-    assert not back.get('credit') and back['unit_cost'] != 4.77     # nothing of that invoice line is still out
+    # The command makes no second memo of an invoice credited in full (test_the_credit_memo_of_an_invoice.py). One
+    # entered naming the same line brings its goods back at the average: nothing of that line is still out.
+    [back] = _returns(_entered(invoice, sold, item, -4))
+    assert not back.get('credit') and back['unit_cost'] != 4.77
 
 
 def test_a_memo_made_smaller_takes_its_own_return_back_and_the_credit_with_it():
@@ -201,7 +230,7 @@ def test_a_memo_made_smaller_takes_its_own_return_back_and_the_credit_with_it():
     from apps.products.services.inventory.inventory_layers import taken_out
     item = _j1_stock()
     invoice, sold = _sold(item, 4)
-    memo = _memo_by_clone(invoice)
+    memo = _memo_of(invoice)
     assert taken_out([sold.pk]) == []
     _set(memo.lines.get(), -1)
     assert [(p['qty'], p['unit_cost']) for p in taken_out([sold.pk])] == [(Decimal('3'), Decimal('4.77'))]
@@ -221,10 +250,7 @@ def test_sold_short_and_still_short_the_memo_brings_back_what_the_invoice_posted
     assert _gl(COGS, invoice) == 50.0
     item.cost = {**item.cost, 'avg': 14.0}                       # the average has moved since
     item.save()
-    # The memo's line entered negative, naming the line it credits (a copy made by Clone sells again until its
-    # quantity is changed, which for goods not on the shelf opens a shortage of its own).
-    memo = _invoice(terms='N30')
-    _line(memo, item, -5, refs={'cloned_from': {'invoice_line_id': sold.pk}})
+    memo = _memo_of(invoice)        # made negative from the start, so it opens no shortage of its own
     assert [(e['qty'], e['unit_cost']) for e in _returns(memo)] == [(-5.0, 10.0)]
     _journalize(memo)
     assert (_gl(COGS, invoice, memo), _gl(INVENTORY, invoice, memo)) == (0.0, 0.0)
@@ -239,7 +265,7 @@ def test_sold_short_and_filled_after_it_posted_the_memo_brings_back_what_was_lef
     _journalize(invoice)
     _run('journalize', 'receipt', _receive(item, 5, 12.0).pk)
     assert (_gl(COGS), _gl(INVENTORY)) == (60.0, 0.0)
-    memo = _memo_by_clone(invoice)
+    memo = _memo_of(invoice)
     _journalize(memo)
     assert (_gl(COGS, invoice, memo), _gl(INVENTORY, invoice, memo)) == (0.0, 0.0)
     assert (_gl(COGS), _gl(INVENTORY)) == (10.0, 50.0)          # the receipt's difference is the receipt's
@@ -254,7 +280,7 @@ def test_sold_short_and_filled_before_it_posted_the_memo_brings_back_what_the_re
     _run('journalize', 'receipt', _receive(item, 5, 12.0).pk)
     _journalize(invoice)
     assert (_gl(COGS), _gl(INVENTORY), _gl(COGS, invoice)) == (60.0, 0.0, 0.0)
-    memo = _memo_by_clone(invoice)
+    memo = _memo_of(invoice)
     _journalize(memo)
     assert (_gl(COGS), _gl(INVENTORY)) == (0.0, 60.0)
     assert _books_agree() == 60.0 and _layer_value(item) == 60.0
@@ -275,9 +301,9 @@ def test_the_shortage_a_document_posts_is_the_sum_of_its_parts():
     assert cost == Decimal('50') and left_to_the_document([deficit.pk]) == {deficit.pk: Decimal('20')}
 
 
-# ── the copy names its lines whoever makes it ──
+# ── the memo names its lines whoever makes it ──
 
-def test_a_copy_made_by_sales_names_the_invoice_line_too(shipped_access):
+def test_a_memo_made_by_sales_names_the_invoice_line_too(shipped_access):
     """The server's own note, so a role whose list would not write it still gets it."""
     from apps.transactions.models import Invoice
     from tests.command_roles import login
@@ -286,8 +312,8 @@ def test_a_copy_made_by_sales_names_the_invoice_line_too(shipped_access):
     Invoice.objects.filter(pk=invoice.pk).update(security_level=1)
     type(sold).objects.filter(pk=sold.pk).update(security_level=1)
     person, _client = login('sales')
-    out = run_command(Actor(user=person), 'clone', 'invoice', invoice.pk, {})
-    assert Invoice.objects.get(pk=out['clone_id']).lines.get().refs['cloned_from']['invoice_line_id'] == sold.pk
+    out = run_command(Actor(user=person), 'credit_memo', 'invoice', invoice.pk, {})
+    assert Invoice.objects.get(pk=out['invoice_id']).lines.get().refs['credits']['invoice_line_id'] == sold.pk
 
 
 from tests.command_roles import shipped_access  # noqa: E402,F401  (a fixture)

@@ -41,12 +41,16 @@ price and cost typed on it: the server has nothing to work them out from.
 
 What a copy does not take from its source: id, uuid, ida, dates the server stamps, version, journal
 mark, parent link, totals (the save computes them), its events (cash applied and the like), commission
-accrual and amounts (an invoice's copy takes each line's reps and
-rates, and its save works the amounts out), applied cash, the tag of the bundle it
+accrual, applied cash, the tag of the bundle it
 was loaded from (refs.demo_source), and the system's own metadata. A document's status is where its lifecycle starts ('planned', validate_status); any other
 model's is its first listed status. refs.cloned_from {model, id, ida} is
 written by the door. A copied invoice line of hours with time entries behind it starts at 0:
 those hours are the source's to bill, once (time_billing.refuse_hours_twice).
+
+A credit memo is not cloned, and a clone is not the way to one (Bill, 2026-12-30, Q897: "Credit memos should
+not be cloned. Credit memos should be created from their order or by hand."; and on the invoice, by
+invoice~credit_memo, transactions/services/credit_memo.py). A clone of an invoice is a new sale: its lines name
+no invoice line, and its commission is a new invoice's.
 """
 from __future__ import annotations
 
@@ -173,6 +177,7 @@ def _line_payload(line) -> Dict[str, Any]:
     values['tax'] = {k: v for k, v in (values.get('tax') or {}).items() if v not in (None, '', 0, 0.0)}
     refs = {k: v for k, v in without_bundle_tag(values.get('refs')).items() if v not in (None, '', [], {})}
     refs.pop('links', None)                           # derived by the line's own save (item, contact)
+    refs.pop('credits', None)                         # a copy credits no invoice line (credit_memo.CREDITS)
     source = refs.pop('source', None)
     if source:
         refs['cloned_from'] = source                   # a clone is standalone; its origin is history
@@ -185,26 +190,6 @@ def _line_payload(line) -> Dict[str, Any]:
         values['quantity'] = {k: v for k, v in quantity.items() if k not in QUANTITY_LEFT}
         values['quantity'].update(active=active, staged=active)
     return {k: v for k, v in values.items() if v not in (None, '', [], {})}
-
-
-def _name_the_lines_copied(actor, source, copy_of) -> None:
-    """Each line of an invoice's copy names the invoice line it is the copy of: refs.cloned_from.invoice_line_id.
-    Made negative, the copy is that invoice's credit memo, and its goods come back at the cost that line took them
-    out at (Bill, 2026-12-30, Q884; line_door.credited_lines). The server's own note, as the header's
-    refs.cloned_from is, so it passes the role's field list."""
-    from apps.core.services.door import Refused
-    from apps.core.services.save import save_record
-    theirs, ours = list(source.lines.order_by('line_number', 'pk')), list(copy_of.lines.order_by('line_number', 'pk'))
-    if len(theirs) != len(ours):
-        raise Refused(500, 'lines_changed', f'Nothing was made: the copy has {len(ours)} lines and invoice '
-                      f'{source.ida or source.pk} has {len(theirs)}, so its lines cannot be named one for one.')
-    lines = []
-    for line, made in zip(theirs, ours):
-        refs = dict(made.refs) if isinstance(made.refs, dict) else {}
-        origin = refs.get('cloned_from') if isinstance(refs.get('cloned_from'), dict) else {}
-        lines.append({'id': made.pk, 'refs': {**refs, 'cloned_from': {**origin, 'invoice_line_id': line.pk}}})
-    if lines:
-        save_record(actor, {'id': copy_of.pk}, model_key='invoice', server_set={'lines': lines})
 
 
 def _leave_hours(sources: list, lines: list) -> Dict[int, tuple]:
@@ -340,6 +325,13 @@ def clone(actor, model_key: str, source, include_children: bool = True,
     from apps.core.services.save import save_record
     model_cls = type(source)
     behaviour = behaviour_for(model_key)
+    if model_key == 'invoice':
+        from apps.transactions.services.credit_memo import HOW
+        from apps.transactions.services.pricing.commission_compute import is_credit_memo
+        if is_credit_memo(source):
+            raise Refused(409, 'credit_memo_not_cloned',
+                          f'Nothing was made: invoice {getattr(source, "ida", "") or source.pk} is a credit memo, and a '
+                          f'credit memo is not cloned. {HOW}', {'invoice': source.pk})
     values = _values(source, SKIP_FIELDS)
     _fresh_commission(values)
     if model_key in ENTERED:
@@ -420,11 +412,6 @@ def clone(actor, model_key: str, source, include_children: bool = True,
         if hours:
             said += _hold_hours(obj, hours)
         on_lines = _copy_line_comments(actor, model_key, sources, obj) if include_comments and lines else 0
-        if lines and model_key == 'invoice':
-            # Its lines' reps and rates as they stand on the source: the copy made negative is its credit memo (Q876).
-            from apps.transactions.services.pricing.commission_compute import copy_line_commission
-            copy_line_commission(actor, source, obj)
-            _name_the_lines_copied(actor, source, obj)
         repriced = [entry for m in said if isinstance(m, dict) for entry in m.get('repriced') or []]
         # Only a sell document's lines are priced again for the copy's customer (reprice.PRICED).
         from apps.transactions.services.reprice import PRICED, reprice_line

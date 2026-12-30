@@ -1,4 +1,4 @@
-"""Publish an item (the lead's decision, 2026-12-30; the owner has not ruled, so it is one small file).
+"""Publish an item (Bill, 2026-12-30, Q892: "yes"; one small file).
 
 A new item starts unpublished, at security_level 0: production and an admin see it, "so they can be properly
 organized before being released to general view" (Bill, 2026-12-30). The item form shows security_level read

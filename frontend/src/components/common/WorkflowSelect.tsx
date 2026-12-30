@@ -143,6 +143,9 @@ const said = (comments: unknown): boolean => !!comments && typeof comments === '
 export const hasComments = (r: { comments?: unknown; lines?: unknown } | null | undefined): boolean =>
   said(r?.comments) || (Array.isArray(r?.lines) && r.lines.some((line: { comments?: unknown } | null) => said(line?.comments)));
 
+/** A credit memo is an invoice whose total is below zero (the server's test: commission_compute.is_credit_memo). */
+export const isCreditMemo = (r: { totals?: { total?: unknown } } | null | undefined): boolean => Number(r?.totals?.total) < 0;
+
 /** Workflow, Clone on a document (Bill, 2026-12-30, Q885 and Q891): the person is told what the copy's lines will
  *  be and asked whether the comments go along; the server does as answered, the same for every role. The copy's
  *  header is a new document's for that customer (Bill, 2026-12-30: "in other respects is the sames as manually
@@ -229,7 +232,15 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     // Its packages, on its order's packing screen: where a tracking number is corrected.
     { key: 'packages', label: 'Packages', saveFirst: true, when: (r) => r?.parent_model === 'order' && !!r?.parent_id,
       opens: (r) => `${PageRoutes.packing}?order=${r.parent_id}` },
-    { key: 'clone_record', label: 'Clone', ...cloneOf('invoice') },
+    // invoice~credit_memo (Bill, 2026-12-30, Q897: "yes on the invoice"): the memo keeps this invoice's prices and
+    // discounts and negates its quantities. Not offered on a credit memo, which the server refuses to credit or to clone.
+    { key: 'credit_memo', label: 'Credit Memo', command: 'credit_memo', needs: ['invoice', 'create'], saveFirst: true,
+      when: (r) => !isCreditMemo(r),
+      confirm: 'Make a credit memo for this invoice? It is a new invoice at status planned with the same lines at negative '
+        + 'quantities, at the prices and discounts this invoice charged. Check its quantities, then release and journalize it.',
+      done: (result) => `Credit memo ${result?.invoice_ida || `#${result?.invoice_id}`} made: this is it`,
+      params: () => ({}) },
+    { key: 'clone_record', label: 'Clone', when: (r) => !isCreditMemo(r), ...cloneOf('invoice') },
     ...lockAndUnlock('invoice'),
     unjournalize('invoice'),
   ],
@@ -327,7 +338,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
   ],
   item: [
     // An item starts unpublished, at security_level 0, seen by production and an admin; this releases it to
-    // everyone whose role reads items (item~publish; the lead's decision, 2026-12-30). The form shows the level read only.
+    // everyone whose role reads items (item~publish; Bill, 2026-12-30, Q892: "yes"). The form shows the level read only.
     { key: 'publish', label: 'Publish', command: 'publish', saveFirst: true, reload: true,
       when: (r, user) => Number(r?.security_level) === 0 && isPublisherLogin(user),
       confirm: 'Publish this item? Until now only production and an admin see it. Published, everyone whose role '

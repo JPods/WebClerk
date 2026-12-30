@@ -17,7 +17,7 @@ EMPLOYEE_LEVEL = 4
 #: be viewable by production and admin"). Who reads an unpublished record is said once, where read access is
 #: decided: access.level_q. Publishing is raising the level above 0.
 UNPUBLISHED_LEVEL = 0
-#: What Workflow, Publish raises an item to (item~publish; the lead's decision, 2026-12-30, the owner has not ruled):
+#: What Workflow, Publish raises an item to (item~publish; Bill, 2026-12-30, Q892: "yes"):
 #: the level every published item of the shipped demonstration data carries, 1. Every employee reads it, and so
 #: does whoever the catalogue is for: a rep, a vendor, a customer, the visitor (Bill, 2026-12-30: "released to
 #: general view"). An item for employees only is raised to EMPLOYEE_LEVEL by a save instead.

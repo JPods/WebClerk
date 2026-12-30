@@ -2,7 +2,7 @@
 
 Bill, 2026-12-30: "Items that are not published can be seen in the item.list by admin and production. They cannot
 be seen by others until published. ... the purpose of unpublished items is so they can be properly organized before
-being released to general view." The command is the lead's decision on a guess; the owner has not ruled on it.
+being released to general view." The command is ruled: Bill, 2026-12-30, Q892, "yes".
 """
 import pytest
 
