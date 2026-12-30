@@ -94,3 +94,37 @@ def test_the_old_inline_source_marker_is_dropped():
     assert 'price_level' in changes and 'priority' not in changes
     assert config['behaviors']['price_level'] == {'type': 'select', 'label': 'price level'}
     assert config['behaviors']['priority'] == {'type': 'select', 'label': 'priority'}
+
+
+@pytest.mark.django_db
+def test_an_installed_workorder_line_gains_the_adjustment_behavior_once_and_keeps_its_own():
+    """transactions 0096: the packages lacked it, so installed databases do; a company's own entry stays."""
+    import copy
+    import subprocess
+    from importlib import import_module
+    from django.apps import apps
+    from apps.core.models import Setting
+    migration = import_module('apps.transactions.migrations.0096_adjustment_is_a_workorder_line_behavior')
+    assert migration.BEHAVIOR == get_field_behaviors('workorder_line')['adjustment']
+    shown = subprocess.run(['git', 'show', '476d3ff9:backend/init-bundle.json'], cwd=ROOT, capture_output=True)
+    if shown.returncode:
+        pytest.skip('no git history here to read the package as it was')
+    [previous] = [s for s in json.loads(shown.stdout)['settings']
+                  if s.get('purpose') == 'wc:model' and s.get('parent_model') == 'workorder_line']
+    assert 'adjustment' not in previous['config']['behaviors']
+
+    def install(config):
+        Setting.objects.filter(purpose='wc:model', parent_model='workorder_line').delete()
+        return Setting.authorized_create(name='workorder_line definition', parent_model='workorder_line',
+                                         purpose='wc:model', scope='system', config=copy.deepcopy(config))
+    row = install(previous['config'])
+    for _ in range(2):
+        migration.add(apps, None)
+        row.refresh_from_db()
+        assert row.config == {**previous['config'], 'behaviors': {**previous['config']['behaviors'], 'adjustment': migration.BEHAVIOR}}
+        assert refreshed('workorder_line', row.config)[1] == []
+    for theirs in ({'behaviors': {'adjustment': {'type': 'textarea', 'label': 'count notes'}}}, {'mine': 1}, {'behaviors': []}):
+        row = install(theirs)
+        migration.add(apps, None)
+        row.refresh_from_db()
+        assert row.config == theirs

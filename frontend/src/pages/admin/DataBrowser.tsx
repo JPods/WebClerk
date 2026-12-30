@@ -10,6 +10,7 @@ import { useDispatch } from 'react-redux';
 import { showToast } from '../../store/slices/toastSlice';
 import { ADJUSTMENT_LIST, askWithBom, downloadAdjustmentList } from './adjustmentList';
 import { answerText, emailDocuments, question } from './emailDocuments';
+import { labelsOf, onSelection } from './onSelection';
 import { pickedOne, readPrintedList } from './printedList';
 import { useDataBrowser, numId, toFieldNames, type FieldSpec } from '../../hooks/useDataBrowser';
 import { getDetailViewPref, isStaffUser, type DetailViewPref } from '../../layout/MacTopBar';
@@ -263,6 +264,14 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   const [editInList, setEditInList] = useState(false);
   useEffect(() => { setEditInList(false); }, [db.selectedModel]);
   const dispatch = useDispatch();
+  // Apply to Selection: one value on one field of each selected row. A row the server refuses (a journalized
+  // invoice set to void) is listed with its sentence; the others are changed.
+  const applyToSelection = async (field: string, value: unknown, shown: string) => {
+    const { saveRecord: sr } = await import('@/api/wcapi');
+    await onSelection(Array.from(db.selectedRowIds), labelsOf(db.records), 'changed',
+      (rid) => sr(db.selectedModel, { id: rid, [field]: value }), (toast) => dispatch(showToast(toast)), `${field} = ${shown}`);
+    db.fetchRecords();
+  };
   // Edits dropped when the open form moves to another row, kept for Undo (Bill, 2026-10-31):
   // no prompt in the way, nothing lost by accident.
   const detailDraftRef = useRef<DraftGetter | null>(null);
@@ -767,26 +776,13 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                   if (!fieldName) return;
                   const fieldValue = prompt(`New value for "${fieldName}" on ${db.selectedRowIds.size} records:`);
                   if (fieldValue === null) return;
-                  const ids = Array.from(db.selectedRowIds);
-                  const { saveRecord: sr } = await import('@/api/wcapi');
-                  let updated = 0;
-                  for (const rid of ids) {
-                    try { await sr(db.selectedModel, { id: rid, [fieldName]: fieldValue }); updated++; } catch (e) { console.error(e); }
-                  }
-                  db.fetchRecords();
-                  console.log(`Updated ${updated}/${ids.length}: ${fieldName} = ${fieldValue}`);
+                  await applyToSelection(fieldName, fieldValue, fieldValue);
                   return;
                 }
 
-                const ids = Array.from(db.selectedRowIds);
-                if (!confirm(`Set ${field} = "${labelOfValue(selectOptionsOf(db.fieldBehaviors[field]), newValue)}" on ${ids.length} selected records?`)) return;
-                const { saveRecord: sr } = await import('@/api/wcapi');
-                let updated = 0;
-                for (const rid of ids) {
-                  try { await sr(db.selectedModel, { id: rid, [field]: newValue }); updated++; } catch (e) { console.error(e); }
-                }
-                db.fetchRecords();
-                console.log(`Updated ${updated}/${ids.length}: ${field} = ${newValue}`);
+                const shown = labelOfValue(selectOptionsOf(db.fieldBehaviors[field]), newValue);
+                if (!confirm(`Set ${field} = "${shown}" on ${db.selectedRowIds.size} selected records?`)) return;
+                await applyToSelection(field, newValue, shown);
               }}
             >
               <option value="">Apply to {db.selectedRowIds.size}...</option>
@@ -822,15 +818,12 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
               && confirm(`Delete ${n} selected ${db.modelLabel} records?`)
               && confirm(`CONFIRM: Permanently delete ${n} records. This cannot be undone.`)) {
               const { deleteRecord: dr } = await import('@/api/wcapi');
-              let deleted = 0;
-              for (const rid of ids) {
-                try { await dr(db.selectedModel, rid); deleted++; } catch (e) { console.error(`Failed to delete ${rid}:`, e); }
-              }
+              // How many went, and each one the server refused with its own sentence (a journalized invoice says how it is reversed).
+              await onSelection(ids, labelsOf(db.records), 'deleted', (rid) => dr(db.selectedModel, rid), (toast) => dispatch(showToast(toast)));
               db.setSelectedRowIds(new Set());
               db.setSelectedId(null);
               db.setSelectedRecord(null);
               db.fetchRecords();
-              console.log(`Deleted ${deleted}/${n} records`);
             }
           }} />}
           <span className="db-separator">|</span>

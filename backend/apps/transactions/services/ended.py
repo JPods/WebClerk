@@ -45,9 +45,9 @@ KINDS = (*MOVES, *COMMITS, 'cash')
 UNDONE_LINES = ('build', 'consume', 'scrap', 'count', 'adjust')
 UNDONE = 'undone'
 #: Cash whose money is in doubt or on its way: the command that settles it comes first.
-UNSETTLED = {'processing': 'its card is being charged: wait for the answer, or settle it (Settle Charge)',
-             'charge-unknown': 'nobody knows yet whether its card was charged: find out, then Settle Charge',
-             'refund-unknown': 'nobody knows yet whether its refund went through: find out, then Settle Refund'}
+UNSETTLED = {'processing': 'its card is being charged: wait for the answer, or settle it (Workflow, Settle charge)',
+             'charge-unknown': 'nobody knows yet whether its card was charged: find out, then Workflow, Settle charge',
+             'refund-unknown': 'nobody knows yet whether its refund went through: find out, then Workflow, Settle refund'}
 
 
 def is_ended(document) -> bool:
@@ -170,6 +170,23 @@ def refuse_what_cannot_go_back(document, status: str) -> None:
         _application_that_stays(document, application, status)
     if kind == 'invoice':
         _charge_in_flight(document, status)
+        _label_that_stands(document, status)
+
+
+def _label_that_stands(invoice, status: str) -> None:
+    """A package of the invoice has a carrier label that was bought and still stands: the carrier was paid to move it. Refused
+    until the label is voided or removed (Bill, Q872: "reject and coach until the label has been removed or voided"). One marked
+    shipped with no label bought is not asked about."""
+    from apps.transactions.services import reversal
+    from apps.transactions.services.fulfillment import packages
+    for package in packages.standing(invoice_id=invoice.pk):
+        if packages.label_stands(package):
+            label = package.label or {}
+            named = ' '.join(str(part) for part in (label.get('carrier') or package.carrier, package.tracking or label.get('tracking')) if part)
+            _stop(invoice, status, f'package {package.ida or package.pk} has a carrier label{f" ({named})" if named else ""} that is '
+                                   f'{label.get("state")} and still stands, so the carrier is still paid to move it. Void the label '
+                                   f'first, or remove it from the package; then this invoice can be '
+                                   f'{reversal.ACT.get(status) or f"set to {status}"}.', package_id=package.pk)
 
 
 def _opening(workorder) -> bool:
@@ -229,12 +246,9 @@ def _line_that_stays(document, line) -> str:
                 if line.events else '')
     put = {}
     if kind == 'receipt':
-        moved_on = line_serials.stuck(line, 'receipt_line') if _number(line.quantity) > 0 else []
+        moved_on = line_serials.stuck_says(line, 'receipt_line') if _number(line.quantity) > 0 else ''
         if moved_on:
-            units = ', '.join(f'{unit.serial_ida} ({unit.status})' for unit in moved_on)
-            return (f'serial number{"s" if len(moved_on) > 1 else ""} {units} moved on after this receipt received '
-                    f'{"them" if len(moved_on) > 1 else "it"}, so {"they" if len(moved_on) > 1 else "it"} cannot be taken off it. Keep this '
-                    f'receipt, and correct the stock with an inventory adjustment (a count workorder).')
+            return moved_on
         restated = inventory_adjustment.gave_new_cost(line) if _number(line.quantity) > 0 else ''
         if restated:
             return restated
@@ -295,12 +309,13 @@ def _charge_in_flight(invoice, status: str) -> None:
 
 def _cash_that_stays(cash, status: str) -> None:
     """Card money that moved is not undone by a word."""
+    from apps.transactions.services import reversal
     if cash.status in UNSETTLED:
         _stop(cash, status, f'{UNSETTLED[cash.status]}.')
     if (cash.metadata or {}).get('refunds'):
         _stop(cash, status, 'part or all of it was refunded, so it stays as the record of that. Refund what is left.')
-    if cash.gateway and cash.gateway != 'manual' and cash.holds_money and cash.amount:
-        _stop(cash, status, 'its card was charged. Refund it (Refund): that sends the money back and takes it off what it paid.')
+    if reversal.by_card(cash) and cash.holds_money and cash.amount:
+        _stop(cash, status, 'its card was charged. Refund it (Workflow, Refund card): that sends the money back and takes it off what it paid.')
     if cash.reconciled:
         _stop(cash, status, 'it is reconciled: the bank has it. Take it off the reconciliation first.')
 
@@ -409,7 +424,9 @@ def _release(document) -> None:
         ticked.append(line.pk)
     if ticked:
         document.refresh_from_db()
-        document.metadata = {**(document.metadata or {}), 'ended': {'lines': ticked}}
+        # Added to what an earlier save of the ended document ticked (a line added since), not in its place.
+        before = ((document.metadata or {}).get('ended') or {}).get('lines') or []
+        document.metadata = {**(document.metadata or {}), 'ended': {'lines': sorted({*before, *ticked})}}
         document.save(update_fields=['metadata', 'dt_modified', 'version'])
 
 

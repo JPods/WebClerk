@@ -8,7 +8,8 @@
  *     lines (a change with its reason). They move stock as they save; a recount posts the
  *     difference; a line that has moved stock is the record and is not deleted.
  *   an inventory adjustment — a count workorder of restate lines (what each item should be, and why): shown by the
- *     workorder's own form, layout.form.adjustment, in DbForm. Nothing moves until Complete (Q847).
+ *     workorder's own form, layout.form.adjustment, in DbForm. Nothing moves until Complete (Q847). The record says
+ *     it is one (utils/formOfRecord); started here, it opens at its own address, /workorder/<id>.
  *   production workorder — build (+), consume (−), scrap (−). Nothing moves until Complete, which
  *     builds deepest first and costs the made item from the layers its parts consumed. Expand fills
  *     the lines from the BOM, one level (editable) or the full BOM (locked from hand edits). One
@@ -20,8 +21,10 @@ import { useParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { getRecord, getRecords, searchItems } from '@/api/wcapi';
 import {
-  completeWorkorder, createWorkorder, expandWorkorder, lineBody, savedNotes, saveWorkorderLines,
+  completeWorkorder, createWorkorder, expandWorkorder, lineBody, savedNotes, saveWorkorderLines, startAdjustment,
 } from '@/api/workorderApi';
+import { useStartAdjustment } from '@/hooks/useStartAdjustment';
+import { formOfRecord } from '@/utils/formOfRecord';
 import { showToast } from '@/store/slices/toastSlice';
 import type { DbFormProps } from '@/components/common/DbForm';
 
@@ -92,7 +95,7 @@ export default function WorkOrderWindow(props: DbFormProps) {
   const [found, setFound] = useState<any[]>([]);
   const latestSearch = useRef('');
   const [busy, setBusy] = useState(false);
-  const [adjusting, setAdjusting] = useState(false);
+  const openAdjustment = useStartAdjustment();
 
   const kind: Kind = wo?.kind === 'count' ? 'count' : 'production';
   const complete = wo?.status === 'complete';
@@ -107,8 +110,9 @@ export default function WorkOrderWindow(props: DbFormProps) {
   const load = useCallback(async () => {
     if (!woId) return;
     const res: any = await getRecord('workorder', woId);
-    setWo(res?.record || res);
     const got: any = await getRecords('workorder_line', { workorder_id: woId, limit: 500, order_by: 'line_number' });
+    // Together: which window this is depends on both (formOfRecord).
+    setWo(res?.record || res);
     setLines((got?.results || got?.records || []) as SavedLine[]);
     setRows([]);
     setRecount({});
@@ -131,6 +135,13 @@ export default function WorkOrderWindow(props: DbFormProps) {
     try { await saveWorkorderLines(woId, k, []); await load(); done = true; } catch (e) { fail(e); }
     setBusy(false);
     return done;
+  };
+  // An inventory adjustment: a new one opens at its own address; an empty workorder becomes one where it is.
+  const adjust = async (existing: boolean) => {
+    setBusy(true);
+    if (!existing) await openAdjustment();
+    else { try { await startAdjustment(woId); await load(); } catch (e) { fail(e); } }
+    setBusy(false);
   };
 
   // ── adding lines ────────────────────────────────────────────────────────────────────────
@@ -240,20 +251,21 @@ export default function WorkOrderWindow(props: DbFormProps) {
           the dollars by account before anything moves. A build makes an item from its parts.</p>
         <div className="flex gap-2">
           <button className={btn} disabled={busy} onClick={() => start('count')}>Count / adjust stock</button>
-          <button className={btn} disabled={busy} onClick={async () => setAdjusting(await start('count'))}>Inventory adjustment</button>
+          <button className={btn} disabled={busy} onClick={() => adjust(false)}>Inventory adjustment</button>
           <button className={btn} disabled={busy} onClick={() => start('production')}>Build an item</button>
         </div>
       </div>
     );
   }
-  if (adjusting || lines.some((l) => l.line_type === 'restate')) {
+  if (!wo) return <div className="p-4 db-text-dim">Loading…</div>;
+  const ownForm = formOfRecord('workorder', { ...wo, lines });
+  if (ownForm) {
     return (
       <React.Suspense fallback={<div className="p-4 db-text-dim">Loading…</div>}>
-        <DbForm {...props} modelName="workorder" recordId={woId} formName="adjustment" />
+        <DbForm {...props} modelName="workorder" recordId={woId} formName={ownForm} />
       </React.Suspense>
     );
   }
-  if (!wo) return <div className="p-4 db-text-dim">Loading…</div>;
 
   const editable = !complete && !(kind === 'production' && fullBom);
   const empty = lines.length === 0 && rows.length === 0 && !complete;
@@ -268,7 +280,7 @@ export default function WorkOrderWindow(props: DbFormProps) {
         {empty && (
           <span className="flex gap-1 text-xs">
             <button className={btn} disabled={busy || kind === 'count'} onClick={() => choose('count')}>Make it a count</button>
-            <button className={btn} disabled={busy} onClick={async () => setAdjusting(kind === 'count' || await choose('count'))}>Make it an inventory adjustment</button>
+            <button className={btn} disabled={busy} onClick={() => adjust(true)}>Make it an inventory adjustment</button>
             <button className={btn} disabled={busy || kind === 'production'} onClick={() => choose('production')}>Make it a build</button>
           </span>
         )}

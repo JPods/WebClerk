@@ -43,7 +43,10 @@ GONE = ('void', 'delete', 'canceled')
 #: for a purchase or workorder at one.
 NEGATING = frozenset({*GONE, 'cancelled', 'voided', 'deleted', 'rejected', 'declined'})
 #: COMPLETING: it finished normally, and it still stands. Allowed on a purchase, receipt or workorder with its goods in.
-COMPLETING = frozenset({'complete', 'completed', 'closed', 'archived', 'expired', 'inactive'})
+#: FINISHED: of those, the words that say the work was done. A workorder at one carries nothing in WIP any more: what is
+#: left there posts as its cost variance (Bill, Q874: closed and completed as well as complete; accounts/services/journalize.py).
+FINISHED = frozenset({'complete', 'completed', 'closed'})
+COMPLETING = frozenset({*FINISHED, 'archived', 'expired', 'inactive'})
 #: The figures of open documents ask _CLOSED below, where a word no shipped list has is an ordinary one (Bill, Q831).
 
 #: The special statuses that end a document. One in any other status is open: blank, new, planned, on-hold, a word

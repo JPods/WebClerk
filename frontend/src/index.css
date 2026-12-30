@@ -1158,3 +1158,6 @@ button.wc-portal-card:hover { border-color: var(--wc-accent, #2563eb); }
 .wc-num { display: block; text-align: right; font-variant-numeric: tabular-nums; }
 th.wc-num, td.wc-num { display: table-cell; }
 .wc-portal-table th.wc-num { text-align: right; }
+/* A toast that lists records (Delete Selected: each refused record and the server's sentence) reads one to a line,
+   and a long list scrolls inside the toast. */
+.wc-toast-message { white-space: pre-line; display: inline-block; max-height: 60vh; overflow-y: auto; vertical-align: top; }

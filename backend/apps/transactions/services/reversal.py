@@ -79,6 +79,11 @@ def _moved_stock(workorder) -> bool:
             or InventoryMovement.objects.filter(parent_model='workorder', parent_id=workorder.pk).exists())
 
 
+def by_card(cash) -> bool:
+    """A card processor took this payment, so Refund card is what sends it back. The one test of it for a message."""
+    return bool(cash.gateway) and cash.gateway != 'manual'
+
+
 def _name(document) -> str:
     return f'{document._meta.model_name.capitalize()} {document.ida or document.pk}'
 
@@ -100,9 +105,17 @@ def _posted(document) -> Optional[str]:
                 'a credit memo, a new invoice with the same lines at negative quantities, each for the same order line')
         return f'{is_so}make {memo}, and journalize that. If it was journalized by mistake: {_UNJOURNALIZE}.'
     if kind == 'cash':
-        return (f'{is_so}take it off what it paid (Unapply), and if the money goes back, refund it (Refund). If it was journalized by '
+        # Refund card is offered for a card payment only; a check or cash is given back by a cash the other way.
+        back = ('refund it (Workflow, Refund card)' if by_card(document) else
+                'record a reversing cash: a new cash for the same amount the other way (Enter Cash)')
+        return (f'{is_so}take it off what it paid (Unapply), and if the money goes back, {back}. If it was journalized by '
                 f'mistake: {_UNJOURNALIZE}.')
     return f'{is_so}{_UNJOURNALIZE}, and what it did goes back: its goods out of stock, and nothing owed for them.'
+
+
+def how_reversed(document) -> Optional[str]:
+    """The words above for another refusal of the same document (models/hard_delete.py: its delete, and its lines)."""
+    return _posted(document)
 
 
 def _goods_in(document) -> list:
@@ -155,7 +168,7 @@ def _invoiced(order) -> str:
     posted = sum(bool(i.dt_journaled) for i in live)
     how = (f' {posted} of them are journalized: unjournalize each, then void it.' if posted else ' Void each invoice first.')
     return (f'This order has {len(live)} invoice(s){f" ({named})" if named else ""}, so it cannot be canceled.{how} '
-            'To end an order that was partly invoiced, use order~complete.')
+            'To end an order that was partly invoiced, open the order and choose Workflow, Complete.')
 
 
 def standing(document) -> Optional[str]:

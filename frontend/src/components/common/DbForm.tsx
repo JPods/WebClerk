@@ -55,6 +55,7 @@ import PrimaryContactCard from '@/components/common/PrimaryContactCard';
 import CollapsiblePanel from '@/apps/common/components/CollapsiblePanel';
 import { isAdminLogin } from '@/utils/adminLogin';
 import { renderPanel } from './panelRegistry';
+import { formOfRecord } from '@/utils/formOfRecord';
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
 
 /** The values a receipt's Spread reads, as one string: charges, methods, and each line's quantity,
@@ -101,12 +102,6 @@ export interface DbFormProps {
   onNavigate?: (model: string, id: number) => void;
   [key: string]: unknown;   // a host's extra props (DataBrowser: modeProp, id, dataProp, hideBreadcrumb)
 }
-
-/** An inventory adjustment (a count workorder of restate lines) has a form of its own; every other record has its
- *  model's default. */
-export const formOfRecord = (modelName: string, record: any): string | undefined =>
-  modelName === 'workorder' && record?.kind === 'count' && (record.lines || []).some((l: any) => l.line_type === 'restate')
-    ? 'adjustment' : undefined;
 
 const badge = (tone: 'amber' | 'red' | 'slate', text: string, title?: string) => (
   <span title={title} className={`text-xs px-2 py-0.5 rounded-full ${
@@ -224,10 +219,10 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
   const currentTab = tabIds.includes(activeTab) ? activeTab : tabIds[0] || '';
   const tabLabel = (id: string) => tabs.find((t) => t.content === id)?.label ?? (id === '_link' ? '+ link' : id);
   const panelCtx = useMemo(() => ({
-    modelName, recordId, data: currentData, isEditing,
+    modelName, recordId, data: currentData, isEditing, hasChanges: form.hasChanges,
     onFieldChange: form.setField, onRefresh: form.fetchData, addTab, mayChecklist: form.mayChecklist,
     ensureWindow: (path: string, title: string) => windowManager.ensureWindow(path, title),
-  }), [modelName, recordId, currentData, isEditing, form.setField, form.fetchData, addTab, form.mayChecklist, windowManager]);
+  }), [modelName, recordId, currentData, isEditing, form.hasChanges, form.setField, form.fetchData, addTab, form.mayChecklist, windowManager]);
 
   const [showAddCash, setShowAddCash] = useState(false);
   const handleClose = () => {
@@ -471,7 +466,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
               );
             case 'panel':
               return (
-                <PanelSectionRenderer key={idx} section={section} data={currentData} isEditing={isEditing}
+                <PanelSectionRenderer key={idx} section={section} data={currentData} isEditing={isEditing} hasChanges={form.hasChanges}
                   modelName={modelName} onChange={form.setField} onRefresh={form.fetchData} loggedInUserName={loggedInUserName} />
               );
             case 'json_tree':

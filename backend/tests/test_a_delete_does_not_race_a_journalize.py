@@ -120,3 +120,42 @@ def test_one_gone_between_the_read_and_the_lock_is_not_found(admin, monkeypatch)
     with pytest.raises(Refused) as refused:
         delete_record(admin, 'cash', document.pk)
     assert (refused.value.status, refused.value.code) == (404, 'not_found')       # as a record that was never there
+
+
+def test_a_line_deleted_while_its_document_is_being_journalized_waits_and_is_refused(admin):  # noqa: F811
+    """Asked of the line as the document was (m16, item 3). It is not that race: a line has no delete of its own (the delete door
+    answers 405 line_through_document), it leaves in a save of its document, and the save door locks the document before it reads
+    a line (save.py, select_for_update). So the save waits for the journalize and is refused by what it wrote. No code changed."""
+    from apps.core.services.save import save_record
+    from apps.transactions.models import Invoice, InvoiceLine
+    invoice = _document('invoice', 'released')
+    line = InvoiceLine.objects.get(invoice=invoice)
+    with pytest.raises(Refused) as refused:
+        delete_record(admin, 'invoice_line', line.pk)
+    assert refused.value.code == 'line_through_document'
+    posted, failed = threading.Event(), []
+
+    def journalize():
+        try:
+            with transaction.atomic():
+                _post(admin, 'invoice', Invoice.objects.get(pk=invoice.pk))
+                posted.set()
+                time.sleep(2)               # the save is now waiting for the invoice
+        except BaseException as exc:  # noqa: BLE001
+            failed.append(exc)
+            posted.set()
+        finally:
+            connections.close_all()
+    other = threading.Thread(target=journalize)
+    other.start()
+    assert posted.wait(30) and not failed, failed
+    began = time.monotonic()
+    try:
+        with pytest.raises(ValueError) as refused:        # the line's own guard (hard_delete); over HTTP a 400 with these words
+            save_record(admin, {'id': invoice.pk, 'lines': [{'id': line.pk, '_delete': True}]}, model_key='invoice')
+    finally:
+        other.join()
+    assert not failed, failed
+    assert time.monotonic() - began > 1, 'the save did not wait for the journalize'
+    assert 'is journalized' in str(refused.value), refused.value
+    assert InvoiceLine.objects.filter(pk=line.pk).exists() and Invoice.objects.get(pk=invoice.pk).dt_journaled

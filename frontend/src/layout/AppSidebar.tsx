@@ -36,6 +36,7 @@ import {
 import { useSidebar } from "../context/SidebarContext";
 import { PageRoutes } from "@/routes/Routes";
 import { useWindowManager } from "../context/WindowManagerContext";
+import { useStartAdjustment } from "@/hooks/useStartAdjustment";
 import { getUI, setUI } from "@/utils/contactUI";
 import { useAppSelector } from "../store/hooks";
 
@@ -201,6 +202,7 @@ const AppSidebar: React.FC = () => {
     toggleVisibility,
   } = useSidebar();
   const { ensureWindow, activateWindow, activePath } = useWindowManager();
+  const startAdjustment = useStartAdjustment();
 
   // Read nav config from config.ui.navbar — portal users get a scoped model list
   const user = useAppSelector(s => s.auth.user);
@@ -218,7 +220,7 @@ const AppSidebar: React.FC = () => {
   // Every other model the server has is offered after those (Bill, 2026-12-14: "Still need to
   // show all models"): the server's list is the truth, this list is only the order of the first few.
   const [serverModels, setServerModels] = useState<string[]>([]);
-  const ALL_DASHBOARDS = ['dashboard', 'products', 'transactions', 'orgs', 'administration', 'alice', 'kanban', 'gantt', 'timesheet', 'databrowser', 'json', 'accounting', 'flight-simulator', 'defaults', 'journalize', 'period-close'];
+  const ALL_DASHBOARDS = ['dashboard', 'products', 'transactions', 'orgs', 'administration', 'alice', 'kanban', 'gantt', 'timesheet', 'databrowser', 'json', 'accounting', 'flight-simulator', 'defaults', 'journalize', 'period-close', 'adjust'];
   const pickerModels = useMemo(() => modelsToOffer(ALL_MODELS, serverModels, ALL_DASHBOARDS), [serverModels]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [editingSection, setEditingSection] = useState<'models' | 'dashboards' | null>(null);
@@ -316,6 +318,8 @@ const AppSidebar: React.FC = () => {
       activateWindow(dbPath);
       return;
     }
+    // "Inventory Adjustment" starts one and opens it in its own form, as Add does for any record.
+    if (path === ROUTE_MAP.adjust) { void startAdjustment(); return; }
     ensureWindow(path, title);
     activateWindow(path);
   };

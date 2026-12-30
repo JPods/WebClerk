@@ -34,6 +34,8 @@ interface PanelSectionRendererProps {
   section: PanelSection;
   data: any;
   isEditing: boolean;
+  /** The form holds unsaved edits (a panel whose command needs the saved record asks). */
+  hasChanges?: boolean;
   modelName: string;
   onChange: (field: string, value: unknown) => void;
   onRefresh: () => void;
@@ -41,7 +43,7 @@ interface PanelSectionRendererProps {
 }
 
 const PanelSectionRenderer: React.FC<PanelSectionRendererProps> = ({
-  section, data, isEditing, modelName, onChange, onRefresh,
+  section, data, isEditing, hasChanges, modelName, onChange, onRefresh,
 }) => {
   const windowManager = useWindowManager();
 
@@ -71,6 +73,7 @@ const PanelSectionRenderer: React.FC<PanelSectionRendererProps> = ({
     recordId: data?.id ?? 0,
     data,
     isEditing,
+    hasChanges,
     onFieldChange: onChange,
     onRefresh,
     ensureWindow: (path: string, title: string) => windowManager.ensureWindow(path, title),

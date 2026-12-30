@@ -139,6 +139,22 @@ def test_the_readmes_bundle_comes_in_open_and_complete_then_posts(client, django
     clean(a, b)
 
 
+def test_a_bundle_line_may_say_the_change_instead_of_the_new_quantity(client, django_user_model):
+    """The readme and the design offer either; the reference check took "change" for an id and refused the bundle."""
+    from apps.transactions.models import WorkOrder
+    a, b = _posted_stock((10, 4.0)), _posted_stock((10, 4.0))
+    [row] = _example(a, b)
+    row['lines'][0]['adjustment'] = {'change': -3}
+    bundle = _bundle([row])
+    _approved(client, django_user_model, bundle)
+    status, answer, body = _cmd(client, bundle, 'import')
+    assert status == 200 and answer['created'] == 1, body
+    wo = WorkOrder.objects.get(uuid=row['uuid'])
+    assert wo.lines.order_by('line_number').first().adjustment['change'] == -3
+    finish(wo)
+    assert _on_hand(a) == 7
+
+
 @pytest.mark.parametrize('change', [
     {'kind': 'production'}, {'kind': None}, {'status': 'complete'}, {'status': 'canceled'}, {'lines': []}, 'count', 'build'])
 def test_no_other_workorder_comes_in(change):

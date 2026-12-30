@@ -231,7 +231,7 @@ def _unwind(*, cash=None, target=None, reason: str) -> Dict[str, int]:
 
 # ── every change in cash is a Pending (Bill, Q557) ────────────────────
 
-def _record_cash_change(cash, event: str, was=(None, None)) -> None:
+def _record_cash_change(cash, event: str, was=(None, None), **more) -> None:
     """One finished Pending beside the cash it is about, in its transaction: what was recorded,
     corrected or deleted, and who did it. Records loaded from a file are history, not a change."""
     from apps.core.services.caused_by import importing
@@ -246,7 +246,13 @@ def _record_cash_change(cash, event: str, was=(None, None)) -> None:
         # record_id names the cash. changes has no cash_id: that is what an application says.
         changes={'event': event, 'amount': float(_d(cash.amount)), 'type': cash.type,
                  'amount_was': None if was[0] is None else float(_d(was[0])), 'type_was': was[1],
-                 'acted_by': actor.user_id if actor else None})
+                 'acted_by': actor.user_id if actor else None, **more})
+
+
+def record_refund(cash, cents: int, event_id: str) -> None:
+    """A refund the gateway made, as every other change in cash: one finished Pending per refund, applied to a document or not
+    (Bill, Q865). What it took off a document is said by that application's reversal; this says the money left the cash."""
+    _record_cash_change(cash, 'refunded', refund=cents / 100, gateway_event_id=event_id)
 
 
 def _before_cash_save(sender, instance, update_fields=None, **kwargs):

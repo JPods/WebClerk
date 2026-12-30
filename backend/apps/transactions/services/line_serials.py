@@ -22,7 +22,7 @@ carries a note that its units have no serial numbers yet.
 
 A unit leaves a line one way, `give_up`: taken off its list by the command, or all of them when the
 document ends and is not journalized (ended.py). What a document that ends does with its units is
-the three functions under "a line gives its units up", and nowhere else.
+the functions under "a line gives its units up", and nowhere else. A line that is deleted does the same (leave_with).
 """
 from __future__ import annotations
 
@@ -65,6 +65,31 @@ def stuck(line, model_key: str) -> list:
     if model_key != 'receipt_line':
         return []
     return [unit for unit in serials_of(line, model_key).order_by('serial_ida') if unit.status != 'received']
+
+
+def stuck_says(line, model_key: str) -> str:
+    """Why the line cannot give its units up, naming each, or ''. The words of a document that ends (ended.py) and of a line
+    that is deleted (hard_delete.py)."""
+    moved_on = stuck(line, model_key)
+    if not moved_on:
+        return ''
+    units, many = ', '.join(f'{unit.serial_ida} ({unit.status})' for unit in moved_on), len(moved_on) > 1
+    return (f'serial number{"s" if many else ""} {units} moved on after this receipt received {"them" if many else "it"}, so '
+            f'{"they" if many else "it"} cannot be taken off it. Keep this receipt, and correct the stock with an inventory '
+            f'adjustment (a count workorder).')
+
+
+def leave_with(line) -> None:
+    """A line that is deleted gives its units up first, as its document does when it ends: refused, naming them, if one cannot go."""
+    from apps.core.services.door import Refused
+    model_key = {'invoiceline': 'invoice_line', 'receiptline': 'receipt_line'}.get(line._meta.model_name)
+    if model_key is None or not line.pk:
+        return
+    why = stuck_says(line, model_key)
+    if why:
+        raise Refused(409, 'cannot_go_back', f'Line {line.line_number or line.pk} was not deleted, and nothing was changed: {why}',
+                      {'line_id': line.pk})
+    give_up(line, model_key)
 
 
 def give_up(line, model_key: str, units: Optional[list] = None) -> None:

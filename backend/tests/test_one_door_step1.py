@@ -57,7 +57,7 @@ def test_a_journalized_document_cannot_be_deleted_nor_its_lines():
     order, line = _order_with_line()
     _journalize(order)
     attempts = (
-        (order.delete, 'credit memo'),
+        (order.delete, 'journalized'),
         (line.delete, 'journalized'),
         (lambda: OrderLine.objects.filter(pk=line.pk).delete(), 'journalized'),   # queryset too
         (lambda: OrderLine.objects.create(order=order, item={'id': line.item_fk_id},

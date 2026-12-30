@@ -3,7 +3,7 @@
 
 Use this when what is on the shelf, or what it is worth, is not what WebClerk says. You list the items, say what each should be and why, see the dollars by account, and complete it.
 
-Start one from **Inventory Adjustment** in the side menu, or add a workorder and choose **Make it an inventory adjustment**. The older quantity-only page, Adjust Inventory, is gone.
+Start one from **Inventory Adjustment** in the side menu (add it to the menu from the menu's picker, under Dashboards): it makes the adjustment and opens it at its own address, `/workorder/<id>`. Or add a workorder and choose **Make it an inventory adjustment**. The older quantity-only page, Adjust Inventory, is gone.
 
 It is a workorder of kind `count` with `restate` lines. Nothing moves until it is completed.
 
@@ -68,5 +68,7 @@ The bundle holds one record for the adjustment:
      "adjustment": {"new_cost": 5, "reason": "New price from the vendor", "account": "5310-inventory_cost_variance"}}
   ]}]}
 ```
+
+A line's `adjustment` holds what the table above lists: `new_quantity` or `change` (not both), `new_cost`, `reason`, `account`.
 
 Every uuid of the record and its lines is a new one you make. A record sent again with the same uuids changes the adjustment while it is still open (planned, and not yet completed); it does not add a second one. Once the adjustment is held, locked, completed, closed, canceled or journalized, the record is refused and the status it has stays: send it with new uuids to make another adjustment. A workorder of any other kind or with any other line type is refused.

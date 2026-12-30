@@ -152,3 +152,16 @@ describe('A credit memo (Bill, 2026-12-20)', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('none are listed: Server error 500');
   });
 });
+
+// One word for one control (2026-12-29): the toolbar button that opens this dialog reads "Enter Cash"
+// (DetailToolbar), and the dialog was titled "Add cash".
+describe('the dialog is named as the button that opens it', () => {
+  it('an invoice: titled Enter Cash, saved with Add and apply', async () => {
+    const toolbar = (await import('@/components/common/DetailToolbar?raw')).default as string;
+    expect(toolbar).toMatch(/>\s*Enter Cash\s*<\/button>/);
+    render(<AddCashDialog isOpen onClose={() => {}} model="invoice" id={3} balance={50} customerId={9} />);
+    expect(screen.getByRole('heading', { name: 'Enter Cash' })).toBeTruthy();
+    expect(screen.queryByText('Add cash')).toBeNull();
+    expect(screen.getByText('Add and apply')).toBeTruthy();
+  });
+});

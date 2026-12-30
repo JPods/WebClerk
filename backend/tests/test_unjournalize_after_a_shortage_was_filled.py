@@ -21,7 +21,7 @@ from tests.test_stock_layers_follow_sales import _invoice, _line
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures('chart_of_accounts')]
 
-COGS, INVENTORY, WIP = '5000-cost_of_goods_sold', '1200-inventory', '1210-work_in_process'
+COGS, INVENTORY, WIP, VARIANCE = '5000-cost_of_goods_sold', '1200-inventory', '1210-work_in_process', '5310-inventory_cost_variance'
 WHY = {'reason': 'posted in the wrong period'}
 
 
@@ -148,13 +148,14 @@ def test_a_workorder_filled_then_unjournalized_posts_its_cost_again():
 
 
 def test_a_workorder_filled_at_another_cost_posts_what_it_posted_before():
-    """Received at 7.00: the receipt puts the difference, 20, into WIP, and the workorder posts its 50 again. (That 20
-    stays in WIP on a workorder already complete, with or without an unjournalize; it is not this test's matter.)"""
+    """Received at 7.00: the workorder is complete, so the difference, 20, is its cost variance and WIP holds nothing.
+    Unjournalized and journalized again the workorder posts its 50 again, and the check is clean at each step."""
     frame, wo = _built_short()
     _run('journalize', 'workorder', wo.pk)
     _run('journalize', 'receipt', _receive(frame, 10, 7.0).pk)
-    filled = (_gl(WIP), _gl(INVENTORY))
-    assert filled == (20.0, 50.0)
+    filled = (_gl(WIP), _gl(INVENTORY), _gl(VARIANCE))
+    assert filled == (0.0, 50.0, 20.0) and _inventory_agrees() == 50.0
     _run('unjournalize', 'workorder', wo.pk, WHY)
+    assert _inventory_agrees() == 50.0
     _run('journalize', 'workorder', wo.pk)
-    assert (_gl(WIP), _gl(INVENTORY)) == filled
+    assert (_gl(WIP), _gl(INVENTORY), _gl(VARIANCE)) == filled and _inventory_agrees() == 50.0

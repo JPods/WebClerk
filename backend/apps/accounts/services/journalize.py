@@ -551,10 +551,18 @@ def journalize_invoice(invoice_id: int) -> dict:
         posting_list.extend(commission_result.get('entries', []))
 
     result = {'created': created, 'postings': posting_list, 'invoice_ida': invoice.ida}
+    if not comm.get('reps') and Decimal(str((invoice.totals or {}).get('total') or 0)) < 0 and invoice.customer_id:
+        # A credit memo takes back the commission its own lines carry: it has no pointer to the invoice it credits.
+        from apps.transactions.services.pricing.commission_compute import get_customer_rep_ids
+        if any(get_customer_rep_ids(invoice.customer_id)):
+            result['messages'] = [
+                f'Credit memo {invoice.ida or invoice.pk} carries no commission, so no commission was taken back from '
+                f"this customer's rep. If the invoice it credits paid one: unjournalize this memo with the reason, run "
+                f'Populate Commission on it, and journalize it again.']
     if commission_result:
         result['commission_accrued'] = commission_result.get('total_accrued', 0)
         if commission_result.get('error'):
-            result['messages'] = [f"The commission was not posted: {commission_result['error']}. Once that is "
+            result['messages'] = result.get('messages', []) + [f"The commission was not posted: {commission_result['error']}. Once that is "
                                   f"corrected, unjournalize the invoice and journalize it again."]
     return result
 
@@ -833,6 +841,37 @@ def receipt_payable(lines) -> Decimal:
                 if float((l.quantity or {}).get('active') or 0) > 0), Decimal('0')).quantize(Decimal('0.01'))
 
 
+def _wip_is_closed(wo) -> bool:
+    """A production workorder that is finished (complete, completed or closed: validate_status.FINISHED) carries
+    nothing in WIP: what is left there is its cost variance."""
+    from apps.transactions.services.validate_status import FINISHED, word
+    return wo is not None and getattr(wo, 'kind', '') != 'count' and word(wo.status) in FINISHED
+
+
+def _short_workorder(deficit_id):
+    """The workorder whose line took this shortage, or None."""
+    changes = dj_apps.get_model('core', 'Pending').objects.filter(pk=deficit_id).values_list('changes', flat=True).first() or {}
+    if changes.get('parent_model') != 'workorderline':
+        return None
+    return dj_apps.get_model('transactions', 'WorkOrder').objects.filter(lines__pk=changes.get('parent_id')).first()
+
+
+def _wip_from_fills(GlJournal, wo, line_ids, wip) -> Decimal:
+    """What other documents' journals hold in WIP for this workorder: the cost of stock that filled its shortages
+    while it was under way (_shortage_filled), posted by the receipt or adjustment that brought the stock."""
+    from apps.core.models.pending import DEFICIT_PURPOSE
+    deficits = dj_apps.get_model('core', 'Pending').objects.filter(
+        purpose=DEFICIT_PURPOSE, changes__parent_model='workorderline', changes__parent_id__in=list(line_ids))
+    fills = [str(pk) for pk in dj_apps.get_model('products', 'InventoryMovement').objects.filter(
+        metadata__deficit_fill__deficit_id__in=list(deficits.values_list('pk', flat=True))).values_list('pk', flat=True)]
+    if not fills:
+        return Decimal('0')
+    rows = GlJournal.objects.filter(account=wip, event_id__in=fills, source_model__in=(
+        'receipt', 'receipt_reversal', 'workorder', 'workorder_reversal')).exclude(
+        source_id=wo.pk, source_model__in=('workorder', 'workorder_reversal'))
+    return sum((Decimal(str(r.debit or 0)) - Decimal(str(r.credit or 0)) for r in rows), Decimal('0'))
+
+
 def _shortage_filled(move, document: str):
     """(account, value, used_by) of stock that filled a shortage (inventory_layers.fill_deficits): what was shipped or used
     before it was there costs what its layer does. If the document that took it short already posted it at the shortage's
@@ -842,8 +881,13 @@ def _shortage_filled(move, document: str):
     unit = landed - Decimal(str(fill['unit_cost'])) if fill.get('short_posted') else landed
     used_by = f'{document} filling shortage #{fill["deficit_id"]}'
     item_gls = _get_item_gls(move.item_id) if move.item_id else {}
-    target = {'cogs': item_gls.get('cogs') or _role('cost_of_goods_sold', used_by),
-              'wip': _role('work_in_process', used_by), 'scrap': _role('scrap', used_by)}[fill['target']]
+    if fill['target'] == 'wip' and _wip_is_closed(_short_workorder(fill['deficit_id'])):
+        # The workorder is complete, so its WIP holds nothing more: this is its cost variance, as what is left in
+        # its WIP is when it completes (journalize_workorder).
+        target = _role('inventory_cost_variance', used_by)
+    else:
+        target = {'cogs': item_gls.get('cogs') or _role('cost_of_goods_sold', used_by),
+                  'wip': _role('work_in_process', used_by), 'scrap': _role('scrap', used_by)}[fill['target']]
     return target, (Decimal(str(fill['qty'])) * unit).quantize(Decimal('0.01')), used_by
 
 
@@ -1094,12 +1138,14 @@ def journalize_workorder(workorder_id: int) -> dict:
         target = scrap if line is not None and line.line_type == 'scrap' else wip
         _pair(target, _inventory(int(deficit.record_id)), short, event_id)
 
-    if not is_count and (wo.status or '') == 'complete':
+    if _wip_is_closed(wo):
         # What WIP still holds for this workorder once it is complete: rounding in the build's
-        # unit cost, or a part costed differently from what the build carried.
+        # unit cost, or a part costed differently from what the build carried, a part that filled
+        # a shortage of it among them (posted by the receipt that brought it).
         held = sum(((r.debit or 0) - (r.credit or 0)) for r in GlJournal.objects.filter(
             source_id=wo.pk, source_model__in=('workorder', 'workorder_reversal'), account=wip))
-        held = Decimal(str(held)) + sum((d - c for a, d, c, *_ in rows if a == wip), Decimal('0'))
+        held = (Decimal(str(held)) + sum((d - c for a, d, c, *_ in rows if a == wip), Decimal('0'))
+                + _wip_from_fills(GlJournal, wo, lines, wip))
         if held.quantize(Decimal('0.01')) and 'wip-variance' not in posted:
             _pair(_role('inventory_cost_variance', used_by), wip, held, 'wip-variance')
 

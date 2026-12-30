@@ -154,6 +154,21 @@ describe('useRecordForm', () => {
     expect(result.current.hasChanges).toBe(false);
   });
 
+  // What a panel's command waits for (the adjustment's Preview and Complete; scrub F2, 2026-12-29).
+  it('with auto-edit, the default, is in edit again after a save and then holds nothing unsaved', async () => {
+    const stored = { id: 7, version: 3, name_first: 'Al', name_last: '', attention: 'Al', status: 'active' };
+    api.getRecord.mockResolvedValue({ record: stored, may_edit: true });
+    const { result } = renderHook(() => useRecordForm({ modelName: 'contact', recordId: 7, layout: contactLayout, autoEdit: true }));
+    await waitFor(() => expect(result.current.isEditing).toBe(true));
+    expect(result.current.hasChanges).toBe(false);
+    act(() => result.current.setField('name_last', 'Jones'));
+    expect(result.current.hasChanges).toBe(true);
+    api.getRecord.mockResolvedValue({ record: { ...stored, version: 4, name_last: 'Jones', attention: 'Al Jones' }, may_edit: true });
+    await act(async () => { await result.current.save(); });
+    await waitFor(() => expect(result.current.isEditing).toBe(true));
+    expect(result.current.hasChanges).toBe(false);
+  });
+
   it('reads the edit tier from the layout rules and the journal', () => {
     expect(editTierOf({ status: 'complete' }, orderLayout)).toBe('closed');
     expect(editTierOf({ status: 'released' }, orderLayout)).toBe('pend');

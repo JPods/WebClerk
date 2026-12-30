@@ -46,7 +46,7 @@ const Toster = () => {
       }}
       data-wc="toast"
     >
-      <span data-wc="toast-message">{message}</span>
+      <span data-wc="toast-message" className="wc-toast-message">{message}</span>
       {type === "error" && (
         <>
           <button type="button" data-wc="toast-copy" title="Copy this message"
