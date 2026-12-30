@@ -10,6 +10,7 @@ import { useDispatch } from 'react-redux';
 import { showToast } from '../../store/slices/toastSlice';
 import { ADJUSTMENT_LIST, askWithBom, downloadAdjustmentList } from './adjustmentList';
 import { answerText, emailDocuments, question } from './emailDocuments';
+import { labelsOf, onSelection } from './onSelection';
 import { pickedOne, readPrintedList } from './printedList';
 import { useDataBrowser, numId, toFieldNames, type FieldSpec } from '../../hooks/useDataBrowser';
 import { getDetailViewPref, isStaffUser, type DetailViewPref } from '../../layout/MacTopBar';
@@ -822,15 +823,12 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
               && confirm(`Delete ${n} selected ${db.modelLabel} records?`)
               && confirm(`CONFIRM: Permanently delete ${n} records. This cannot be undone.`)) {
               const { deleteRecord: dr } = await import('@/api/wcapi');
-              let deleted = 0;
-              for (const rid of ids) {
-                try { await dr(db.selectedModel, rid); deleted++; } catch (e) { console.error(`Failed to delete ${rid}:`, e); }
-              }
+              // How many went, and each one the server refused with its own sentence (a journalized invoice says how it is reversed).
+              await onSelection(ids, labelsOf(db.records), 'deleted', (rid) => dr(db.selectedModel, rid), (toast) => dispatch(showToast(toast)));
               db.setSelectedRowIds(new Set());
               db.setSelectedId(null);
               db.setSelectedRecord(null);
               db.fetchRecords();
-              console.log(`Deleted ${deleted}/${n} records`);
             }
           }} />}
           <span className="db-separator">|</span>

@@ -70,7 +70,7 @@ describe('the list pane says what the server refused', () => {
     const hook = await browserWithRow5();
     confirmed.mockReturnValueOnce(true).mockReturnValueOnce(false);
     await act(async () => { await hook.result.current.handleDeleteRecord(); });
-    expect(confirmed.mock.calls.map(([q]) => q)).toEqual(['Delete widget INV-5?', 'CONFIRM: Permanently delete widget INV-5. This cannot be undone.']);
+    expect(confirmed.mock.calls.map((call: unknown[]) => call[0])).toEqual(['Delete widget INV-5?', 'CONFIRM: Permanently delete widget INV-5. This cannot be undone.']);
     expect(api.deleteRecord).not.toHaveBeenCalled();
     expect(hook.result.current.records.length).toBe(2);
   });
