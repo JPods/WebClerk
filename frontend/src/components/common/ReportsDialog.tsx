@@ -17,6 +17,7 @@ import { useDispatch } from 'react-redux';
 import { showToast } from '@/store/slices/toastSlice';
 import apiClient from '@/api/axios';
 import { getRecords, getRecord, saveRecord, createRecord, getFormLibrary, checkoutForm, submitFormToLibrary, restoreFormFromLibrary } from '@/api/wcapi';
+import { actsOnSelection } from '@/pages/admin/reportOnSelection';
 import type { FormLibraryEntry } from '@/api/wcapi';
 import type { PrintedList } from '@/pages/admin/printedList';
 import { openUniversalPrint } from '@/components/print/UniversalPrint';
@@ -275,7 +276,10 @@ const ReportsDialog: React.FC<Props> = ({
   // The context only affects execution (list = all selected, detail = one record).
   // Export reports are hidden until the export command exists (Bill, 2026-09-26): /wcapi/export/
   // was never a route, and the fallback below would run them as print reports.
-  const filteredReports = reports.filter((r) => (r.output_type || '').toLowerCase() !== 'export');
+  // An export that acts on the selected records by an action of its own (Inventory Adjustment List, Q847) does
+  // exist and is offered: hidden with the rest, it could not be run where several items are chosen.
+  const filteredReports = reports.filter((r) => (r.output_type || '').toLowerCase() !== 'export'
+    || actsOnSelection(r.config?.action));
 
   // Scroll selected row into view
   useEffect(() => {

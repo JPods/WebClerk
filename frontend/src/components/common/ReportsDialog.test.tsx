@@ -90,3 +90,27 @@ describe('a report the server draws', () => {
     expect(toast).toHaveBeenCalledWith('Balance Check did not open: Request failed with status code 403');
   });
 });
+
+describe('export reports on a list', () => {
+  const show = async (rows: any[], onExecuteReport = vi.fn(() => true)) => {
+    reports.rows = rows;
+    render(<ReportsDialog open model="item" context="list" selectedId={null} listRecords={list} readList={readList}
+      companyInfo={us} theme={{} as any} fontSize={13} onClose={() => {}} onExecuteReport={onExecuteReport} />);
+    await screen.findByText('Price List');
+    return onExecuteReport;
+  };
+  const priceList = { id: 1, name: 'Price List', output_type: 'print', config: {} };
+  const adjustmentList = { id: 2, name: 'Inventory Adjustment List', output_type: 'export', category: 'export',
+    config: { action: 'inventory_adjustment_list', download: true } };
+  const catalog = { id: 3, name: 'Item Catalog Export', output_type: 'export', category: 'export', config: {} };
+
+  it('offers the Inventory Adjustment List, which acts on the selected items, and hands it to the list to run', async () => {
+    const ran = await show([priceList, adjustmentList, catalog]);
+    await act(async () => { fireEvent.doubleClick(screen.getByText('Inventory Adjustment List')); });
+    expect(ran).toHaveBeenCalledWith(adjustmentList);
+  });
+  it('still hides an export that has no command to run it', async () => {
+    await show([priceList, adjustmentList, catalog]);
+    expect(screen.queryByText('Item Catalog Export')).toBeNull();
+  });
+});
