@@ -783,7 +783,6 @@ def record_refund(cash_id: int, cents: int, *, event_id: str,
                   acted_by: Optional[int] = None) -> Optional[str]:
     """What the gateway refunded, kept first: from here the money is spent, and no refund is out."""
     from apps.transactions.models import Cash
-    from apps.transactions.services.cash import cash_door
     from apps.transactions.services.cash.cash_pending import refresh_cash_available
 
     cash = Cash.objects.select_for_update().get(pk=cash_id)
@@ -799,7 +798,6 @@ def record_refund(cash_id: int, cents: int, *, event_id: str,
     cash.status = 'refunded' if total >= _cents(cash.amount) else 'partially-refunded'
     cash.add_audit_entry('gateway_refund', {'amount_cents': cents})
     cash.save()
-    cash_door.record_refund(cash, cents, event_id)
     refresh_cash_available(cash)
     return cash.status
 
@@ -849,6 +847,11 @@ def reverse_refund(cash_id: int, event_id: str, *, acted_by: Optional[int] = Non
         raise cash_door.CashDoorError(
             f'refund {event_id} of cash {cash.pk}: {left} is neither unapplied nor on a '
             f'document — the cash was over-refunded')
+    # Each refunded dollar is in one Pending (Bill, Q865): what came off a document is in that application's reversal, above;
+    # the rest, money the cash held unapplied and the refund's part of a surcharge, was on no document and is said here.
+    on_none = Decimal(int(entry['amount_cents'])) / Decimal(100) - reversed_total
+    if on_none > 0:
+        cash_door.record_refund(cash, on_none, event_id)
 
     cash.refresh_from_db()
     refunds = _refunds(cash)
