@@ -170,6 +170,23 @@ def refuse_what_cannot_go_back(document, status: str) -> None:
         _application_that_stays(document, application, status)
     if kind == 'invoice':
         _charge_in_flight(document, status)
+        _label_that_stands(document, status)
+
+
+def _label_that_stands(invoice, status: str) -> None:
+    """A package of the invoice has a carrier label that was bought and still stands: the carrier was paid to move it. Refused
+    until the label is voided or removed (Bill, Q872: "reject and coach until the label has been removed or voided"). One marked
+    shipped with no label bought is not asked about."""
+    from apps.transactions.services import reversal
+    from apps.transactions.services.fulfillment import packages
+    for package in packages.standing(invoice_id=invoice.pk):
+        if packages.label_stands(package):
+            label = package.label or {}
+            named = ' '.join(str(part) for part in (label.get('carrier') or package.carrier, package.tracking or label.get('tracking')) if part)
+            _stop(invoice, status, f'package {package.ida or package.pk} has a carrier label{f" ({named})" if named else ""} that is '
+                                   f'{label.get("state")} and still stands, so the carrier is still paid to move it. Void the label '
+                                   f'first, or remove it from the package; then this invoice can be '
+                                   f'{reversal.ACT.get(status) or f"set to {status}"}.', package_id=package.pk)
 
 
 def _opening(workorder) -> bool:
