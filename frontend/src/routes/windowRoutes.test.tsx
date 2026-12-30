@@ -10,9 +10,10 @@ import { MemoryRouter, useParams } from 'react-router';
 
 vi.mock('../pages/admin/DataBrowser', () => ({ default: () => <div>databrowser</div> }));
 vi.mock('../pages/Dashboard/DDCardDashboard', () => ({ default: () => <div>dashboard</div> }));
-vi.mock('../apps/transactions/pages/WorkOrderWindow', () => ({
-  default: () => <div>{`workorder window ${useParams().id ?? 'new'}`}</div>,
-}));
+vi.mock('../apps/transactions/pages/WorkOrderWindow', () => {
+  const WorkOrderWindow = () => <div>{`workorder window ${useParams().id ?? 'new'}`}</div>;
+  return { default: WorkOrderWindow };
+});
 
 import { resolveWindowElement } from './protectedRoutesConfig';
 
