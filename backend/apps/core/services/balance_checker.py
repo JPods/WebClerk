@@ -791,7 +791,7 @@ EXPLAINED = {
         "receipt behind the layer and correct its quantity."),
     'inventory.deficit_stale': ('inventory', "No shortage is still open once the stock is back",
         "Usually stock came back by a path that did not fill the shortage (an import, or a receipt from an older version): "
-        "report it with the item number, as the next receipt will not fill it either."),
+        "report it with the item number before the item is received again."),
     'inventory.in_process': ('inventory', "An item's in process equals the parts its work orders hold",
         "Usually a work order was ended or removed while it held parts: open the item's work orders and complete the one "
         "holding them, or return its parts to stock."),
@@ -816,8 +816,8 @@ EXPLAINED = {
         "Usually the line was saved before the cost was filled in for you: set the cost on the line, or leave it if 0 is what "
         "it cost."),
     'pending.stuck': ('pending', "Every recorded stock or cash change has been applied",
-        "Usually the server stopped, or the change met an error, between recording and applying: open the pending record to "
-        "read its error, and give its number to the server's keeper to apply it."),
+        "Usually the server stopped, or the change met an error, between recording and applying: give the pending's number "
+        "to the server's keeper, who finds the error in the server's log and applies it."),
     'pending.limbo': ('pending', "No cash application is marked processed without having been applied",
         "Left by an older version, and the amount counts on neither the payment nor the document: open both, and apply the "
         "payment again if the document is short of it."),
@@ -855,17 +855,17 @@ EXPLAINED = {
         "Usually the total changed after it was paid, in an import or an older version: open the receipt and save it, and "
         "if the balance stays wrong, unapply and apply its payment again."),
     'ledger.terms': ('cash', "Every invoice and receipt has terms that can be read",
-        "The document names terms that are not in the Terms list, and the company has no default: set its terms to one "
-        "that is on the list."),
+        "The document names terms that are no active Term, or names none while the company profile has no default "
+        "(config.receivables.default_term): set its terms to an active one."),
     'ledger.rows': ('cash', "Each invoice and receipt has the ledger rows its terms call for",
         "Usually the terms or the total changed after the rows were made, or a row was removed: the server's keeper runs "
-        "manage.py rebuild_invoice_ledgers (rebuild_payable_ledgers for a receipt), which makes the rows again."),
+        "manage.py rebuild_invoice_ledgers (rebuild_payable_ledgers --apply for a receipt), which makes the rows again."),
     'ledger.sum': ('cash', "Each document's ledger rows add up to its balance",
         "Usually a payment was applied or taken off without the rows following: the server's keeper runs manage.py "
-        "rebuild_invoice_ledgers (rebuild_payable_ledgers for a receipt), which makes the rows from the document."),
+        "rebuild_invoice_ledgers (rebuild_payable_ledgers --apply for a receipt), which makes the rows from the document."),
     'ledger.account': ('cash', "Each customer's and vendor's ledger equals their unpaid documents less their payments not yet applied",
         "Usually a row was left behind by a document that changed hands, ended or was removed: the server's keeper runs "
-        "manage.py rebuild_invoice_ledgers (and rebuild_payable_ledgers), which makes each row again from its record."),
+        "manage.py rebuild_invoice_ledgers (and rebuild_payable_ledgers --apply), which makes each row again from its record."),
     'ledger.no_record': ('cash', "No ledger row stands for a record that is gone",
         "The invoice, receipt or payment was removed and its row stayed: the server's keeper runs manage.py "
         "rebuild_invoice_ledgers, which removes the row."),
