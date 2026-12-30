@@ -24,8 +24,14 @@ from django.db.models.signals import pre_delete
 
 class JournalizedDeleteRefused(ValueError):
     def __init__(self, record, why):
+        if why == 'journalized':
+            # How a journalized document is reversed differs by kind, and reversal.py has the words: an invoice by credit
+            # memo, a workorder by another inventory adjustment. Not a second list here.
+            from apps.transactions.services import reversal
+            super().__init__(f"Not deleted or changed. {reversal.how_reversed(record)}")
+            return
         remedy = ("a count workorder: its goods are in layers, and a layer never changes"
-                  if why == 'received' else "a new record: a credit memo, or a reversing cash")
+                  if why == 'received' else "a new record: a reversing cash")
         super().__init__(f"{_label(record)} is {why} and cannot be deleted or changed. "
                          f"Correct it with {remedy}.")
 

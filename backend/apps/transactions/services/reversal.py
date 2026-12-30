@@ -105,6 +105,11 @@ def _posted(document) -> Optional[str]:
     return f'{is_so}{_UNJOURNALIZE}, and what it did goes back: its goods out of stock, and nothing owed for them.'
 
 
+def how_reversed(document) -> Optional[str]:
+    """The words above for another refusal of the same document (models/hard_delete.py: its delete, and its lines)."""
+    return _posted(document)
+
+
 def _goods_in(document) -> list:
     """The receipts made for a purchase or a workorder that are journalized or hold goods."""
     return [r for r in _receipts_for(document) if r.dt_journaled or _held(r)] if document._meta.model_name in ('purchase', 'workorder') else []
