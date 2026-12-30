@@ -37,7 +37,7 @@ def test_money_already_applied_keeps_its_amount():
     InvoiceLine.objects.create(invoice=invoice, item={'description': 'Work'}, quantity={'active': 1},
                                price={'unit': 60})
     assert apply_cash_to_invoice(cash.pk, invoice.pk, Decimal('60'))['applied']
-    with pytest.raises(Refused, match='charged or applied'):
+    with pytest.raises(Refused, match='is settled: it has been applied'):
         save_record(Actor.system(), {'model_name': 'cash', 'id': cash.pk, 'amount': '120.00'})
     cash.refresh_from_db()
     assert (cash.amount, cash.available) == (Decimal('100.00'), Decimal('40.00'))

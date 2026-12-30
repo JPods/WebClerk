@@ -337,10 +337,13 @@ class CashBehaviour(ModelBehaviour):
                 else frozenset())
         settled = ctx.changed & self.SETTLED_FIELDS - self._let_go(ctx) - ends
         if ctx.is_update and settled and self._settled(ctx.obj):
+            card = reversal.by_card(ctx.obj) or ctx.obj.purpose == 'connection-payservice'
+            how = ('To send the money back to the card, choose Workflow, Refund card; to pay a different document with it, Unapply it and apply it there.'
+                   if card else 'To pay a different document with it, Unapply it and apply it there; to take it back, cancel or delete it.')
             raise Refused(409, 'cash_settled',
-                          f'Cash {ctx.obj.pk} has been charged or applied; '
-                          f'{", ".join(sorted(settled))} move only '
-                          f'through its commands (pay, refund) and the cash door.',
+                          f'Not saved, and nothing was changed. Cash {ctx.obj.ida or ctx.obj.pk} is settled: '
+                          f'{"its card was charged" if card else "it has been applied"}, so its {", ".join(sorted(settled))} '
+                          f'cannot be changed by a save. {how}',
                           {'fields': sorted(settled)})
         if getattr(ctx.obj, 'purpose', None) == 'connection-payservice':
             # A fully populated record except the money: amount and fee arrive only through pay,

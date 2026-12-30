@@ -496,11 +496,22 @@ def test_a_charged_cash_cannot_be_reset_by_a_save(invoice, gateway,
                                                   django_capture_on_commit_callbacks):
     cash = _payservice_cash(invoice)
     _pay(cash, django_capture_on_commit_callbacks)
+    other = Invoice.objects.create(customer_id=invoice.customer_id, status='open',
+                                   totals={'total': 100.0, 'received': 0.0, 'balance': 100.0})
     for change in ({'purpose': 'connection-payservice', 'status': 'pending', 'gateway_transaction_id': ''},
-                   {'amount': '500.00'}, {'invoice_id': invoice.pk + 999}):
+                   {'amount': '500.00'}, {'invoice_id': other.pk}):
         with pytest.raises(Refused) as refused:
             save_record(Actor.system(), {'model_name': 'cash', 'id': cash.pk, **change})
         assert refused.value.code == 'cash_settled', change
+        # It says the charge is settled and what to do, by name (lead, 2026-12-29), not a bare invalid field.
+        said = refused.value.message
+        assert 'its card was charged' in said and 'Workflow, Refund card' in said and 'Unapply' in said and 'nothing was changed' in said, said
+    cash.refresh_from_db()
+    assert (cash.status, cash.invoice_id, cash.amount) == ('complete', invoice.pk, Decimal('100.00'))
+    # An invoice that does not exist is another fault, the door's own, and is refused before the cash is asked.
+    with pytest.raises(Refused) as refused:
+        save_record(Actor.system(), {'model_name': 'cash', 'id': cash.pk, 'invoice_id': invoice.pk + 999})
+    assert refused.value.code == 'invalid_field' and str(invoice.pk + 999) in str(refused.value.details)
 
 
 def test_the_public_cannot_refund(invoice, gateway):
@@ -847,3 +858,11 @@ def test_the_signing_key_is_the_connections_and_no_gateway_secret_is_a_setting_o
     service = SpreedlyService.from_connection()
     assert service.is_signed(signed()['transaction']) and not service.is_signed(signed(key='x')['transaction'])
     assert [n for n in dir(settings) if n.startswith(('SPREEDLY', 'STRIPE', 'PAYPAL'))] == []
+
+
+def test_a_pay_with_another_method_is_sent_to_enter_cash(invoice, gateway):
+    cash = _payservice_cash(invoice)
+    with pytest.raises(Refused) as refused:
+        verbs.run(Actor.system(), 'pay', 'cash', {'id': cash.pk, 'payment_method_token': 'pm-1', 'amount': '100.00', 'method': 'check'})
+    assert refused.value.code == 'pay_method_is_card', refused.value.message
+    assert 'recorded with Enter Cash' in refused.value.message and 'Add cash' not in refused.value.message

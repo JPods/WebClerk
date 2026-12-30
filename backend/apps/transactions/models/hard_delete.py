@@ -24,8 +24,14 @@ from django.db.models.signals import pre_delete
 
 class JournalizedDeleteRefused(ValueError):
     def __init__(self, record, why):
+        if why == 'journalized':
+            # How a journalized document is reversed differs by kind, and reversal.py has the words: an invoice by credit
+            # memo, a workorder by another inventory adjustment. Not a second list here.
+            from apps.transactions.services import reversal
+            super().__init__(f"Not deleted or changed. {reversal.how_reversed(record)}")
+            return
         remedy = ("a count workorder: its goods are in layers, and a layer never changes"
-                  if why == 'received' else "a new record: a credit memo, or a reversing cash")
+                  if why == 'received' else "a new record: a reversing cash")
         super().__init__(f"{_label(record)} is {why} and cannot be deleted or changed. "
                          f"Correct it with {remedy}.")
 
@@ -100,6 +106,9 @@ def refuse_posted_delete(sender, instance, **kwargs):
             continue    # a line not yet received may leave a partly received receipt
         if why:
             raise JournalizedDeleteRefused(record, why)
+    # A line that may go gives up its serial numbers as it goes (Bill, Q860; line_serials: the one rule).
+    from apps.transactions.services import line_serials
+    line_serials.leave_with(instance)
 
 
 def connect():

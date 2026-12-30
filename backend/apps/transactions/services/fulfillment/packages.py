@@ -32,6 +32,12 @@ class OrderHasInvoices(ValueError):
 
 # ── what is in packages ───────────────────────────────────────────────
 
+def label_stands(package) -> bool:
+    """A carrier label was asked for or bought for it and has not been voided or removed: money has gone, or may have gone, to a
+    carrier. The one test of it, asked by the package's void, the order's end and the invoice's (ended.py; Bill, Q872)."""
+    return (package.label or {}).get('state') in LABEL_PAID
+
+
 def standing(**which):
     """The packages that hold goods: all but the void ones, oldest first."""
     return Package.objects.filter(**which).exclude(status=VOID).order_by('pk')
@@ -208,7 +214,7 @@ def void(ctx) -> Dict[str, Any]:
     if package.status != OPEN or package.invoice_id:
         _refuse('package_is_invoiced', f'Package {package.ida} is on an invoice. Delete that invoice if it is not '
                 'journalized, and the package is void and its goods are back on the order. If it is, make a credit memo.')
-    if (package.label or {}).get('state') in LABEL_PAID:
+    if label_stands(package):
         _refuse('label_bought', f'Package {package.ida} has a carrier label. Void the label first.')
     package.status = VOID
     package.save()
@@ -307,11 +313,11 @@ def open_on(order_id: int):
 def void_with_order(sender, instance, created=False, **kwargs) -> None:
     """The order has ended, completed or canceled by any door: what was set aside in its open packages is not
     shipping, so they are void, as its open backorders are closed."""
-    from apps.transactions.services.close_transaction import CLOSED_STATUSES
-    if created or instance.status not in CLOSED_STATUSES:
+    from apps.transactions.services.validate_status import COMPLETING, NEGATING, own_word
+    if created or own_word(instance) not in NEGATING | COMPLETING:     # the words every other rule reads as ended or finished
         return
     for package in open_on(instance.pk).select_for_update():
-        if (package.label or {}).get('state') in LABEL_PAID:
+        if label_stands(package):
             _refuse('label_bought', f'Package {package.ida} is open and has a carrier label. Void the label before the order ends.')
         package.status = VOID
         _comment(package, f'Void: order {instance.ida} is {instance.status}, so what was set aside in it is not shipping.', 'order')
@@ -343,7 +349,7 @@ def refuse_order_with_invoices(sender, instance, **kwargs) -> None:
 
 def refuse_package_delete(sender, instance, **kwargs) -> None:
     label = instance.label or {}
-    if label.get('state') in LABEL_PAID or label.get('dt_bought'):
+    if label_stands(instance) or label.get('dt_bought'):
         raise PackageDeleteRefused(f'Package {instance.ida} had a carrier label bought for it, so its record is kept.')
     if instance.invoice_id:
         raise PackageDeleteRefused(f'Package {instance.ida} is the record of what an invoice shipped, so it is kept. '
