@@ -72,12 +72,58 @@ def test_it_was_charged_records_the_payment_with_the_reference(unknown, invoice,
     cash, calls, _ = unknown
     settle(cash, outcome='charged', reference='txn-seen')
     cash.refresh_from_db()
-    assert (cash.status, cash.purpose, cash.amount, cash.gateway_transaction_id) == ('complete', 'payment', Decimal('100'), 'txn-seen')
+    # The processor gave no token, so what the person typed is an outside reference: the Cash's reference_number, never the
+    # charge's token (Bill, Q866).
+    assert (cash.status, cash.purpose, cash.amount, cash.gateway_transaction_id, cash.reference_number) == (
+        'complete', 'payment', Decimal('100'), '', 'txn-seen')
     assert cash.available == 0 and _balance(invoice) == Decimal('0') and calls == ['purchase']
     assert cash.metadata['audit_trail'][-1]['action'] == 'charge_settled' and 'txn-seen' in cash.comments['process'][-1]['mgs']
     with pytest.raises(Refused) as again:
         settle(cash, outcome='charged', reference='txn-seen')
     assert again.value.code == 'no_charge_to_settle'
+
+
+def test_a_charge_settled_by_hand_is_never_refunded_by_what_the_person_typed(unknown, invoice, monkeypatch):  # noqa: F811
+    """Scrub-gateway S4: the token of another customer's transaction, pasted at Settle charge, was sent to the processor
+    as this Cash's charge by a later Refund card."""
+    cash, _, _ = unknown
+    said = settle(cash, outcome='charged', reference='txn-of-someone-else')['message']
+    assert 'Refund card is not offered' in said and 'refund it at the card processor' in said and 'Enter Cash' in said
+    sent = _spreedly(monkeypatch, {'void': YES, 'credit': YES})
+    with pytest.raises(Refused) as refused:
+        run_command(SYS, 'refund', 'cash', cash.pk, {})
+    words = refused.value.message
+    assert refused.value.code == 'charge_settled_by_hand' and sent == []
+    assert 'Workflow, Settle charge' in words and 'refund it at the card processor' in words and 'reversing cash' in words
+    assert 'Enter Cash' in words and 'txn-of-someone-else' in words and 'Nothing was sent' in words
+    cash.refresh_from_db()
+    assert cash.status == 'complete' and _balance(invoice) == Decimal('0') and 'refund_asked' not in cash.metadata
+    # Ending it says the same way out, not Refund card.
+    from apps.core.services.save import save_record
+    with pytest.raises(Refused) as ended:
+        save_record(SYS, {'model_name': 'cash', 'id': cash.pk, 'status': 'canceled'})
+    assert 'refund it at the card processor' in ended.value.message and 'Workflow, Refund card' not in ended.value.message
+
+
+def test_two_charges_settled_by_hand_do_not_take_the_same_reference(invoice, monkeypatch, django_capture_on_commit_callbacks):  # noqa: F811
+    _spreedly(monkeypatch, {'purchase': requests.Timeout('none')})
+    other = Invoice.objects.create(customer_id=invoice.customer_id, status='open', totals={'total': 100.0, 'received': 0.0, 'balance': 100.0})
+    first, second = _payservice_cash(invoice), _payservice_cash(other)
+    for cash in (first, second):
+        _pay(cash, django_capture_on_commit_callbacks)
+    settle(first, outcome='charged', reference='seen-1')
+    with pytest.raises(Refused) as refused:
+        settle(second, outcome='charged', reference='seen-1')
+    assert refused.value.code == 'reference_in_use'
+
+
+def test_a_charge_settled_on_the_processors_own_token_is_still_refunded_by_card(invoice, monkeypatch, django_capture_on_commit_callbacks):  # noqa: F811
+    """The processor answered unclearly but gave its token: the charge is WebClerk's own, so Refund card sends it back."""
+    _spreedly(monkeypatch, {'purchase': UNCLEAR})
+    cash = _payservice_cash(invoice)
+    _pay(cash, django_capture_on_commit_callbacks)
+    said = settle(cash, outcome='charged', reference='their-77')['message']
+    assert 'Refund card is not offered' not in said
     _spreedly(monkeypatch, {'void': YES})
     _refund_answer(cash, django_capture_on_commit_callbacks)
     assert _balance(invoice) == Decimal('100')

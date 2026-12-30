@@ -315,7 +315,9 @@ def _cash_that_stays(cash, status: str) -> None:
     if (cash.metadata or {}).get('refunds'):
         _stop(cash, status, 'part or all of it was refunded, so it stays as the record of that. Refund what is left.')
     if reversal.by_card(cash) and cash.holds_money and cash.amount:
-        _stop(cash, status, 'its card was charged. Refund it (Workflow, Refund card): that sends the money back and takes it off what it paid.')
+        _stop(cash, status, 'its card was charged. Refund it (Workflow, Refund card): that sends the money back and takes it off what it paid.'
+              if not reversal.settled_by_hand(cash) else
+              f'its card was charged, and the charge was settled by hand. To send the money back, {reversal.AT_THE_PROCESSOR}.')
     if cash.reconciled:
         _stop(cash, status, 'it is reconciled: the bank has it. Take it off the reconciliation first.')
 

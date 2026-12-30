@@ -256,6 +256,28 @@ class CashBehaviour(ModelBehaviour):
     AFTER_JOURNAL = frozenset({'reconciled', 'dt_reconciliation', 'comments', 'metadata',
                                'config', 'refs', 'keywords'})
 
+    #: The card references of a Cash: its processor, the processor's transaction ids and what it answered. Only a card
+    #: payment taken through WebClerk writes them (cash_commands: pay and what settles it), and it writes the record
+    #: itself, never through a save. With them, the card's last four digits and authorization code (refs.card).
+    CARD_REFERENCES = ('gateway', 'gateway_transaction_id', 'gateway_payment_intent_id', 'gateway_response')
+
+    def _refuse_typed_card_references(self, ctx: HookContext) -> None:
+        """No save sets a Cash's card references: not a new Cash, a change to one, nor a bundle row (Bill, Q866: "No").
+        Typed in, a Cash would read as a card payment WebClerk took, and Refund card would ask the processor to send
+        back a transaction this system never made (scrub-gateway S7)."""
+        def said(field, value):        # an empty gateway is manual, and an empty reference is none
+            return (value or 'manual') if field == 'gateway' else (value or '')
+        typed = [f for f in self.CARD_REFERENCES if said(f, getattr(ctx.obj, f, None)) != said(f, ctx.was.get(f))]
+        if ((ctx.obj.refs or {}).get('card') or {}) != ((ctx.was.get('refs') or {}).get('card') or {}):
+            typed.append('refs.card')      # kept from a change by save.py; a new Cash, or one unlocked, reaches here
+        if typed:
+            raise Refused(400, 'card_reference_typed',
+                          f'Not saved, and nothing was changed. {", ".join(typed)}: a Cash\'s card references are written only '
+                          f'when a card is charged through WebClerk, because Refund card sends money back by them. For a payment '
+                          f'taken elsewhere (another terminal, the processor\'s own page), leave gateway at manual and put the '
+                          f'processor\'s reference in {reversal.OUTSIDE_REFERENCE}.',
+                          {'fields': typed, 'put_it_in': reversal.OUTSIDE_REFERENCE})
+
     @staticmethod
     def _settled(obj) -> bool:
         """A pay has claimed it (processing, token or not), the gateway knows it, or the
@@ -341,12 +363,15 @@ class CashBehaviour(ModelBehaviour):
         if ctx.is_update and settled and self._settled(ctx.obj):
             card = reversal.by_card(ctx.obj) or ctx.obj.purpose == 'connection-payservice'
             how = ('To send the money back to the card, choose Workflow, Refund card; to pay a different document with it, Unapply it and apply it there.'
-                   if card else 'To pay a different document with it, Unapply it and apply it there; to take it back, cancel or delete it.')
+                   if card and not reversal.settled_by_hand(ctx.obj) else
+                   f'Its charge was settled by hand: to send the money back, {reversal.AT_THE_PROCESSOR}; to pay a different document with it, '
+                   f'Unapply it and apply it there.' if card else 'To pay a different document with it, Unapply it and apply it there; to take it back, cancel or delete it.')
             raise Refused(409, 'cash_settled',
                           f'Not saved, and nothing was changed. Cash {ctx.obj.ida or ctx.obj.pk} is settled: '
                           f'{"its card was charged" if card else "it has been applied"}, so its {", ".join(sorted(settled))} '
                           f'cannot be changed by a save. {how}',
                           {'fields': sorted(settled)})
+        self._refuse_typed_card_references(ctx)
         if getattr(ctx.obj, 'purpose', None) == 'connection-payservice':
             # A fully populated record except the money: amount and fee arrive only through pay,
             # held in metadata.payservice until the gateway succeeds (Bill, 2026-09-26).

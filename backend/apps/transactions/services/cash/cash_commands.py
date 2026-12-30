@@ -630,6 +630,16 @@ def refund(ctx) -> Dict[str, Any]:
                       f'not known: the money may already have gone back. Look up the charge {cash.gateway_transaction_id} '
                       f'with the card processor, then record what it shows with Workflow, Settle refund (accounting or an '
                       f'admin). Nothing was sent.', {'id': cash.pk, 'status': cash.status})
+    from apps.transactions.services import reversal
+    if reversal.settled_by_hand(cash):
+        # Settled by a person with no token from the processor (settle_charge): WebClerk made no transaction it can
+        # name there, and a reference a person typed is never sent as one (Bill, Q866; scrub-gateway S4).
+        raise Refused(409, 'charge_settled_by_hand',
+                      f'Nothing was sent. The card charge of cash {cash.ida or cash.pk} was settled by hand (Workflow, Settle '
+                      f'charge), so WebClerk holds no transaction of its own to refund'
+                      f'{f"; the reference recorded for it is {cash.reference_number}" if cash.reference_number else ""}. '
+                      f'To send the money back, {reversal.AT_THE_PROCESSOR}.',
+                      {'id': cash.pk, 'status': cash.status, 'reference_number': cash.reference_number})
     if cash.status not in ('complete', 'partially-refunded') or not cash.gateway_transaction_id:
         raise Refused(409, 'cash_not_refundable',
                       f'Cash {cash.pk} is {cash.status or "not charged"}; only a completed card '
@@ -965,19 +975,28 @@ def settle_charge(ctx) -> Dict[str, Any]:
         if not reference:
             raise Refused(400, 'reference_required',
                           "Enter the card processor's reference for the charge (its transaction token): it shows the charge "
-                          'was made, and a refund is asked for by it. Nothing was recorded.', 'reference')
-        # The token the processor gave with an unclear answer is the charge's own; the person's stands where none came.
-        token = cash.gateway_transaction_id or reference
-        other = Cash.objects.filter(gateway_transaction_id=token).exclude(pk=cash.pk).values_list('pk', flat=True).first()
+                          'was made. Nothing was recorded.', 'reference')
+        # The token the processor gave with an unclear answer is the charge's own, and a refund is asked for by it. Where
+        # none came, what the person typed is an outside reference: it is kept as the Cash's reference_number and never
+        # as the charge's token, so no refund is sent against a transaction this system did not make (Bill, Q866; S4).
+        from django.db.models import Q
+        from apps.transactions.services import reversal
+        token = cash.gateway_transaction_id
+        other = Cash.objects.filter(Q(gateway_transaction_id=reference) | (Q(reference_number=reference) & ~Q(gateway__in=('', 'manual')))
+                                    ).exclude(pk=cash.pk).values_list('pk', flat=True).first()
         if other:
             raise Refused(409, 'reference_in_use',
                           f'That reference is already the charge of cash {other}. Look the charge up again: order '
                           f'wc3-{cash.pk} at the processor. Nothing was recorded.', {'id': other})
         try:
-            record_outcome(cash.pk, state='succeeded', txn={'token': token, 'message': 'Settled by a person.'})
+            record_outcome(cash.pk, state='succeeded', txn={**({'token': token} if token else {}), 'message': 'Settled by a person.'})
         except (ValueError, CashDoorError) as e:
             raise Refused(409, 'charge_not_recorded', f'Nothing was recorded: {e}', cash.pk) from e
         note = f'Card charge of {amount:.2f} settled: the card processor shows it was charged.{shown} It is recorded as paid.'
+        if not token:
+            Cash.objects.filter(pk=cash.pk).update(reference_number=reference)
+            note += (f' The processor gave WebClerk no token for it, so Refund card is not offered: to send this money back, '
+                     f'{reversal.AT_THE_PROCESSOR}.')
     else:
         record_outcome(cash.pk, state='not-charged', txn={'message': 'The card processor shows it was not charged.'})
         note = (f'Card charge of {amount:.2f} settled: the card processor shows it was not charged.{shown} The invoice may '

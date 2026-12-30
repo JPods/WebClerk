@@ -80,8 +80,23 @@ def _moved_stock(workorder) -> bool:
 
 
 def by_card(cash) -> bool:
-    """A card processor took this payment, so Refund card is what sends it back. The one test of it for a message."""
+    """A card processor took this payment through WebClerk. The one test of it for a message."""
     return bool(cash.gateway) and cash.gateway != 'manual'
+
+
+def settled_by_hand(cash) -> bool:
+    """A card payment that holds its money and has no token of the processor's: a person settled its charge (Workflow,
+    Settle charge) when the processor had given none. Refund card sends money back by the processor's own token for a
+    charge WebClerk made; the reference a person typed is the Cash's reference_number, and no refund is ever sent by
+    it (Bill, Q866; scrub-gateway S4)."""
+    return by_card(cash) and not cash.gateway_transaction_id and cash.holds_money
+
+
+#: How the money of a card payment goes back when WebClerk holds no charge of its own to refund.
+AT_THE_PROCESSOR = ('refund it at the card processor, then record a reversing cash: a new cash for the same amount the '
+                    'other way (Enter Cash)')
+#: Where the reference of a payment taken outside WebClerk goes.
+OUTSIDE_REFERENCE = 'reference_number'
 
 
 def _name(document) -> str:
@@ -106,7 +121,8 @@ def _posted(document) -> Optional[str]:
         return f'{is_so}make {memo}, and journalize that. If it was journalized by mistake: {_UNJOURNALIZE}.'
     if kind == 'cash':
         # Refund card is offered for a card payment only; a check or cash is given back by a cash the other way.
-        back = ('refund it (Workflow, Refund card)' if by_card(document) else
+        back = (f'{AT_THE_PROCESSOR}. Its charge was settled by hand, so Refund card has nothing to send' if settled_by_hand(document) else
+                'refund it (Workflow, Refund card)' if by_card(document) else
                 'record a reversing cash: a new cash for the same amount the other way (Enter Cash)')
         return (f'{is_so}take it off what it paid (Unapply), and if the money goes back, {back}. If it was journalized by '
                 f'mistake: {_UNJOURNALIZE}.')
