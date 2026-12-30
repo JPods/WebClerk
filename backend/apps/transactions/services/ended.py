@@ -54,6 +54,20 @@ UNSETTLED = {'processing': 'its card is being charged: wait for the answer, or s
              'refund-unknown': 'nobody knows yet whether its refund went through: find out, then Workflow, Settle refund'}
 
 
+#: Said to a person who typed one of them (CashBehaviour), and by Settle charge on a Cash left at one by hand.
+ENTERED_BY_HAND = ('For a payment taken by check, cash, transfer or on another terminal, leave its status as it is: it '
+                   'holds its money from the save that enters it.')
+
+
+def in_doubt(cash) -> bool:
+    """A card charge or refund was asked of a processor through WebClerk and its answer is not recorded. One of these
+    statuses alone does not say so: before 2026-12-30 a save could write one on a payment no card was charged for
+    (browser walk, defect 25), and such a Cash is ended like any other payment that is not journalized."""
+    from apps.transactions.services import reversal
+    return cash.status in UNSETTLED and (cash.purpose == 'connection-payservice' or reversal.by_card(cash)
+                                         or bool(cash.gateway_transaction_id))
+
+
 def is_ended(document) -> bool:
     return own_word(document) in NEGATING
 
@@ -325,7 +339,7 @@ def _application_that_stays(document, application, status: str) -> None:
 
 def _charge_in_flight(invoice, status: str) -> None:
     from apps.transactions.models import Cash
-    cash = Cash.objects.filter(invoice_id=invoice.pk, status__in=UNSETTLED).order_by('pk').first()
+    cash = next((c for c in Cash.objects.filter(invoice_id=invoice.pk, status__in=UNSETTLED).order_by('pk') if in_doubt(c)), None)
     if cash is not None:
         _stop(invoice, status, f'cash {cash.ida or cash.pk} pays it, and {UNSETTLED[cash.status]}.', cash_id=cash.pk)
 
@@ -333,7 +347,7 @@ def _charge_in_flight(invoice, status: str) -> None:
 def _cash_that_stays(cash, status: str) -> None:
     """Card money that moved is not undone by a word."""
     from apps.transactions.services import reversal
-    if cash.status in UNSETTLED:
+    if in_doubt(cash):
         _stop(cash, status, f'{UNSETTLED[cash.status]}.')
     if (cash.metadata or {}).get('refunds'):
         _stop(cash, status, 'part or all of it was refunded, so it stays as the record of that. Refund what is left.')

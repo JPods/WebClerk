@@ -960,7 +960,11 @@ def settle_charge(ctx) -> Dict[str, Any]:
     from apps.transactions.services.cash.cash_door import CashDoorError
     cash, said, held = ctx.obj, ctx.data.get('outcome'), _held(ctx.obj)
     if cash.purpose != PAYSERVICE or cash.status not in CHARGE_OUT:
-        raise Refused(409, 'no_charge_to_settle', f'Cash {cash.pk} has no card charge whose outcome is unknown.', cash.pk)
+        from apps.transactions.services import ended
+        by_hand = (f' Its status {cash.status} was set by hand, and no card was charged through WebClerk for it. To take it '
+                   f'back, set its status to void or canceled and save, or delete it; then enter the payment again. '
+                   f'{ended.ENTERED_BY_HAND}' if cash.status in CHARGE_OUT and not ended.in_doubt(cash) else '')
+        raise Refused(409, 'no_charge_to_settle', f'Cash {cash.ida or cash.pk} has no card charge whose outcome is unknown.{by_hand}', cash.pk)
     if said not in ('charged', 'not-charged'):
         raise Refused(400, 'outcome_required',
                       'Say what the card processor shows for this charge: {"outcome": "charged", "reference": "…"} or '

@@ -278,6 +278,19 @@ class CashBehaviour(ModelBehaviour):
                           f'processor\'s reference in {reversal.OUTSIDE_REFERENCE}.',
                           {'fields': typed, 'put_it_in': reversal.OUTSIDE_REFERENCE})
 
+    def _refuse_a_typed_gateway_status(self, ctx: HookContext) -> None:
+        """No save puts a Cash at a status that says a card processor's answer is awaited (ended.UNSETTLED): pay and
+        refund write those on the record themselves, and only their own commands settle them. Typed on a payment no
+        card was charged for, it stranded the record: Settle charge found no charge, and void, cancel and a change of
+        status were each refused for the charge in doubt (browser walk 2026-12-30, defect 25)."""
+        said = reversal.word(ctx.obj.status)
+        if said not in ended.UNSETTLED or said == reversal.word(ctx.was.get('status')) or 'status' in ctx.servers:
+            return
+        raise Refused(400, 'gateway_status_typed',
+                      f'Not saved, and nothing was changed. Status {said} is written by WebClerk itself, when a card is charged or '
+                      f'refunded through it and the card processor has not answered; a person does not set it. '
+                      f'{ended.ENTERED_BY_HAND}', {'field': 'status', 'status': said})
+
     @staticmethod
     def _settled(obj) -> bool:
         """A pay has claimed it (processing, token or not), the gateway knows it, or the
@@ -379,6 +392,7 @@ class CashBehaviour(ModelBehaviour):
                           f'cannot be changed by a save. {how}',
                           {'fields': sorted(settled)})
         self._refuse_typed_card_references(ctx)
+        self._refuse_a_typed_gateway_status(ctx)
         if getattr(ctx.obj, 'purpose', None) == 'connection-payservice':
             # A fully populated record except the money: amount and fee arrive only through pay,
             # held in metadata.payservice until the gateway succeeds (Bill, 2026-09-26).
