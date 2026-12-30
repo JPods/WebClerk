@@ -45,16 +45,16 @@ def _told(person_id: Optional[int]) -> bool:
 
 
 def _change(person_id: int, work) -> Any:
-    """``work(entries, metadata)`` on this person's list, under their row's lock. Written without
-    a save: it is not a change to the contact, and must not make their open form out of date."""
-    from apps.core.models import Contact
-    with transaction.atomic():
-        metadata = Contact.objects.select_for_update().values_list('metadata', flat=True).get(pk=person_id) or {}
+    """``work(entries, metadata)`` on this person's list, under their row's lock (core/services/contact_metadata.py:
+    the one way their contact's metadata is changed, so no other writer puts an older list back)."""
+    from apps.core.services import contact_metadata
+
+    def on(metadata):
         entries = list(metadata.get(LIST) or [])
         out = work(entries, metadata)
         metadata[LIST] = entries
-        Contact.objects.filter(pk=person_id).update(metadata=metadata)
-    return out
+        return out
+    return contact_metadata.change(person_id, on)
 
 
 def _take(entries: List[dict], model: str, record_id) -> Optional[dict]:

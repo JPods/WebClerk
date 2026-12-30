@@ -5,7 +5,8 @@ Tracks navigation patterns (which models users view, in what order, how often)
 and suggests improvements: combined dashboards, shortcuts, training.
 
 Stores observations in contact.metadata.alice_observations and navigation
-history in contact.metadata.navigation_log.
+history in contact.metadata.navigation_log. Every write is core/services/contact_metadata.change: the contact's
+metadata holds other things too (the person's unsent emails), and a whole-object write put those back as read.
 """
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ from collections import Counter
 from itertools import groupby
 
 from django.apps import apps as dj_apps
+
+from apps.core.services import contact_metadata
 
 
 def _now_ms():
@@ -33,26 +36,21 @@ def log_user_navigation(contact_id: int, entries: list[dict]) -> dict:
     Returns: {logged: int}
     """
     Contact = dj_apps.get_model('core', 'Contact')
+
+    def add(metadata):
+        nav_log = metadata.get('navigation_log', [])
+        for entry in entries:
+            nav_log.append({
+                'model': entry.get('model', ''),
+                'dt': entry.get('dt', _now_ms()),
+            })
+        # Rolling window — keep last 500 entries
+        metadata['navigation_log'] = nav_log[-500:]
+
     try:
-        contact = Contact.objects.get(pk=contact_id)
+        contact_metadata.change(contact_id, add, dt_modified=_now_ms())
     except Contact.DoesNotExist:
         return {'logged': 0, 'error': 'Contact not found'}
-
-    metadata = contact.metadata or {}
-    nav_log = metadata.get('navigation_log', [])
-
-    for entry in entries:
-        nav_log.append({
-            'model': entry.get('model', ''),
-            'dt': entry.get('dt', _now_ms()),
-        })
-
-    # Rolling window — keep last 500 entries
-    if len(nav_log) > 500:
-        nav_log = nav_log[-500:]
-
-    metadata['navigation_log'] = nav_log
-    Contact.objects.filter(pk=contact_id).update(metadata=metadata, dt_modified=_now_ms())
 
     return {'logged': len(entries)}
 
@@ -200,25 +198,21 @@ def log_user_search(contact_id: int, model: str, search_term: str, result_count:
         result_count: how many results came back
     """
     Contact = dj_apps.get_model('core', 'Contact')
+
+    def add(metadata):
+        search_log = metadata.get('search_log', [])
+        search_log.append({
+            'model': model,
+            'term': search_term,
+            'results': result_count,
+            'dt': _now_ms(),
+        })
+        metadata['search_log'] = search_log[-200:]          # rolling 200
+
     try:
-        contact = Contact.objects.get(pk=contact_id)
+        contact_metadata.change(contact_id, add, dt_modified=_now_ms())
     except Contact.DoesNotExist:
         return {'logged': False}
-
-    metadata = contact.metadata or {}
-    search_log = metadata.get('search_log', [])
-    search_log.append({
-        'model': model,
-        'term': search_term,
-        'results': result_count,
-        'dt': _now_ms(),
-    })
-
-    if len(search_log) > 200:
-        search_log = search_log[-200:]
-
-    metadata['search_log'] = search_log
-    Contact.objects.filter(pk=contact_id).update(metadata=metadata, dt_modified=_now_ms())
     return {'logged': True}
 
 
@@ -381,8 +375,7 @@ def prune_user_metadata(contact_id: int = None, max_age_days: int = 90) -> dict:
     pruned_count = 0
     promote_candidates = []
 
-    for contact in contacts:
-        metadata = contact.metadata or {}
+    def prune(contact_pk, metadata):
         changed = False
 
         # Prune navigation log
@@ -422,7 +415,7 @@ def prune_user_metadata(contact_id: int = None, max_age_days: int = 90) -> dict:
                     entry['_frequency'] = freq
                     keep.append(entry)
                     promote_candidates.append({
-                        'contact_id': contact.pk,
+                        'contact_id': contact_pk,
                         'model': key[0],
                         'term': key[1],
                         'frequency': freq,
@@ -444,8 +437,11 @@ def prune_user_metadata(contact_id: int = None, max_age_days: int = 90) -> dict:
                 metadata['alice_observations'] = observations
                 changed = True
 
-        if changed:
-            Contact.objects.filter(pk=contact.pk).update(metadata=metadata, dt_modified=_now_ms())
+        return True if changed else contact_metadata.UNCHANGED
+
+    # Each contact under its row's lock, read there: a list written since this began is not put back.
+    for contact_pk in contacts.values_list('pk', flat=True):
+        if contact_metadata.change(contact_pk, lambda metadata: prune(contact_pk, metadata), dt_modified=_now_ms()) is True:
             pruned_count += 1
 
     return {
@@ -460,26 +456,22 @@ def save_alice_observation(contact_id: int, observation: str, category: str = 'w
     Stored in contact.metadata.alice_observations[].
     """
     Contact = dj_apps.get_model('core', 'Contact')
+
+    def add(metadata):
+        observations = metadata.get('alice_observations', [])
+        observations.append({
+            'dt': _now_ms(),
+            'category': category,
+            'observation': observation,
+            'acknowledged': False,
+        })
+        metadata['alice_observations'] = observations = observations[-50:]      # keep the last 50
+        return observations
+
     try:
-        contact = Contact.objects.get(pk=contact_id)
+        observations = contact_metadata.change(contact_id, add, dt_modified=_now_ms())
     except Contact.DoesNotExist:
         return {'error': 'Contact not found'}
-
-    metadata = contact.metadata or {}
-    observations = metadata.get('alice_observations', [])
-    observations.append({
-        'dt': _now_ms(),
-        'category': category,
-        'observation': observation,
-        'acknowledged': False,
-    })
-
-    # Keep last 50 observations
-    if len(observations) > 50:
-        observations = observations[-50:]
-
-    metadata['alice_observations'] = observations
-    Contact.objects.filter(pk=contact_id).update(metadata=metadata, dt_modified=_now_ms())
 
     return {'saved': True, 'observation_count': len(observations)}
 
