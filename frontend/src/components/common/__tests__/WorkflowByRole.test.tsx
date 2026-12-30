@@ -27,18 +27,19 @@ afterEach(cleanup);
 describe('the workflow list by role', () => {
   it('offers sales all of it', () => {
     expect(offered('order', SALES, true)).toEqual(
-      ['to_invoice', 'pack', 'add_time', 'to_purchase', 'spawn_workorder', 'complete_order', 'clone_record']);
+      ['to_invoice', 'pack', 'add_time', 'to_purchase', 'spawn_workorder', 'complete_order', 'clone_record', 'lock']);
   });
   it('offers a rep what takes the order, and no invoice, packing, purchase, work order or hours', () => {
-    expect(offered('order', REP, true)).toEqual(['complete_order', 'clone_record']);
+    // Lock is whoever may change the document's (document_lock.py: the command's ordinary gate).
+    expect(offered('order', REP, true)).toEqual(['complete_order', 'clone_record', 'lock']);
     cleanup();
-    expect(offered('quote', REP, true)).toEqual(['to_order', 'clone_record']);
+    expect(offered('quote', REP, true)).toEqual(['to_order', 'clone_record', 'lock']);
   });
   it('offers nothing on a document this person may not change', () => {
     expect(offered('order', REP, false)).toEqual([]);
   });
   it('offers what the role may do while the server has not said', () => {
-    expect(offered('order', REP)).toEqual(['complete_order', 'clone_record']);
+    expect(offered('order', REP)).toEqual(['complete_order', 'clone_record', 'lock']);
   });
   it('clones by the command on the document, which a rep may run', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);

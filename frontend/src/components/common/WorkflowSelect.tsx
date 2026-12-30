@@ -99,6 +99,33 @@ const invitation: ActionDef[] = [
 /** Commands of the accounting roles (Bill, 2026-12-28, Q787-Q789). */
 const ofAccounting = (_r: any, user?: Login | null): boolean => isAccountingLogin(user);
 
+/** Lock and Unlock a document by hand (transactions/services/document_lock.py: quote, order, invoice, purchase,
+ *  receipt). The server's refusals say "unlock it first", and no screen offered either (walk-through J5, 2026-12-29).
+ *  Lock: whoever may change the document, as the server gates it. Unlock: an admin or superuser. Each asks why;
+ *  the server requires the reason and keeps it on the record. */
+const lockAndUnlock = (model: string): ActionDef[] => [
+  { key: 'lock', label: 'Lock', command: 'lock', saveFirst: true, reload: true, needs: [model, 'edit'], edits: true,
+    when: (r) => r?.status !== 'locked',
+    ask: { field: 'reason', words: `Why is this ${model} locked? While it is locked only comments and payments go through, `
+      + 'until an admin or superuser unlocks it.' },
+    done: () => 'Locked' },
+  { key: 'unlock', label: 'Unlock', command: 'unlock', reload: true,
+    when: (r, user) => r?.status === 'locked' && isAdminLogin(user),
+    ask: { field: 'reason', words: `Why is this ${model} unlocked? It goes back to the status it had before it was locked.` },
+    done: () => 'Unlocked' },
+];
+
+/** Unjournalize (transactions/services/journal_commands.py: invoice, cash, purchase, receipt, workorder): the way
+ *  out the refusals of a journalized document name, for accounting and an admin, with a reason the server requires
+ *  and counts. Offered only on a journalized record. */
+const unjournalize = (model: string): ActionDef => ({
+  key: 'unjournalize', label: 'Unjournalize', command: 'unjournalize', reload: true,
+  when: (r, user) => !!r?.dt_journaled && isAccountingLogin(user),
+  ask: { field: 'reason', words: `Why must this ${model} be unjournalized? Its journal entries are reversed, nothing is erased, `
+    + 'and the reason is kept on the record. The usual way to correct a journalized record is an amending document.' },
+  done: (result) => `Unjournalized: ${result?.reversed ?? 0} journal rows reversed`,
+});
+
 export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
   // alice_observation~confirm / ~refuse: the only way a proposed correction is decided, one row at a time.
   alice_observation: [
@@ -140,6 +167,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'clone_record', label: 'Clone', command: 'clone', needs: ['order', 'create'], edits: true,
       confirm: 'Duplicate this order with fresh dates?',
       params: () => ({ include_children: true }) },
+    ...lockAndUnlock('order'),
   ],
   invoice: [
     // One door: the journalize command refuses an incomplete invoice, or one its status holds out of the GL, with coaching.
@@ -157,12 +185,16 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'clone_record', label: 'Clone',
       confirm: 'Duplicate this invoice with fresh dates?',
       params: (r) => ({ model_name: 'invoice', record_id: r.id, include_children: true }) },
+    ...lockAndUnlock('invoice'),
+    unjournalize('invoice'),
   ],
   purchase: [
     { key: 'to_receipt', label: 'To Receipt', command: 'to_receipt',
       confirm: 'Receive what is left on this purchase?',
       params: () => ({}) },
     { key: 'create_serial_on_receive', label: 'Create Serial', needsDialog: true },
+    ...lockAndUnlock('purchase'),
+    unjournalize('purchase'),
   ],
   quote: [
     { key: 'to_order', label: 'To Order', command: 'to_order', needs: ['order', 'create'], edits: true,
@@ -174,6 +206,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'clone_record', label: 'Clone', command: 'clone', needs: ['quote', 'create'], edits: true,
       confirm: 'Duplicate this quote with fresh dates?',
       params: () => ({ include_children: true }) },
+    ...lockAndUnlock('quote'),
   ],
   receipt: [
     // Spread is not here: it is a button in the receipt's landed panel, above the methods it
@@ -184,6 +217,8 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       params: () => ({}) },
     { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', saveFirst: true, reload: true, when: ofAccounting,
       done: () => 'Unapplied' },
+    ...lockAndUnlock('receipt'),
+    unjournalize('receipt'),
   ],
   cash: [
     { key: 'journalize', label: 'Journalize', command: 'journalize',
@@ -204,6 +239,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'settle_charge', label: 'Settle charge', command: 'settle_charge', dialog: 'settle_charge', reload: true,
       when: (r, user) => isAccountingLogin(user) && ['charge-unknown', 'processing'].includes(r?.status),
       done: (result) => result?.message || 'Settled' },
+    unjournalize('cash'),
   ],
   // A balanced manual entry, started from an account of the chart, and its exact opposite (Q788).
   gl_account: [
@@ -223,6 +259,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'journalize', label: 'Journalize', command: 'journalize',
       confirm: "Post this workorder's stock moves (parts, build, scrap, counts) to the GL? This locks it.",
       params: () => ({}) },
+    unjournalize('workorder'),
   ],
   // A unit's claim and service are Actions (Bill, 2026-11-29); serial_service.py.
   serial: [
