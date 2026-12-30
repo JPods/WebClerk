@@ -272,7 +272,7 @@ COMPONENTS = [
     {
         'name': 'AddCashModal',
         'source': 'apps/transactions/components/AddCashModal.tsx',
-        'description': 'Add cash dialog — record cash against an invoice.',
+        'description': 'Enter Cash dialog — record cash against an invoice.',
         'body': (
             'Create a new cash record: amount, method, reference number, date. '
             'Cash applies against the selected invoice. Backend creates the Cash '
