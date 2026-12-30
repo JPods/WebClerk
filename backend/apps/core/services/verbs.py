@@ -120,6 +120,7 @@ VERBS: Dict[str, Callable[[Actor, str, dict], Any]] = {
     'tracking': _command('tracking'),           # package~tracking: its number, carrier, dates and freight (fulfillment/packages.py)
     'insure': _command('insure'),               # package~insure: what it is insured for, a claim, the premium
     'void': _command('void'),                   # package~void: an open package given up; its goods are the order's again
+    'void_label': _command('void_label'),       # package~void_label: its carrier label voided, by the carrier or by hand with a reason
     'barcode': _command('barcode'),             # package~barcode: its tag number as bars, for the printed tag; writes nothing
     'packing': _command('packing'),             # order~packing: what the packing screen shows; writes nothing
     'pick': _command('pick'),                   # order~pick: the lines to pick and their bins; writes nothing
