@@ -42,6 +42,22 @@ class DeleteResult:
         return out
 
 
+def _who_may(actor: Actor, model_cls, model_key: str, spelled: str) -> str:
+    """The refusal of a role that does not delete: who does, and what this person can do instead (Bill, 2026-11-28:
+    "delete: admin and superuser only, anyone may set status `delete` to flag"). The flag is named only to a role
+    that may change the record, on a model that has a status."""
+    from apps.core.services import access
+    from apps.transactions.services import ended          # `delete` is one of the words that end a document (NEGATING)
+    roles = access.who_deletes(model_key)
+    who = (' or '.join(filter(None, [', '.join(roles[:-1]), roles[-1]])) if len(roles) > 1 else roles[0]) if roles else ''
+    said = f'Your role may not delete {spelled} records' + (f': a person whose role is {who} can.' if who else '.')
+    block = access.block_for(actor, model_key) or {}
+    if block.get('edit') and any(f.name == 'status' for f in model_cls._meta.concrete_fields):
+        said += (f' To have this one deleted, set its status to {access.DELETE_FLAG} and save: that flags it for them'
+                 + (', and ends it as a void or a cancel does.' if model_key in ended.KINDS else '.'))
+    return said
+
+
 @acts
 @cost_log.in_act
 @transaction.atomic
@@ -66,8 +82,7 @@ def delete_record(actor: Actor, model_key: str, record_id, *,
         # the open-read models.
         from apps.core.services.role_filter import can_delete
         if not can_delete(actor, model_key):
-            raise Refused(403, 'delete_not_permitted',
-                          f'Your role may not delete {spelled} records.',
+            raise Refused(403, 'delete_not_permitted', _who_may(actor, model_cls, model_key, spelled),
                           {'model_name': model_key, 'id': record_id})
 
     obj = _find(actor, model_cls, model_key, record_id, visible_only)

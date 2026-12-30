@@ -67,6 +67,15 @@ EMPLOYEE_ROLES = ('superuser', 'admin', 'accounting', 'sales', 'production', 'wa
 #: Operations — inventory, fulfillment, production, serials, BOM (the lead's ruling 3, 2026-11-29):
 #: the employees plus agent (Alice works operations). Not rep, never a portal role.
 OPERATIONS_ROLES = EMPLOYEE_ROLES + ('agent',)
+#: Who deletes a record (Bill, 2026-11-28: "delete: admin and superuser only, anyone may set status `delete` to
+#: flag"). The one statement of the rule for what ships: a new install's blocks are made from it (default_access,
+#: package_blocks) and core migration 0080 gave no other role the right. To widen it, add the role here and give
+#: the stored definitions the right in a migration, as 0080 took it; the refusal (who_deletes) reads the
+#: stored definitions, so it names whoever may in fact.
+DELETE_ROLES = ('superuser', 'admin')
+#: The status any role that may change a record sets to flag it for those who delete (core 0080: it is on every
+#: status list).
+DELETE_FLAG = 'delete'
 #: The Connection Console (Bill, 2026-11-29): "readable by all employees to see both outbound and
 #: inbound pending and actioned". Bundles are read there; Connections themselves stay admin's.
 CONNECTION_CONSOLE_ROLES = EMPLOYEE_ROLES
@@ -352,6 +361,12 @@ def model_access(name: str) -> dict:
     return definition.part(key, ('access',), lambda acc: _held_to_the_rulings(key, resolve_roles(acc or {})))
 
 
+def who_deletes(name: str) -> tuple:
+    """The roles that may delete a record of this model on this installation, as its definition has them:
+    what a refused delete tells the person (services/delete.py)."""
+    return tuple(role for role, block in model_access(name).items() if isinstance(block, dict) and block.get('delete'))
+
+
 def block_for(actor, name: str) -> Optional[dict]:
     """The access block for this actor's role on this model, or None (no access)."""
     from apps.core.services.door import as_actor
@@ -529,7 +544,7 @@ def package_blocks() -> dict:
     role makes one by typing. Every employee and the agent may edit, which is what opens the commands to
     them; a rep reads the packages of the orders they read (PackageBehaviour.rows_visible_to), costs and insurance too (Q741, Bill: "reps can see cost and margins")."""
     block = {'view': ['@all'], 'edit': ['@all'], 'scope': {}, 'create': False, 'delete': False}
-    return {**{role: dict(block, delete=role in ('superuser', 'admin')) for role in (*EMPLOYEE_ROLES, 'agent')},
+    return {**{role: dict(block, delete=role in DELETE_ROLES) for role in (*EMPLOYEE_ROLES, 'agent')},
             'rep': dict(block, edit=[], edit_scope={})}
 
 
@@ -562,7 +577,7 @@ def default_access(key: str) -> dict:
     agent = dict(full, delete=False)
     if key in ACCOUNTING_MODELS:
         agent.update(edit=[], create=False)
-    roles = {'superuser': full, 'admin': dict(full), 'agent': agent}
+    roles = {**{role: dict(full) for role in DELETE_ROLES}, 'agent': agent}
     if key == 'package':
         roles = package_blocks()
     if key == 'cash':
