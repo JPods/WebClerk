@@ -2,8 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-const { print, toast, record, reports } = vi.hoisted(() => ({
-  print: vi.fn(), toast: vi.fn(), record: vi.fn(), reports: { rows: [] as any[] } }));
+const { print, toast, record, reports, fetched } = vi.hoisted(() => ({
+  print: vi.fn(), toast: vi.fn(), record: vi.fn(), reports: { rows: [] as any[] }, fetched: vi.fn() }));
+vi.mock('@/api/axios', () => ({ default: { get: fetched } }));
 vi.mock('react-redux', () => ({ useDispatch: () => (a: any) => toast(a.payload.message) }));
 vi.mock('@/components/print/UniversalPrint', () => ({ openUniversalPrint: print }));
 vi.mock('@/components/print/PrintLayoutDesigner', () => ({ default: () => null }));
@@ -59,5 +60,33 @@ describe('a print report run from a list', () => {
   it('a report the page runs itself is left to it', async () => {
     await run(report('Find Duplicates', ['data_table']), { onExecuteReport: () => true });
     expect(print).not.toHaveBeenCalled();
+  });
+});
+
+describe('a report the server draws', () => {
+  const drawn = { id: 9, name: 'Balance Check', output_type: 'print', config: { template: 'balance_check' } };
+  // jsdom's Blob has no text(); a browser's has.
+  const refusedWith = (body: string) => Object.assign(new Error('Request failed with status code 403'),
+    { response: { status: 403, data: Object.assign(new Blob([body], { type: 'application/json' }), { text: async () => body }) } });
+  let tab: { close: ReturnType<typeof vi.fn>; location: { href: string } };
+  beforeEach(() => {
+    tab = { close: vi.fn(), location: { href: '' } };
+    vi.spyOn(window, 'open').mockReturnValue(tab as any);
+    fetched.mockReset();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is asked of the report door with the model, and a refusal is said in the server\'s words', async () => {
+    fetched.mockRejectedValue(refusedWith(JSON.stringify({ success: false, error: { code: 'role_required' },
+      message: 'The Balance Check is run by accounting or an admin. Your role is sales.' })));
+    await run(drawn, { model: 'gl_journal' });
+    expect(fetched).toHaveBeenCalledWith('/wcapi/report/run/?report=Balance%20Check&model=gl_journal', { responseType: 'blob' });
+    expect(toast).toHaveBeenCalledWith('Balance Check did not open: The Balance Check is run by accounting or an admin. Your role is sales.');
+    expect(tab.close).toHaveBeenCalled();
+  });
+  it('an answer that is no JSON falls back to what the request said', async () => {
+    fetched.mockRejectedValue(refusedWith('<html>Bad Gateway</html>'));
+    await run(drawn, { model: 'gl_journal' });
+    expect(toast).toHaveBeenCalledWith('Balance Check did not open: Request failed with status code 403');
   });
 });

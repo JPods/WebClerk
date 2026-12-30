@@ -21,6 +21,7 @@ import type { FormLibraryEntry } from '@/api/wcapi';
 import type { PrintedList } from '@/pages/admin/printedList';
 import { openUniversalPrint } from '@/components/print/UniversalPrint';
 import { safeHref } from '@/utils/safeHref';
+import { refusalMessage } from '@/hooks/useRecordForm';
 import { fetchPrintLayout } from '@/hooks/usePrintLayout'; // fallback for reports without config.form
 import PrintLayoutDesigner from '@/components/print/PrintLayoutDesigner';
 import type { PrintLayout } from '@/components/print/printLayoutTypes';
@@ -355,7 +356,13 @@ const ReportsDialog: React.FC<Props> = ({
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
     } catch (e: any) {
       tab?.close();
-      say(`${report.name} did not open: ${e?.response?.data?.message || e?.message || e}`, 'error');
+      // The page was asked for as a blob, so a refusal comes back as one: its JSON is read, then it is said as
+      // every refusal is. An answer that is no JSON leaves what the request itself said.
+      const body = e?.response?.data;
+      if (body instanceof Blob) {
+        try { e.response.data = JSON.parse(await body.text()); } catch { e.response.data = undefined; }
+      }
+      say(`${report.name} did not open: ${refusalMessage(e)}`, 'error');
     }
     onClose();
   }, [onExecuteReport, model, selectedId, readList, companyInfo, dispatch, onClose]);
