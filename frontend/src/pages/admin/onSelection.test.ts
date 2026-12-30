@@ -34,3 +34,13 @@ it('says so when every row was refused', async () => {
   await onSelection([1], labelsOf(rows), 'deleted', async () => { throw refusal('No.'); }, say);
   expect(say).toHaveBeenCalledWith({ type: 'error', message: '0 deleted, 1 not deleted:\nINV-1: No.' });
 });
+
+it('leads with the value an Apply to Selection set', async () => {
+  const say = vi.fn();
+  const work = async (id: number) => { if (id === 2) throw refusal('invoice INV-2 is journalized: it is reversed by a credit memo, not voided.'); };
+  await onSelection([1, 2, 4], labelsOf(rows), 'changed', work, say, 'status = void');
+  expect(say).toHaveBeenCalledWith({ type: 'error', message:
+    'status = void: 2 changed, 1 not changed:\nINV-2: invoice INV-2 is journalized: it is reversed by a credit memo, not voided.' });
+  await onSelection([1, 4], labelsOf(rows), 'changed', async () => undefined, say, 'status = void');
+  expect(say).toHaveBeenLastCalledWith({ type: 'success', message: 'status = void: 2 changed.' });
+});

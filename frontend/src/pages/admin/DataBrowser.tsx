@@ -264,6 +264,14 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   const [editInList, setEditInList] = useState(false);
   useEffect(() => { setEditInList(false); }, [db.selectedModel]);
   const dispatch = useDispatch();
+  // Apply to Selection: one value on one field of each selected row. A row the server refuses (a journalized
+  // invoice set to void) is listed with its sentence; the others are changed.
+  const applyToSelection = async (field: string, value: unknown, shown: string) => {
+    const { saveRecord: sr } = await import('@/api/wcapi');
+    await onSelection(Array.from(db.selectedRowIds), labelsOf(db.records), 'changed',
+      (rid) => sr(db.selectedModel, { id: rid, [field]: value }), (toast) => dispatch(showToast(toast)), `${field} = ${shown}`);
+    db.fetchRecords();
+  };
   // Edits dropped when the open form moves to another row, kept for Undo (Bill, 2026-10-31):
   // no prompt in the way, nothing lost by accident.
   const detailDraftRef = useRef<DraftGetter | null>(null);
@@ -768,26 +776,13 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                   if (!fieldName) return;
                   const fieldValue = prompt(`New value for "${fieldName}" on ${db.selectedRowIds.size} records:`);
                   if (fieldValue === null) return;
-                  const ids = Array.from(db.selectedRowIds);
-                  const { saveRecord: sr } = await import('@/api/wcapi');
-                  let updated = 0;
-                  for (const rid of ids) {
-                    try { await sr(db.selectedModel, { id: rid, [fieldName]: fieldValue }); updated++; } catch (e) { console.error(e); }
-                  }
-                  db.fetchRecords();
-                  console.log(`Updated ${updated}/${ids.length}: ${fieldName} = ${fieldValue}`);
+                  await applyToSelection(fieldName, fieldValue, fieldValue);
                   return;
                 }
 
-                const ids = Array.from(db.selectedRowIds);
-                if (!confirm(`Set ${field} = "${labelOfValue(selectOptionsOf(db.fieldBehaviors[field]), newValue)}" on ${ids.length} selected records?`)) return;
-                const { saveRecord: sr } = await import('@/api/wcapi');
-                let updated = 0;
-                for (const rid of ids) {
-                  try { await sr(db.selectedModel, { id: rid, [field]: newValue }); updated++; } catch (e) { console.error(e); }
-                }
-                db.fetchRecords();
-                console.log(`Updated ${updated}/${ids.length}: ${field} = ${newValue}`);
+                const shown = labelOfValue(selectOptionsOf(db.fieldBehaviors[field]), newValue);
+                if (!confirm(`Set ${field} = "${shown}" on ${db.selectedRowIds.size} selected records?`)) return;
+                await applyToSelection(field, newValue, shown);
               }}
             >
               <option value="">Apply to {db.selectedRowIds.size}...</option>
