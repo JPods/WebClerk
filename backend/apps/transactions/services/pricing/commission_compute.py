@@ -418,6 +418,65 @@ def populate_commission(ctx) -> dict:
     return {**out, 'reps': ctx.obj.commission.get('reps') or []}
 
 
+def is_credit_memo(invoice) -> bool:
+    """A credit memo is an invoice whose total is below zero. It has no pointer to the invoice it credits."""
+    return _dec((getattr(invoice, 'totals', None) or {}).get('total')) < 0
+
+
+def carries_reps(invoice) -> bool:
+    """The invoice or one of its lines names a rep or a rate."""
+    held = [invoice.commission, *invoice.lines.values_list('commission', flat=True)]
+    return any(isinstance(c, dict) and c.get('reps') for c in held)
+
+
+def copied_from_invoice(invoice) -> bool:
+    """Made as a copy of an invoice (Clone): it took that invoice's reps and rates as they stood (copy_line_commission)."""
+    return ((invoice.refs or {}).get('cloned_from') or {}).get('model') == 'invoice'
+
+
+def copy_line_commission(actor, source, copy_of) -> int:
+    """A copy of an invoice takes each line's reps and rates as they stand on the source (Bill, Q876: making a
+    credit memo copies the reps). The amounts are worked out again from the copy's own lines by its save, so a
+    line made negative takes back at the rate the sale paid. They are the server's copy, as a converted document's
+    are, so they pass the role's field list. Returns how many lines took reps."""
+    from apps.core.services.save import save_record
+    from apps.core.services.door import Refused
+    theirs, ours = list(source.lines.order_by('line_number', 'pk')), list(copy_of.lines.order_by('line_number', 'pk'))
+    if len(theirs) != len(ours):
+        raise Refused(500, 'lines_changed', f'Nothing was made: the copy has {len(ours)} lines and invoice '
+                      f'{source.ida or source.pk} has {len(theirs)}, so its commission cannot be copied line for line.')
+    lines = [{'id': made.pk, 'commission': {**line.commission, 'accrued': False, 'dt_accrued': 0}}
+             for line, made in zip(theirs, ours) if isinstance(line.commission, dict) and line.commission.get('reps')]
+    if lines:
+        save_record(actor, {'id': copy_of.pk}, model_key='invoice', server_set={'lines': lines})
+    return len(lines)
+
+
+def fill_credit_memo(ctx) -> list:
+    """An invoice that this save made a credit memo, entered bare, takes its customer's reps by Populate Commission
+    (Bill, Q876). Bare: not a copy of an invoice, which took that invoice's reps, nor made from an order, whose
+    commission came with it. Once: at the save that takes its total below zero or names its customer, so reps a
+    person then removes stay removed, and journalizing says none was taken back. What to say."""
+    from apps.transactions.services import reversal
+    memo = ctx.obj
+    if not is_credit_memo(memo) or not memo.customer_id or memo.dt_journaled or (memo.commission or {}).get('accrued'):
+        return []
+    was = ctx.was or {}
+    if reversal.word(was.get('status')) in reversal.NEGATING:
+        return []                       # set back from void: it has the reps it had, or none if a person took them off
+    if _dec((was.get('totals') or {}).get('total')) < 0 and 'customer' not in ctx.changed:
+        return []                       # it was a credit memo for this customer before this save
+    if copied_from_invoice(memo) or memo.parent_id or carries_reps(memo):
+        return []
+    out = populate_transaction_commission(ctx.actor, memo.pk, 'invoice')
+    memo.refresh_from_db()
+    if not out['lines_updated']:
+        return []
+    owed = ', '.join(f"{rep['name']} {rep['total']:.2f}" for rep in out['reps'])
+    return [f"Credit memo {memo.ida or memo.pk} takes back commission from this customer's reps: {owed}. Change or "
+            f"remove it on the lines before journalizing if the invoice it credits paid another rep or rate."]
+
+
 def register() -> None:
     from apps.core.services import access
     from apps.core.services.verbs import register_command

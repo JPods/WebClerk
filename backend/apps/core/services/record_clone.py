@@ -10,7 +10,8 @@ leaves no empty record behind, and a copy that would lack a required value is re
 is missing rather than saved half-made.
 
 What a copy does not take from its source: id, uuid, ida, dates, version, journal mark, parent
-link, totals (the save computes them), commission accrual, applied cash, the tag of the bundle it
+link, totals (the save computes them), commission accrual and amounts (an invoice's copy takes each line's reps and
+rates, and its save works the amounts out), applied cash, the tag of the bundle it
 was loaded from (refs.demo_source), and the system's own metadata. A document's status is where its lifecycle starts ('planned', validate_status); any other
 model's is its first listed status. refs.cloned_from {model, id, ida} is
 written by the door. A sell document's lines are priced again by the customer (reprice.reprice_line);
@@ -268,6 +269,10 @@ def clone(actor, model_key: str, source, include_children: bool = True) -> Dict[
         said = list(getattr(result, 'messages', None) or [])
         if hours:
             said += _hold_hours(obj, hours)
+        if lines and model_key == 'invoice':
+            # Its lines' reps and rates as they stand on the source: the copy made negative is its credit memo (Q876).
+            from apps.transactions.services.pricing.commission_compute import copy_line_commission
+            copy_line_commission(actor, source, obj)
         repriced = [entry for m in said if isinstance(m, dict) for entry in m.get('repriced') or []]
         # Only a sell document's lines are priced again for the copy's customer (reprice.PRICED).
         from apps.transactions.services.reprice import PRICED, reprice_line

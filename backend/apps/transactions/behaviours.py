@@ -203,6 +203,8 @@ class InvoiceBehaviour(DocumentBehaviour):
                                                           detect_margin_erosion)
         detect_margin_erosion(ctx.obj)
         detect_discount_erosion(ctx.obj)
+        from apps.transactions.services.pricing.commission_compute import fill_credit_memo
+        ctx.messages.extend(fill_credit_memo(ctx))
         if ctx.is_update and ctx.data.get('lines'):
             from apps.transactions.services.fulfillment.packages import follow_invoice
             ctx.messages.extend(follow_invoice(ctx.obj))
