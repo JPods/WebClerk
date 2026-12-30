@@ -3,7 +3,7 @@ order and an invoice (Bill, 2026-12-30, Q886: "yes").
 
 Before, choosing a customer filled the bill_to snapshot and never the document's contact_id (browser pass m21, defect
 13), so an invoice that showed a name and an address under bill_to "names no contact to send it to". The server fills
-it (party_fill._take_primary_contact), only when the document names no contact, and never over one a person chose.
+it (party_fill._take_primary_contact), when the document names no contact or its customer is changed (Q895), and never over one a person chose.
 The automatic emails go to that person at their own events and no other: the fill itself sends nothing.
 """
 import pytest
@@ -69,11 +69,9 @@ def test_a_form_that_sends_the_empty_contact_with_the_customer_is_filled_too(shi
 
 
 def test_a_contact_a_person_chose_is_never_overwritten(shipped_access, chart_of_accounts):  # noqa: F811
-    """Chosen before the customer, with it, or kept through a change of customer: it stays, and a change of customer
-    says so when that person is not one of the new customer's."""
+    """Chosen before the customer or with it: it stays."""
     client = login('sales')[1]
     first, ann = _customer('ZZ First', 'Ann')
-    second, bob = _customer('ZZ Second', 'Bob')
     chosen = Contact.objects.create(email='cy@zzfirst.test', name_first='Cy', name_last='Other', attention='Cy Other',
                                     customer_id=first.pk, security_level=1)
 
@@ -85,10 +83,92 @@ def test_a_contact_a_person_chose_is_never_overwritten(shipped_access, chart_of_
     _choose(client, 'order', by_button, customer_id=first.pk, _party_from={'role': 'contact', 'model': 'contact', 'id': chosen.pk})
     assert Order.objects.get(pk=by_button).contact_id == chosen.pk
 
-    said = _choose(client, 'order', with_it, customer_id=second.pk)    # the customer changes: the contact is kept
-    assert Order.objects.get(pk=with_it).contact_id == chosen.pk
-    assert [m for m in said if m.startswith("The contact is still Cy Other, who is not one of ZZ Second's contacts.")
-            and email_documents.WHERE_THE_CONTACT_IS_CHOSEN in m]
+    said = _choose(client, 'order', with_it, ship_via='')              # a later save that leaves the customer alone
+    assert Order.objects.get(pk=with_it).contact_id == chosen.pk and not [m for m in said if 'ontact' in m]
+
+
+# Bill, 2026-12-30, Q895: "switch." When a document's customer is changed and its contact is the old customer's, the
+# contact becomes the new customer's primary contact. (m25 had kept the contact and said so.)
+
+def _with(client, model, customer, contact=None) -> int:
+    pk = _new(client, model)
+    _choose(client, model, pk, customer_id=customer.pk, **({'contact_id': contact.pk} if contact else {}))
+    return pk
+
+
+@pytest.mark.parametrize('model', sorted(MODELS))
+def test_a_change_of_customer_switches_the_old_customers_contact_to_the_new_primary(shipped_access, chart_of_accounts, model):  # noqa: F811
+    client = login('sales')[1]
+    first, ann = _customer('ZZ First', 'Ann')
+    second, bob = _customer('ZZ Second', 'Bob')
+    pk = _with(client, model, first)
+    assert MODELS[model].objects.get(pk=pk).contact_id == ann.pk       # the first customer's primary, by the fill
+    said = _choose(client, model, pk, customer_id=second.pk)
+    assert MODELS[model].objects.get(pk=pk).contact_id == bob.pk
+    assert "Contact set to Bob Buyer, ZZ Second's primary contact." in said
+    assert not [m for m in said if 'The contact is still' in m]
+
+
+def test_a_contact_a_person_chose_from_the_old_customer_is_switched_too(shipped_access, chart_of_accounts):  # noqa: F811
+    client = login('sales')[1]
+    first, _ann = _customer('ZZ First', 'Ann')
+    second, bob = _customer('ZZ Second', 'Bob')
+    cy = Contact.objects.create(email='cy@zzfirst.test', name_first='Cy', name_last='Other', attention='Cy Other',
+                                customer_id=first.pk, security_level=1)
+    pk = _with(client, 'order', first, cy)
+    said = _choose(client, 'order', pk, customer_id=second.pk)
+    assert Order.objects.get(pk=pk).contact_id == bob.pk
+    assert "Contact set to Bob Buyer, ZZ Second's primary contact." in said
+
+
+def test_a_form_that_sends_back_the_contact_it_had_does_not_keep_the_old_customers_contact(shipped_access, chart_of_accounts):  # noqa: F811
+    """A form may send the whole header: the contact the document already had is not a contact named in this save."""
+    client = login('sales')[1]
+    first, ann = _customer('ZZ First', 'Ann')
+    second, bob = _customer('ZZ Second', 'Bob')
+    pk = _with(client, 'order', first)
+    _choose(client, 'order', pk, customer_id=second.pk, contact_id=ann.pk)
+    assert Order.objects.get(pk=pk).contact_id == bob.pk
+
+
+def test_a_contact_who_is_also_the_new_customers_is_kept(shipped_access, chart_of_accounts):  # noqa: F811
+    client = login('sales')[1]
+    first, _ann = _customer('ZZ First', 'Ann')
+    second, _bob = _customer('ZZ Second', 'Bob')
+    dee = Contact.objects.create(email='dee@zzsecond.test', name_first='Dee', name_last='Both', attention='Dee Both',
+                                 customer_id=second.pk, security_level=1)
+    pk = _with(client, 'order', first, dee)                            # a person put the second's Dee on it
+    said = _choose(client, 'order', pk, customer_id=second.pk)
+    assert Order.objects.get(pk=pk).contact_id == dee.pk
+    assert not [m for m in said if 'Contact set to' in m or 'primary contact' in m]
+
+
+@pytest.mark.parametrize('model', sorted(MODELS))
+def test_a_new_customer_with_no_primary_contact_takes_the_old_customers_contact_off(shipped_access, chart_of_accounts, model):  # noqa: F811
+    client = login('sales')[1]
+    first, ann = _customer('ZZ First', 'Ann')
+    bare, _nobody = _customer('ZZ No Primary')
+    pk = _with(client, model, first)
+    assert MODELS[model].objects.get(pk=pk).contact_id == ann.pk
+    said = _choose(client, model, pk, customer_id=bare.pk)
+    assert MODELS[model].objects.get(pk=pk).contact_id is None
+    assert (f'ZZ No Primary has no primary contact, so this {model} names no contact and is not emailed. '
+            f'{email_documents.WHERE_THE_CONTACT_IS_CHOSEN}.') in said
+
+
+def test_a_contact_named_in_the_save_that_changes_the_customer_stands(shipped_access, chart_of_accounts):  # noqa: F811
+    client = login('sales')[1]
+    first, _ann = _customer('ZZ First', 'Ann')
+    second, bob = _customer('ZZ Second', 'Bob')
+    eve = Contact.objects.create(email='eve@zzelsewhere.test', name_first='Eve', name_last='Named', attention='Eve Named',
+                                 security_level=1)
+    pk = _with(client, 'order', first)
+    said = _choose(client, 'order', pk, customer_id=second.pk, contact_id=eve.pk)
+    assert Order.objects.get(pk=pk).contact_id == eve.pk and eve.pk != bob.pk
+    assert not [m for m in said if 'Contact set to' in m]
+    by_button = _with(client, 'order', first)                          # and by the "contact" button's signal
+    _choose(client, 'order', by_button, customer_id=second.pk, _party_from={'role': 'contact', 'model': 'contact', 'id': eve.pk})
+    assert Order.objects.get(pk=by_button).contact_id == eve.pk
 
 
 def test_a_customer_with_no_primary_contact_is_said_with_where_one_is_chosen(shipped_access, chart_of_accounts):  # noqa: F811
@@ -138,6 +218,24 @@ def test_nothing_is_emailed_or_kept_to_send_merely_because_the_contact_was_fille
     with django_capture_on_commit_callbacks(execute=True):        # and a later save of it is no event either
         _choose(client, model, pk, priority=2)
     assert MODELS[model].objects.get(pk=pk).contact_id == ann.pk
+    assert mail.outbox == []
+    person.refresh_from_db()
+    assert not (person.metadata or {}).get('unsent_emails')
+
+
+@pytest.mark.parametrize('model', sorted(MODELS))
+def test_the_switch_emails_nothing(shipped_access, every_automatic_email_on, django_capture_on_commit_callbacks, model):  # noqa: F811
+    """Every automatic email is on: changing the customer, which switches the contact, sends nothing and keeps nothing to send."""
+    person, client = login('accounting' if model == 'invoice' else 'sales')
+    first, _ann = _customer('ZZ First', 'Ann')
+    second, bob = _customer('ZZ Second', 'Bob')
+    with django_capture_on_commit_callbacks(execute=True):
+        pk = _new(client, model)
+    with django_capture_on_commit_callbacks(execute=True):
+        _choose(client, model, pk, customer_id=first.pk)
+    with django_capture_on_commit_callbacks(execute=True):
+        _choose(client, model, pk, customer_id=second.pk)
+    assert MODELS[model].objects.get(pk=pk).contact_id == bob.pk
     assert mail.outbox == []
     person.refresh_from_db()
     assert not (person.metadata or {}).get('unsent_emails')

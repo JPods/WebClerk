@@ -15,7 +15,8 @@ purchase are the company's own.
 
 A customer also gives a quote, an order or an invoice that names no contact yet its primary contact as the
 document's contact (Bill, 2026-12-30, Q886: "yes"; ``_take_primary_contact``). Never over a contact a person
-chose; a customer with no primary contact is said, with where a contact is chosen.
+chose; a customer with no primary contact is said, with where a contact is chosen. When the customer is changed,
+a contact who is not one of the new customer's is switched to the new customer's primary contact (Q895: "switch.").
 
 Three more fills (Bill, 2026-11-11 and 11-12):
 - ``take_party_from``: the form's ship-to search and its contacts button send the signal
