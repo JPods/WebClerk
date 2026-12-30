@@ -102,4 +102,35 @@ describe('useEditHold', () => {
     window.dispatchEvent(new Event('pagehide'));
     expect(calls()).toEqual([]);
   });
+
+  // Browser walk 2026-12-30, defect 26: a rep reads an invoice and may not change it. The hold is refused (403), and
+  // leaving sent a release that was refused the same way.
+  it('sends no release for a hold the server refused', async () => {
+    post.mockRejectedValue({ response: { status: 403, data: { error: { code: 'edit_not_permitted' } } } });
+    const hook = renderHook(() => useEditHold('invoice', 152), strict);
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    hook.unmount();
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    expect(calls()).toEqual(['/wcapi/invoice/152/hold/']);
+  });
+
+  it('sends no release for a record another person holds', async () => {
+    post.mockResolvedValue({ data: { data: { result: { mine: false, holder: { contact_id: 2, name: 'Ann' }, until: '2026-11-26T15:00:00Z', minutes: 15 } } } });
+    const hook = renderHook(() => useEditHold('invoice', 152), strict);
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    hook.unmount();
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    expect(calls().filter((url) => url.endsWith('/release/'))).toEqual([]);
+  });
+
+  it('left before the hold was answered: it is given back once the answer comes', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    post.mockImplementation((url: string) => (url.endsWith('/hold/') ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve({})));
+    const hook = renderHook(() => useEditHold('order', 188));
+    hook.unmount();
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    expect(calls()).toEqual(['/wcapi/order/188/hold/']);
+    await act(async () => { answer(mine); await vi.runOnlyPendingTimersAsync(); });
+    expect(calls()).toEqual(['/wcapi/order/188/hold/', '/wcapi/order/188/release/']);
+  });
 });

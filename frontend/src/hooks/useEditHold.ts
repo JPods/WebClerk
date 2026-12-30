@@ -27,18 +27,31 @@ export function useEditHold(modelName: string | undefined, recordId: number | st
   const lastTaken = useRef(0);
   const target = modelName && recordId && present ? `/wcapi/${modelName}/${recordId}` : null;
 
+  // The records whose hold the server gave this person, and the asking still on its way. Only a hold that was
+  // taken is given back: a record someone else holds, or one this role only reads (the hold is refused, 403),
+  // has nothing to release, and the release was refused in turn (browser walk 2026-12-30, defect 26).
+  const mine = useRef(new Set<string>());
+  const asking = useRef(new Map<string, Promise<void>>());
+
   const take = useCallback(async () => {
     if (!target) return;
-    try {
-      const res = await apiClient.post(`${target}/hold/`, {});
-      const hold: HoldAnswer | undefined = res.data?.data?.result;
-      if (!hold) return;
-      lastTaken.current = hold.mine ? Date.now() : 0;
-      setHeldBy(hold.mine ? null : { name: hold.holder?.name || 'someone in the company', until: hold.until });
-    } catch {
-      // No hold service, or no right to edit: the form's own rules and the server's save decide.
-      setHeldBy(null);
-    }
+    const ask = (async () => {
+      try {
+        const res = await apiClient.post(`${target}/hold/`, {});
+        const hold: HoldAnswer | undefined = res.data?.data?.result;
+        if (!hold) return;
+        if (hold.mine) mine.current.add(target); else mine.current.delete(target);
+        lastTaken.current = hold.mine ? Date.now() : 0;
+        setHeldBy(hold.mine ? null : { name: hold.holder?.name || 'someone in the company', until: hold.until });
+      } catch {
+        // No hold service, or no right to edit: the form's own rules and the server's save decide.
+        mine.current.delete(target);
+        setHeldBy(null);
+      }
+    })();
+    asking.current.set(target, ask);
+    await ask;
+    if (asking.current.get(target) === ask) asking.current.delete(target);
   }, [target]);
 
   // One hold per mount. StrictMode (development) mounts, unmounts and remounts every effect; sent
@@ -67,7 +80,10 @@ export function useEditHold(modelName: string | undefined, recordId: number | st
       const timer = setTimeout(() => {
         if (pendingRelease.current.get(target) === timer) pendingRelease.current.delete(target);
         if (held.current === target) held.current = null;
-        apiClient.post(`${target}/release/`, {}).catch(() => undefined);
+        // An asking still on its way is waited for: its hold, if given, is given back; if refused, nothing is sent.
+        (asking.current.get(target) ?? Promise.resolve()).then(() => {
+          if (mine.current.delete(target)) apiClient.post(`${target}/release/`, {}).catch(() => undefined);
+        });
       }, 0);
       pendingRelease.current.set(target, timer);
     };
@@ -80,7 +96,7 @@ export function useEditHold(modelName: string | undefined, recordId: number | st
   useEffect(() => {
     if (!target) return;
     const leave = () => {
-      if (held.current !== target) return;
+      if (held.current !== target || !mine.current.has(target)) return;
       apiClient.post(`${target}/release/`, {}, { adapter: 'fetch', fetchOptions: { keepalive: true } }).catch(() => undefined);
     };
     const back = (e: PageTransitionEvent) => { if (e.persisted) take(); };
