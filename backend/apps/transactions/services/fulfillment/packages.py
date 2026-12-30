@@ -223,6 +223,11 @@ def void(ctx) -> Dict[str, Any]:
 
 #: How a person voids a label, as the screen spells it. Every refusal that a standing label causes names it (Bill, Q872).
 VOID_LABEL = 'open the package and choose Workflow, Void label'
+#: What a save that sent one of a package's kept columns is told (save.not_saved_message), in place of the request text a
+#: superuser's unlock takes: no screen sends that, and it was shown to the owner (browser walk 2026-12-30, defect 28).
+BY_ITS_COMMANDS = (f'A package is changed by its own commands, not by a save. To void a label: {VOID_LABEL}. Its contents, '
+                   f'carrier, service and tracking are set on the packing screen: Workflow, Pack on its order, or Workflow, '
+                   f'Packages on its invoice.')
 
 
 def _asks_carrier(package):

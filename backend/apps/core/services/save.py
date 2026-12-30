@@ -459,6 +459,10 @@ def _coaching(obj, sent: list) -> str:
     names = sorted({obj._unlock_name[n] for n in sent if n in obj._unlock_name})
     if not names:
         return ''
+    if obj._meta.model_name == 'package':
+        # The way a person changes these is on the screen, so the screen's words are said, not a request's.
+        from apps.transactions.services.fulfillment import packages
+        return f' {packages.BY_ITS_COMMANDS}'
     return ' A superuser' + _UNLOCK_COACHING % '", "'.join(names)
 
 

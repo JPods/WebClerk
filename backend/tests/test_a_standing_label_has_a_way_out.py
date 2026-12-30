@@ -65,13 +65,19 @@ def test_by_hand_needs_a_reason_and_a_label_that_stands():
 
 def test_a_persons_save_does_not_write_the_label():
     """Whether a label can be removed from a package by a save: no. A package's label is its commands' to write (save.py: the
-    kept columns of a package). A save that sends one is made without it and says so; only a superuser who names it in _unlock
-    writes it, which is no way out for the person at the bench."""
+    kept columns of a package). A save that sends one is made without it and says so, with the way a person does it on the
+    screen. It was told the request text of a superuser's unlock, {"_unlock": ["label"]}, which no screen sends (browser walk
+    2026-12-30, defect 28)."""
     from tests.test_packing import _client
     _invoice, package = _labelled()
     answer = _client().put(f'/wcapi/package/{package.pk}/', {'version': package.version, 'label': {'state': 'voided'}}, format='json')
     package.refresh_from_db()
-    assert package.label['state'] == 'bought' and '_unlock' in str(answer.content), answer.content
+    assert package.label['state'] == 'bought'
+    said = ' '.join(answer.json()['data']['messages'])
+    assert said == ('Not saved: label. WebClerk writes it itself. A package is changed by its own commands, not by a save. '
+                    'To void a label: open the package and choose Workflow, Void label. Its contents, carrier, service and '
+                    'tracking are set on the packing screen: Workflow, Pack on its order, or Workflow, Packages on its invoice.')
+    assert '_unlock' not in said and '{' not in said
 
 
 class _Voids(base.CarrierBase):
