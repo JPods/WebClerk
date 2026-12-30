@@ -269,10 +269,10 @@ def test_a_journalized_payment_does_not_end(admin, buyer):  # noqa: F811
 
 
 @pytest.mark.parametrize('state, says', [
-    ({'gateway': 'stripe', 'status': 'complete', 'gateway_transaction_id': 'x'}, 'Refund it'),
-    ({'gateway': 'stripe', 'status': 'processing'}, 'Settle Charge'),
-    ({'gateway': 'stripe', 'status': 'charge-unknown'}, 'Settle Charge'),
-    ({'gateway': 'stripe', 'status': 'refund-unknown', 'gateway_transaction_id': 'x'}, 'Settle Refund'),
+    ({'gateway': 'stripe', 'status': 'complete', 'gateway_transaction_id': 'x'}, 'Refund it (Workflow, Refund card)'),
+    ({'gateway': 'stripe', 'status': 'processing'}, 'Workflow, Settle charge'),
+    ({'gateway': 'stripe', 'status': 'charge-unknown'}, 'Workflow, Settle charge'),
+    ({'gateway': 'stripe', 'status': 'refund-unknown', 'gateway_transaction_id': 'x'}, 'Workflow, Settle refund'),
     ({'metadata': {'refunds': [{'amount_cents': 1000, 'surcharge_cents': 0}]}, 'status': 'partially-refunded'}, 'was refunded'),
     ({'reconciled': True}, 'reconciled'),
 ])

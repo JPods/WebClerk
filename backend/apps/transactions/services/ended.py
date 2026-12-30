@@ -45,9 +45,9 @@ KINDS = (*MOVES, *COMMITS, 'cash')
 UNDONE_LINES = ('build', 'consume', 'scrap', 'count', 'adjust')
 UNDONE = 'undone'
 #: Cash whose money is in doubt or on its way: the command that settles it comes first.
-UNSETTLED = {'processing': 'its card is being charged: wait for the answer, or settle it (Settle Charge)',
-             'charge-unknown': 'nobody knows yet whether its card was charged: find out, then Settle Charge',
-             'refund-unknown': 'nobody knows yet whether its refund went through: find out, then Settle Refund'}
+UNSETTLED = {'processing': 'its card is being charged: wait for the answer, or settle it (Workflow, Settle charge)',
+             'charge-unknown': 'nobody knows yet whether its card was charged: find out, then Workflow, Settle charge',
+             'refund-unknown': 'nobody knows yet whether its refund went through: find out, then Workflow, Settle refund'}
 
 
 def is_ended(document) -> bool:
@@ -309,12 +309,13 @@ def _charge_in_flight(invoice, status: str) -> None:
 
 def _cash_that_stays(cash, status: str) -> None:
     """Card money that moved is not undone by a word."""
+    from apps.transactions.services import reversal
     if cash.status in UNSETTLED:
         _stop(cash, status, f'{UNSETTLED[cash.status]}.')
     if (cash.metadata or {}).get('refunds'):
         _stop(cash, status, 'part or all of it was refunded, so it stays as the record of that. Refund what is left.')
-    if cash.gateway and cash.gateway != 'manual' and cash.holds_money and cash.amount:
-        _stop(cash, status, 'its card was charged. Refund it (Refund): that sends the money back and takes it off what it paid.')
+    if reversal.by_card(cash) and cash.holds_money and cash.amount:
+        _stop(cash, status, 'its card was charged. Refund it (Workflow, Refund card): that sends the money back and takes it off what it paid.')
     if cash.reconciled:
         _stop(cash, status, 'it is reconciled: the bank has it. Take it off the reconciliation first.')
 

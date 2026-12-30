@@ -218,7 +218,7 @@ def _charge_for(ctx) -> Dict[str, Any]:
     if ctx.data.get('method') not in (None, '', 'card'):
         raise Refused(400, 'pay_method_is_card',
                       'A payment through the card form is a card payment: the pay sets the method itself. Send it '
-                      'without a method; a check, cash or a transfer is recorded with Add cash. Nothing was charged.',
+                      'without a method; a check, cash or a transfer is recorded with Enter Cash. Nothing was charged.',
                       {'method': 'card'})
     if cash.purpose != PAYSERVICE or cash.status not in (None, '', 'new', 'pending') or cash.gateway_transaction_id:
         raise Refused(409, 'cash_not_payservice',
