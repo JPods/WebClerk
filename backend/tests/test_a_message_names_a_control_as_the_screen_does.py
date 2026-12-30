@@ -29,3 +29,15 @@ def test_an_order_with_invoices_is_sent_to_workflow_complete(admin, buyer):  # n
     _invoice(admin, order, line, 4)
     said = _refuse(lambda: _status(admin, order, 'canceled'), 'order_has_invoices')
     assert 'open the order and choose Workflow, Complete' in said and 'order~complete' not in said, said
+
+
+def test_the_card_commands_write_a_menu_and_its_entry_one_way():
+    """"Workflow, Settle charge", as every message here spells it; cash_commands.py wrote "Workflow > Settle charge" in eight
+    places (the lead, 2026-12-29). test_cash_commands.py asserts one of them where it is said."""
+    import inspect
+
+    from apps.transactions.services.cash import cash_commands
+    source = inspect.getsource(cash_commands)
+    assert 'Workflow > ' not in source
+    for control in ('Workflow, Settle charge', 'Workflow, Settle refund', 'Workflow, Keys'):
+        assert control in ' '.join(source.split()).replace("' f'", '').replace("' '", ''), control

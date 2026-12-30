@@ -837,7 +837,7 @@ def test_with_no_signing_key_on_the_connection_every_event_is_refused_loudly(
         answer = _receive(client, body)
         assert (answer.status_code, answer.json()['error']['code']) == (503, 'webhook_not_set_up')
         assert 'igning' not in answer.json()['message']              # a stranger is not told what is missing
-    assert 'no signing key' in caplog.text and 'Workflow > Keys' in caplog.text
+    assert 'no signing key' in caplog.text and 'Workflow, Keys' in caplog.text
     assert [r.levelname for r in caplog.records if 'webhook' in r.getMessage()] == ['ERROR'] * 3
     cash.refresh_from_db()
     assert cash.status == 'processing' and gateway.asked == []
