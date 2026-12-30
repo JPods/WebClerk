@@ -1097,7 +1097,8 @@ def _write(actor: Actor, obj, model_cls, model_key: str, norm_key: str, data: di
     # user's hook for this slot. Everything after the base is what every model gets.
     ctx = HookContext(actor=actor, verb='save', model_key=model_key, obj=obj, data=data,
                       is_update=is_update, changed=_changed(obj, snapshot), was=snapshot,
-                      costs_are_servers=lines_cost_is_servers)   # a clone's costs are a copy, not the caller's figures
+                      costs_are_servers=lines_cost_is_servers,   # a clone's costs are a copy, not the caller's figures
+                      servers=frozenset(server_set or ()))
     ctx.messages += notes
     if not_saved:
         ctx.messages.append(not_saved)

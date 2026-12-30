@@ -46,6 +46,7 @@ class HookContext:
     was: Dict[str, Any] = field(default_factory=dict)   # a save: each field's value before it
     linked: bool = False                    # a communication record linked back to its contact
     costs_are_servers: bool = False         # this save's costs are the server's own copy (a clone)
+    servers: FrozenSet[str] = frozenset()   # the keys of data the server authored, not the caller (save's server_set)
     cost_watch: Any = None                  # cost_log.before's reading, for cost_log.after
     held_before: Dict[int, float] = field(default_factory=dict)   # a receipt's or an invoice's lines before this save (reversal.before)
     messages: List[str] = field(default_factory=list)

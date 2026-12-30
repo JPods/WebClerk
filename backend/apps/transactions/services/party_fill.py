@@ -301,22 +301,25 @@ def _take_primary_contact(ctx, org) -> None:
     if isinstance(signal, dict) and signal.get('role') == CONTACT_ROLE:
         return                              # the "contact" button in this same save (take_party_from)
     company = org.company or f'customer #{org.pk}'
+    # Said to the person who chose the customer in this save. A document the server makes from another (To Invoice,
+    # Clone: the customer is the server's, ctx.servers) is filled the same way, and its command says its own.
+    say = (lambda _words: None) if ctx.servers & {'customer', 'customer_id'} else ctx.messages.append
     if obj.contact_id:
         from apps.orgs.services.contact_linking import contacts_of
         if _was_party(ctx, 'customer') and not contacts_of(org).filter(pk=obj.contact_id).exists():
             kept = Contact.objects.filter(pk=obj.contact_id).first()
             name = ((kept.attention or kept.get_full_name() or '').strip() if kept else '') or f'#{obj.contact_id}'
-            ctx.messages.append(f"The contact is still {name}, who is not one of {company}'s contacts. To change "
-                                f'who this {ctx.model_key} goes to: {where}.')
+            say(f"The contact is still {name}, who is not one of {company}'s contacts. To change who this "
+                f'{ctx.model_key} goes to: {where}.')
         return
     primary = Contact.objects.filter(pk=org.contact_id).first() if org.contact_id else None
     if primary is None:
-        ctx.messages.append(f'{company} has no primary contact, so this {ctx.model_key} names no contact and is '
-                            f'not emailed. {where}.')
+        say(f'{company} has no primary contact, so this {ctx.model_key} names no contact and is not emailed. '
+            f'{where}.')
         return
     obj.contact_id = primary.pk
     name = (primary.attention or primary.get_full_name() or '').strip() or f'#{primary.pk}'
-    ctx.messages.append(f"Contact set to {name}, {company}'s primary contact.")
+    say(f"Contact set to {name}, {company}'s primary contact.")
 
 
 def _listed(model_key: str, field: str, value: Any) -> Optional[str]:

@@ -158,3 +158,25 @@ def test_the_email_goes_at_its_event_to_the_contact_the_fill_named(
     with django_capture_on_commit_callbacks(execute=True):
         _choose(client, 'invoice', pk, status='released')
     assert [m.to for m in mail.outbox] == [[ann.email]]
+
+
+def test_an_invoice_made_from_an_order_is_filled_and_its_command_says_only_its_own(shipped_access, chart_of_accounts):  # noqa: F811
+    """To Invoice names the customer itself (nobody chose it in that save): the invoice takes the order's contact, or
+    the customer's primary contact when the order names none, and the command's answer is not led by a contact notice."""
+    from apps.core.services.door import Actor
+    from apps.core.services.verbs import run_command
+    from apps.products.models import Item
+    from apps.transactions.models import OrderLine
+    from apps.accounts.models import Term
+    Term.objects.get_or_create(ida='N30', defaults={'name': 'N30', 'is_active': True})
+    person = login('admin')[0]
+    buyer, ann = _customer('ZZ Has Primary', 'Ann')
+    bare, _none = _customer('ZZ No Primary')
+    item = Item.objects.create(name='Service', sku='ZZ-SVC', kind='service', uom='EA', price={'base': 10}, security_level=1)
+    for customer, expected in ((buyer, ann.pk), (bare, None)):
+        order = Order.objects.create(customer=customer, terms='N30', status='released', finance={'sales_tax_rate': 0})
+        line = OrderLine.objects.create(order=order, item={'item_id': item.pk, 'id_num': item.pk, 'description': item.name},
+                                        quantity={'active': 1, 'staged': 1}, price={'unit': 10, 'precision': 2})
+        made = run_command(Actor(user=person), 'to_invoice', 'order', order.pk, {'lines': [{'line_id': line.pk, 'qty': 1}]})
+        assert Invoice.objects.get(pk=made['invoice_id']).contact_id == expected
+        assert not [m for m in made['messages'] if isinstance(m, str) and ('primary contact' in m or 'Contact set' in m)]
