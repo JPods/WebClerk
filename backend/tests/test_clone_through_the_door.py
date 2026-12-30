@@ -6,6 +6,7 @@ from rest_framework.test import APIClient
 
 from apps.core.models import Contact
 from apps.core.models.log import Log
+from tests.command_roles import login, shipped_access  # noqa: F401
 
 pytestmark = pytest.mark.django_db
 
@@ -215,3 +216,21 @@ def test_a_superuser_saves_with_its_lines_what_it_saves_without_them(order):
     assert _not_enumerated(owner, 'order', header) == []
     assert _not_enumerated(admin, 'order', header) == ['prefs.search', 'prefs.userdefined', 'shipping.ship_to']
     assert _not_enumerated(owner, 'order', {'no_such': {'leaf': 1}}, prefix='lines.') == ['lines.no_such.leaf']
+
+
+def test_an_employees_copy_says_it_did_not_take_the_comments(order, shipped_access):  # noqa: F811
+    """The screen tells the person "Its comments were not copied" from this (WorkflowSelect.cloneDone), and opens
+    the copy by clone_id and model_name (browser pass 2026-12-30, defect 15). Whether an employee's copy should
+    carry the comments, as a superuser's does, waits for the owner."""
+    from apps.transactions.models import Order
+    o, _item = order
+    Order.objects.filter(pk=o.pk).update(status='released', dt_journaled=0, comments={'public': [
+        {'text': 'Leave at the side door', 'by': 'Sam Sales', 'dt': 1767000000000}]})
+    person, client = login('sales')
+    response = client.post(f'/wcapi/order/{o.pk}/clone/', {'include_children': True}, format='json')
+    assert response.status_code == 200, response.content
+    result = response.json()['data']['result']
+    copy = Order.objects.get(pk=result['clone_id'])
+    assert result['model_name'] == 'order' and result['clone_ida'] == (copy.ida or '')
+    assert 'comments.public' in result['not_saved']
+    assert not (copy.comments or {}).get('public')

@@ -1,5 +1,6 @@
 /* LastChecked: 2026-08-16 | WhereUsed: Window frame for all content | Theme: --wc-* variables */
 import { ReactNode } from "react";
+import { WindowInFront } from "@/context/WindowInFrontContext";
 import { useAppSelector } from "../store/hooks";
 import { useWindowManager } from "../context/WindowManagerContext";
 import { WindowPathProvider } from "../context/WindowPathContext";
@@ -72,7 +73,7 @@ export default function MacWindowChrome({ path, children, onActivate, x, y, widt
       <div className="relative flex-1 overflow-auto"
         style={{ backgroundColor: 'var(--wc-window-bg)', color: 'var(--wc-text)' }}>
         <WindowPathProvider value={path}>
-        {children}
+        <WindowInFront.Provider value={isActive}>{children}</WindowInFront.Provider>
         </WindowPathProvider>
         {showSpinner && (
           <div className="pointer-events-none absolute inset-0 z-[500] flex items-center justify-center"

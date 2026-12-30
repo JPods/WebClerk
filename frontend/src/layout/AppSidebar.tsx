@@ -229,10 +229,10 @@ const AppSidebar: React.FC = () => {
 
   const savedModels: string[] = isPortal
     ? (isCustomer ? PORTAL_CUSTOMER_MODELS : isVendor ? PORTAL_VENDOR_MODELS : ['contact', 'action'])
-    : getUI<string[]>('navbar.models', ['agenda', 'quote', 'order', 'invoice', 'purchase', 'action']);
+    : getUI<string[]>('navbar.models');
   const savedDashboards: string[] = isPortal
     ? PORTAL_DASHBOARDS
-    : getUI<string[]>('navbar.dashboards', ['dashboard', 'products', 'transactions', 'orgs', 'administration', 'kanban', 'gantt', 'timesheet', 'alice', 'databrowser', 'json']);
+    : getUI<string[]>('navbar.dashboards');      // the person's saved menu, else the one default (utils/contactUI)
 
   const modelNames = editingSection ? localModels : savedModels;
   const dashboardNames = editingSection ? localDashboards : savedDashboards;

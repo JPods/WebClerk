@@ -20,7 +20,8 @@ import ToolbarIcon from './ToolbarIcon';
 import { TB } from './toolbarActions';
 import { WorkflowSelect } from './WorkflowSelect';
 import { manageAction } from '@/api/wcapi';
-import { ADJUSTMENT_LIST, askWithBom } from '@/pages/admin/adjustmentList';
+import { actsOnSelection, runOnSelection } from '@/pages/admin/reportOnSelection';
+import { askTwice } from '@/utils/askTwice';
 import { downloadText } from '@/utils/downloadText';
 import { safeHref } from '@/utils/safeHref';
 import { DollarSign } from 'lucide-react';
@@ -86,11 +87,9 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
   const formatting = useFormatting();
   const behaviors = useModelBehaviors(modelName);
   const isEditing = modeProp ? modeProp !== 'view' : (isEditingProp ?? false);
-  const [deleteConfirm, setDeleteConfirm] = useState(false);
   // Holding ⌘ (Ctrl on Windows) turns Cancel into Delete (Bill, 2026-12-11: "My expectation
-  // was command-key-down would switch cancel button to delete"). The click still asks once.
+  // was command-key-down would switch cancel button to delete"). A delete asks twice, as a list's does.
   const [commandHeld, setCommandHeld] = useState(false);
-  const [confirmAtCancel, setConfirmAtCancel] = useState(false);
   useEffect(() => {
     const held = (e: KeyboardEvent) => setCommandHeld(e.metaKey || e.ctrlKey);
     const released = () => setCommandHeld(false);
@@ -103,7 +102,13 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
       window.removeEventListener('blur', released);
     };
   }, []);
-  const mayDelete = !!(canDelete && onDelete && canEdit && data?.id);
+  // Whoever is handed a delete may ask for it on a record that exists; the server decides, and its refusal is shown
+  // (a void invoice is closed to edits and is still deleted; a journalized one says how it is reversed).
+  const mayDelete = !!(canDelete && onDelete && data?.id);
+  const askDelete = () => {
+    const name = `${modelName} ${data?.ida || `#${data?.id}`}`;
+    if (askTwice(name, name)) onDelete!();
+  };
 
   const handlePrintSelect = async (report: ReportRecord) => {
     const rec = currentData || data;
@@ -122,6 +127,18 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
     // Action-type report — calls a manage action
     if (config.action) {
       const confirmMsg = config.confirm as string;
+
+      // A report that acts on a selection: this record is the selection, run as a list runs it.
+      if (actsOnSelection(config.action)) {
+        const said = await runOnSelection(report, modelName, [Number(rec.id)], confirmMsg);
+        if (!said) return;
+        dispatch(showToast({ message: said.message, type: said.type }));
+        if (said.ran) {
+          onWorkflowComplete?.(said);
+          if (!isEditing) onWorkflowRefresh?.();    // what the action wrote on the record, such as that it was emailed
+        }
+        return;
+      }
       if (confirmMsg && !confirm(confirmMsg)) return;
 
       // Build params from record fields
@@ -132,11 +149,6 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
       }
       // Merge any static params
       if (config.params) Object.assign(params, config.params);
-      if (config.action === ADJUSTMENT_LIST) {
-        const withBom = askWithBom();
-        if (withBom === null) return;
-        params.with_bom = withBom;
-      }
 
       try {
         const result = await manageAction(config.action as string, params);
@@ -194,21 +206,10 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
       {isEditing && saveBlocked && (
         <span data-wc="save-blocked" className="text-xs text-red-600 dark:text-red-400 max-w-md leading-tight">{saveBlocked}</span>
       )}
-      {onClose && (confirmAtCancel && mayDelete ? (
-        <button data-wc="delete-confirm"
-          className="px-2 py-0.5 db-font-sm font-semibold rounded bg-red-600 text-white hover:bg-red-700 transition-colors"
-          onClick={() => { setConfirmAtCancel(false); onDelete!(); }}
-          onBlur={() => setConfirmAtCancel(false)}
-          autoFocus
-          title="Click again to confirm delete"
-        >
-          Confirm?
-        </button>
-      ) : commandHeld && mayDelete ? (
-        <ToolbarIcon action={TB.deleteRecord} title="Delete Record (release ⌘ for Cancel)" danger
-          onClick={() => setConfirmAtCancel(true)} />
+      {onClose && (commandHeld && mayDelete ? (
+        <ToolbarIcon action={TB.deleteRecord} title="Delete Record (release ⌘ for Cancel)" danger onClick={askDelete} />
       ) : (
-        <ToolbarIcon action={TB.cancel} title="Cancel / Close Record (hold ⌘ to delete)" onClick={onClose} />
+        <ToolbarIcon action={TB.cancel} title={mayDelete ? 'Cancel / Close Record (hold ⌘ to delete)' : 'Cancel / Close Record'} onClick={onClose} />
       ))}
 
       {/* Report / Print — reads Report records */}
@@ -263,23 +264,9 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
       )}
       {data?.id && <span className="db-font-sm font-mono" style={{ color: 'var(--db-text-dim)' }}>#{data.id}</span>}
 
-      {/* Delete — far right, single confirm */}
-      {canDelete && onDelete && (
-        deleteConfirm ? (
-          <button
-            className="ml-2 px-2 py-0.5 db-font-sm font-semibold rounded bg-red-600 text-white hover:bg-red-700 transition-colors"
-            onClick={() => { setDeleteConfirm(false); onDelete(); }}
-            onBlur={() => setDeleteConfirm(false)}
-            autoFocus
-            title="Click again to confirm delete"
-          >
-            Confirm?
-          </button>
-        ) : (
-          <ToolbarIcon action={TB.deleteRecord} title="Delete Record" danger
-            disabled={!canEdit || !data?.id}
-            onClick={() => setDeleteConfirm(true)} />
-        )
+      {/* Delete — far right; asks twice */}
+      {mayDelete && (
+        <ToolbarIcon action={TB.deleteRecord} title="Delete Record" danger onClick={askDelete} />
       )}
     </div>
   );

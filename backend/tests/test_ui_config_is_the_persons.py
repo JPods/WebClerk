@@ -47,3 +47,52 @@ def test_manage_saves_for_the_signed_in_person(client, django_user_model):
     one.refresh_from_db(); two.refresh_from_db()
     assert (one.config or {}).get('ui', {}).get('detail', {}).get('default_view') == 'admin'
     assert 'ui' not in (two.config or {})
+
+
+@pytest.mark.django_db
+def test_one_persons_saved_menu_is_not_shown_to_the_next_person(django_user_model):
+    """Browser pass 2026-12-30, defect 12: the owner saved a side menu and sales, who had saved none, was shown it
+    until the server restarted. The default was changed in place by the first person's read."""
+    import copy
+    from apps.core.services import ui_config
+    shipped = copy.deepcopy(ui_config.DEFAULT_UI_CONFIG)
+    owner, sales = _person(django_user_model, 5), _person(django_user_model, 6)
+    assert get_ui_config(sales.pk) == shipped                       # before anyone saves
+    menu = ['dashboard', 'adjust']
+    save_ui_config({'navbar': {'dashboards': menu}, 'theme': {'dark': {'font': {'size': 18}}}}, owner.pk)
+    assert get_ui_config(owner.pk)['navbar']['dashboards'] == menu
+    assert get_ui_config(owner.pk)['theme']['dark']['font']['size'] == 18
+    assert get_ui_config(sales.pk) == shipped                       # sales, who saved nothing, has the default
+    assert get_ui_config(None) == shipped
+    assert ui_config.DEFAULT_UI_CONFIG == shipped                   # and the default itself is as it was
+
+
+@pytest.mark.django_db
+def test_what_a_reader_does_with_an_answer_changes_nobody_elses(django_user_model):
+    from apps.core.services import ui_config
+    one, two = _person(django_user_model, 7), _person(django_user_model, 8)
+    for answer in (get_ui_config(one.pk), get_ui_config(None), get_ui_config(10 ** 9)):
+        answer['navbar']['dashboards'].append('mine')
+        answer['theme']['dark']['colors']['text'] = '#000000'
+    assert 'mine' not in get_ui_config(two.pk)['navbar']['dashboards']
+    assert 'mine' not in ui_config.DEFAULT_UI_CONFIG['navbar']['dashboards']
+    assert ui_config.DEFAULT_UI_CONFIG['theme']['dark']['colors']['text'] == '#ececec'
+
+
+@pytest.mark.django_db
+def test_two_people_at_the_door_each_read_their_own_menu(django_user_model):
+    from rest_framework.test import APIClient
+    owner, sales = _person(django_user_model, 9), _person(django_user_model, 10)
+
+    def ask(person, action, params=None):
+        api = APIClient()
+        api.force_authenticate(person)
+        answer = api.post('/wcapi/_manage/', {'action': action, 'params': params or {}}, format='json')
+        assert answer.status_code == 200, answer.content
+        return answer.json()['data']
+
+    before = ask(sales, 'get_ui_config')['navbar']
+    ask(owner, 'get_ui_config')
+    ask(owner, 'save_ui_config', {'config_ui': {'navbar': {'dashboards': ['dashboard', 'adjust'], 'models': ['item']}}})
+    assert ask(owner, 'get_ui_config')['navbar'] == {'dashboards': ['dashboard', 'adjust'], 'models': ['item']}
+    assert ask(sales, 'get_ui_config')['navbar'] == before

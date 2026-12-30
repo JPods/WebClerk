@@ -1,7 +1,8 @@
 /**
  * useEditHold — one person edits a record at a time (Bill, 2026-11-02). Opening a record takes its
  * hold (POST /wcapi/<model>/<id>/hold/); working in it extends the hold (at most once a minute);
- * leaving it gives it back. If someone else holds it, `heldBy` says who and until when — the form
+ * leaving it gives it back: closing it, going to another page while it has nothing unsaved (its window
+ * stays open behind), or leaving the page itself (the address bar, a reload, the tab closed). If someone else holds it, `heldBy` says who and until when — the form
  * shows the notice and stays read-only — and the hook asks again every 30 seconds, so the record
  * opens when they leave it or their hold runs out. The server refuses their save anyway (423);
  * this is the notice. Service: backend/apps/core/services/edit_hold.py.
@@ -19,10 +20,12 @@ interface HoldAnswer { mine: boolean; holder: { contact_id: number; name?: strin
 const ASK_AGAIN_MS = 30_000;
 const EXTEND_EVERY_MS = 60_000;
 
-export function useEditHold(modelName: string | undefined, recordId: number | string | undefined | null) {
+/** `present`: the person is in the record (its window is in front, or it has edits not yet saved). While they are
+ *  not, the hold is given back, and it is taken again when they return. */
+export function useEditHold(modelName: string | undefined, recordId: number | string | undefined | null, present = true) {
   const [heldBy, setHeldBy] = useState<HeldBy | null>(null);
   const lastTaken = useRef(0);
-  const target = modelName && recordId ? `/wcapi/${modelName}/${recordId}` : null;
+  const target = modelName && recordId && present ? `/wcapi/${modelName}/${recordId}` : null;
 
   const take = useCallback(async () => {
     if (!target) return;
@@ -67,6 +70,25 @@ export function useEditHold(modelName: string | undefined, recordId: number | st
         apiClient.post(`${target}/release/`, {}).catch(() => undefined);
       }, 0);
       pendingRelease.current.set(target, timer);
+    };
+  }, [target, take]);
+
+  // The page itself is left: the address bar, a reload, the tab or the browser closed. No cleanup above runs then,
+  // so the release is sent as the page goes, marked to outlive it (keepalive). A browser that is killed sends
+  // nothing, and the hold runs out by its time. A page put aside whole and brought back (the Back button) takes
+  // its hold again.
+  useEffect(() => {
+    if (!target) return;
+    const leave = () => {
+      if (held.current !== target) return;
+      apiClient.post(`${target}/release/`, {}, { adapter: 'fetch', fetchOptions: { keepalive: true } }).catch(() => undefined);
+    };
+    const back = (e: PageTransitionEvent) => { if (e.persisted) take(); };
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('pageshow', back);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pageshow', back);
     };
   }, [target, take]);
 

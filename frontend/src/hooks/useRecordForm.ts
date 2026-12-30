@@ -20,6 +20,7 @@ import { transactionBody } from '@/api/transactionBody';
 import { showToast } from '@/store/slices/toastSlice';
 import { useAddRecord } from '@/hooks/useAddRecord';
 import { useEditHold, type HeldBy } from '@/hooks/useEditHold';
+import { useWindowInFront } from '@/context/WindowInFrontContext';
 import type { DetailLayout } from '@/hooks/useDetailLayout';
 import { useFormDraft, type DraftGetter } from '@/hooks/useFormDraft';
 import { changedFields } from '@/utils/changedFields';
@@ -281,7 +282,17 @@ export function useRecordForm(opts: RecordFormOptions) {
 
   // ── Edit tier, hold, auto-edit ───────────────────────────────────
   const editTier = useMemo(() => editTierOf(data, layout), [data, layout]);
-  const hold = useEditHold(modelName, recordId || undefined);
+  // The hold is the person's while they are in the record: its window in front, or edits in it not yet saved.
+  // Gone to another page with nothing unsaved, they have left it, and it is given back; back in front, it is taken again.
+  const inFront = useWindowInFront();
+  const [unsaved, setUnsaved] = useState(false);
+  const hold = useEditHold(modelName, recordId || undefined, inFront || unsaved);
+  // While they were away it was not theirs, and another person may have saved it: back in front, it is read again.
+  const wasAway = useRef(false);
+  useEffect(() => {
+    if (inFront && wasAway.current) fetchData();
+    wasAway.current = !(inFront || unsaved);
+  }, [inFront, unsaved]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (isEditing) hold.touch(); }, [editData]); // eslint-disable-line react-hooks/exhaustive-deps
   const canEdit = mayEdit && editTier !== 'closed' && !hold.heldBy;
 
@@ -382,6 +393,7 @@ export function useRecordForm(opts: RecordFormOptions) {
     if (Object.keys(changedFields(data, header)).some((k) => k !== 'id' && k !== 'version')) return true;
     return (editData.lines || []).some((l: any) => l._dirty || l._new || (l._removed && isPersistedLine(l)));
   }, [isEditing, editData, data]);
+  useEffect(() => { setUnsaved(hasChanges); }, [hasChanges]);
   useEffect(() => {
     if (!hasChanges) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };

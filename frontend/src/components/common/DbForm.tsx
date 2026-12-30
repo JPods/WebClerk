@@ -50,6 +50,7 @@ import AddCashDialog from '@/apps/transactions/components/AddCashDialog';
 // Ensure card components are registered
 import '@/components/cards';
 import { DetailToolbar } from '@/components/common/DetailToolbar';
+import { deleteFromPage } from '@/components/common/deleteFromPage';
 import CommunicationCard from '@/components/common/CommunicationCard';
 import PrimaryContactCard from '@/components/common/PrimaryContactCard';
 import CollapsiblePanel from '@/apps/common/components/CollapsiblePanel';
@@ -225,6 +226,15 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
   }), [modelName, recordId, currentData, isEditing, form.hasChanges, form.setField, form.fetchData, addTab, form.mayChecklist, windowManager]);
 
   const [showAddCash, setShowAddCash] = useState(false);
+  // Delete from the record's own page (the toolbar has asked twice). The server decides: its refusal is shown
+  // whole, and the record stays open. Deleted, the page closes: there is nothing left to show.
+  const handleDelete = async () => {
+    const gone = await deleteFromPage(modelName, Number(recordId), `${modelName} ${data?.ida || `#${recordId}`}`,
+      (toast) => dispatch(showToast(toast)));
+    if (!gone) return;
+    if (onClose) { onClose(); return; }
+    windowManager.closeWindow(`/${modelName}/${recordId || ''}`);
+  };
   const handleClose = () => {
     if (inline && onCancelInline) { onCancelInline(); return; }
     // Unsaved edits are set aside, not refused (guide, not barriers): the toast offers Undo,
@@ -371,6 +381,8 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
           onSave={form.save}
           onCancel={form.cancel}
           onClose={handleClose}
+          canDelete={hasModelAccess(modelName, 'delete')}
+          onDelete={recordId ? handleDelete : undefined}
           onToggleDesign={formName ? undefined : toggleDesign}
           onWorkflowComplete={onWorkflowComplete}
           onWorkflowSaveFirst={isEditing && form.hasChanges ? () => form.save({ keepEditing: true }) : undefined}

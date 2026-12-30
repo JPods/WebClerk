@@ -1201,6 +1201,27 @@ def _role_refusal(action_name: str, role) -> Optional[str]:
 
 
 
+class MissingParam(Exception):
+    """An action was asked for without a parameter it cannot run without."""
+
+    def __init__(self, action: str, param: str):
+        self.param = param
+        super().__init__(f"'{action}' needs the parameter '{param}', and the request did not send it.")
+
+
+class _Params(dict):
+    """An action's parameters. A handler reads what it cannot run without as ``p['ids']``; a request that left
+    it out is answered 400 naming it, not 500 with the bare key (browser pass 2026-12-30, defect 3:
+    "action 'email_documents' failed: 'ids'")."""
+
+    def __init__(self, action: str, sent: dict):
+        super().__init__(sent)
+        self.action = action
+
+    def __missing__(self, key):
+        raise MissingParam(self.action, key)
+
+
 # ---------------------------------------------------------------------------
 # View
 # ---------------------------------------------------------------------------
@@ -1250,7 +1271,12 @@ class ManageWcapiView(APIView):
             )
 
         # Who is acting — set by the server, never taken from the client.
-        params = dict(params or {})
+        if not isinstance(params, dict):
+            return api_response(
+                success=False, status_code=status.HTTP_400_BAD_REQUEST,
+                message=f"'{action_name}' takes its parameters as an object, not {type(params).__name__}",
+                error={"code": "invalid_params", "details": {"action": action_name}})
+        params = _Params(action_name, params)
         params['_acting_user_id'] = request.user.pk if getattr(request, 'user', None) and request.user.is_authenticated else None
 
         # Who acted, from the login, never from the client (row 9): handlers that record it read this.
@@ -1277,6 +1303,13 @@ class ManageWcapiView(APIView):
             # A door's refusal is the answer, with its own status and code — not a 500.
             return api_response(success=False, status_code=refused.status,
                                 message=refused.message, error=refused.as_error())
+        except MissingParam as missing:
+            return api_response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                message=str(missing),
+                error={"code": "missing_param", "details": {"action": action_name, "param": missing.param}},
+            )
         except (ValueError, TypeError) as exc:
             return api_response(
                 success=False,

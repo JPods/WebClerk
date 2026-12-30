@@ -165,8 +165,17 @@ def _not_enumerated(actor, model_name: str, payload: dict, prefix: str = "") -> 
     # An underscore key is a signal (common/schemas/carrier.py), admitted or refused by the
     # carrier and the behaviour's SIGNALS, never by the field enumeration: _totals_preview
     # is a dict, and its leaves are not fields of the record (readme 107).
+    # The same holds on a line. ``lines._new`` and ``lines._index`` are the carrier's signals
+    # (CARRIER_KEYS), what to do with the line and not what it is, and no role's list names
+    # them: judged as fields they refused every line the adjustment form added, for every role
+    # (browser pass 2026-12-30, defect 1). ``_delete`` keeps its own rule, above: who may take
+    # a line off is a question about the person. An underscore key the carrier does not know
+    # is still refused here, by name.
+    from common.schemas.carrier import CARRIER_KEYS
+    signals = CARRIER_KEYS - {'_delete'}
     return sorted(p for p in offered
                   if p not in allowed
+                  and p.rsplit(".", 1)[-1] not in signals
                   and not (not prefix and "." in p and p.split(".")[0] in allowed)
                   and p.rsplit(".", 1)[-1] not in _NOT_A_FIELD
                   and p.split(".")[0] not in _NOT_A_FIELD
