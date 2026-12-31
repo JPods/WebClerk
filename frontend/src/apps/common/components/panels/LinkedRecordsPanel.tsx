@@ -294,8 +294,12 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
     const rows = await getRecords(linkedModel, { id__in: ids.join(','), limit: 100 }) as any;
     return rows?.results || [];
   }, [parentModel, parentId, linkedModel, byField, byParent, read]);
-  const { viewRefusal, viewLimit, loading: accessLoading } = usePermissions();
+  const { viewRefusal, viewLimit, loading: accessLoading, hasModelAccess, getModelPermissions } = usePermissions();
   const refused = viewRefusal(linkedModel);
+  // + add is not offered where the permissions answer says this role may not make the record: the same reading
+  // the list's + Add and a form's use. A rep's touches tab offered it and the server refused it (browser pass
+  // m29, defect 38).
+  const mayAdd = !getModelPermissions(linkedModel) || hasModelAccess(linkedModel, 'create');
   const { records: readRows, loading, error: readError, refresh, status } = usePanelRecords<Rec>(linkedModel,
     { parentModel, parentId, linkedModel, byField },
     // No parent id yet (the record is still loading): wait, do not ask for record "undefined".
@@ -352,14 +356,14 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
   // field for the parent, or lists each record in the other's refs.links, and copies what the
   // parent holds (core/services/new.py _born_in). The browser names no field and writes no link,
   // except a panel whose rows are read by a field it was given (byField: a serial's item_id).
-  const addOptions = useMemo(() => !editable || !parentId ? null : {
+  const addOptions = useMemo(() => !editable || !mayAdd || !parentId ? null : {
     parent: byField ? { field: byField, id: parentId } : { model: parentModel, id: parentId },
     afterMade: () => { refresh(); },
-  }, [editable, parentId, byField, parentModel, refresh]);
+  }, [editable, mayAdd, parentId, byField, parentModel, refresh]);
   const { onAdd: onAddCard, addCard } = usePanelAdd(linkedModel, addOptions);
   // + add by picking (a BOM's child item): the row is made with the parent and the pick at once.
   const [picking, setPicking] = useState(false);
-  const onAdd = pick ? (editable ? () => setPicking(v => !v) : undefined) : onAddCard;
+  const onAdd = pick ? (editable && mayAdd ? () => setPicking(v => !v) : undefined) : onAddCard;
   const handlePick = useCallback(async (picked: Rec) => {
     if (!pick || !byField) return;
     try {

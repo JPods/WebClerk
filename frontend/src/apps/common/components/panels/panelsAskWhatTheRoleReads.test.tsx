@@ -12,7 +12,7 @@ vi.mock('./usePermissions', () => ({ usePermissions: () => ({ canView: true }) }
 vi.mock('./DbColumns', () => ({ DbColumns: ({ error, data, emptyMessage }: any) => <p>{error || (data.length ? `${data.length} rows` : emptyMessage)}</p> }));
 const viewRefusal = (m: string) => (hidden.models.includes(m) ? `Your role does not view ${m} records.` : null);
 const viewLimit = (m: string) => (m === 'document' ? 'Your role sees only checklist document records.' : null);
-const access = { loading: false, viewRefusal, viewLimit };
+const access = { loading: false, viewRefusal, viewLimit, getModelPermissions: () => null, hasModelAccess: () => true };
 vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => access }));
 import { LinkedRecordsPanel } from './LinkedRecordsPanel';
 import TransactionsPanel from './TransactionsPanel';
