@@ -66,7 +66,10 @@ _SAID_BY = {'parent': ('parent_model', 'model_name'), 'source': ('source_model',
 #: Lists of bare ids whose name does not end in _ids.
 _BARE_LISTS = ('parents', 'children')
 #: What an entry is kept under when that says no kind, so the entry does, by one of _ENTRY_SAYS.
-_ANY_KIND = ('parent', 'parents', 'child', 'children', 'source', 'original', 'record', 'used')      # used: a report's uses
+#: credits: the invoice a credit memo credits, refs.credits {model, id, ida} (credit_memo.py). Its lines say
+#: theirs by name (refs.credits.invoice_id, invoice_line_id) and need no entry here.
+_ANY_KIND = ('parent', 'parents', 'child', 'children', 'source', 'original', 'record', 'used',      # used: a report's uses
+             'credits')
 _ENTRY_SAYS = ('model_name', 'model', 'type')
 #: JSON columns of figures: a number in one is an amount, unless its name is an id's or a kind's.
 FIGURES = frozenset(('totals', 'price', 'cost', 'quantity', 'metrics', 'finance', 'shipping', 'financial', 'commission',

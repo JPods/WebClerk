@@ -338,7 +338,7 @@ def _places():
             elif leaf[:-3] in _SAID_BY and leaf.endswith('_id'):          # only with the field that says what it names
                 if '.' not in ref.path and not names & set(_SAID_BY[leaf[:-3]]):
                     unknown.add((label, ref.path))
-            elif leaf == 'id' and ref.path.split('.')[-2] in ('source', 'used'):
+            elif leaf == 'id' and ref.path.split('.')[-2] in ('source', 'used', 'credits'):
                 continue                                                 # its entry says the model
             elif ref.fault != 'is a number under a name bundle_references does not know' or leaf.endswith(('_id', '_by', '_ids')):
                 unknown.add((label, ref.path))
