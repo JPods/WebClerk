@@ -430,10 +430,18 @@ class PhoneBehaviour(ModelBehaviour):
 
 
 class TouchBehaviour(ModelBehaviour):
-    """A touch names a known channel and a real org (moved from Touch.pre_save_hook)."""
+    """A touch names a known channel and a real org (moved from Touch.pre_save_hook), and its contact is in its
+    refs.links as every link is written (Bill, Q903, 2026-12-30: "We can save by contact_ida, but search by contact
+    name and store that contact info in rich .refs.links without a migration")."""
+
+    #: The touch's contact named by its ida, for a caller that has no id (an agent, the API). The server finds the
+    #: contact and stores what a pick on the screen stores: contact_id, attention, and its element in refs.links.contact.
+    SIGNALS = {'_contact_ida': str}
 
     def before_save(self, ctx: HookContext) -> None:
         from apps.core.services.door import Refused
+        self._contact_by_ida(ctx)
+        self._contact_in_links(ctx)
         channels = dict(type(ctx.obj).CHANNEL_CHOICES)
         if 'channel' in ctx.data and ctx.data['channel'] not in channels:
             msg = f'channel: must be one of {", ".join(channels.keys())}'
@@ -446,6 +454,65 @@ class TouchBehaviour(ModelBehaviour):
             except Exception as e:  # noqa: BLE001 — the validator's message is the answer
                 msg = str(e.detail[0]) if hasattr(e, 'detail') else str(e)
                 raise Refused(400, 'validation', msg, msg)
+
+
+    @staticmethod
+    def _contact_by_ida(ctx: HookContext) -> None:
+        """``_contact_ida`` names the touch's contact. Only a contact the caller may read is found, so the answer
+        tells an outside login nothing of the others."""
+        from apps.core.services.door import Refused
+        if '_contact_ida' not in ctx.data:
+            return
+        ida = str(ctx.data.get('_contact_ida') or '').strip()
+        if not ida:
+            raise Refused(400, 'contact_ida_empty', 'Not saved: _contact_ida is empty. Send the ida of the contact this '
+                          'touch is with, or leave _contact_ida out and send contact_id.', {'field': '_contact_ida'})
+        from apps.core.services.record_serialize import visible_queryset
+        _cls, rows = visible_queryset('contact', actor=ctx.actor)
+        found = list(rows.filter(ida=ida).values_list('pk', flat=True)[:2])
+        if len(found) != 1:
+            why = (f'{len(found)} contacts have the ida {ida!r}' if found
+                   else f'no contact you can open has the ida {ida!r}')
+            raise Refused(400, 'contact_ida_not_found', f'Not saved: {why}. Find the contact by name (search contact) '
+                          f'and send its id as contact_id, or correct the ida.', {'field': '_contact_ida', 'ida': ida})
+        sent = ctx.data.get('contact_id')
+        if sent not in (None, '') and str(sent) != str(found[0]):
+            raise Refused(400, 'contact_ida_and_id_disagree', f'Not saved: _contact_ida {ida!r} is contact {found[0]} '
+                          f'and contact_id is {sent}. Send one of them, or the two for the same contact.',
+                          {'field': '_contact_ida', 'ida': ida, 'contact_id': sent})
+        ctx.obj.contact_id = found[0]
+
+    @staticmethod
+    def _contact_in_links(ctx: HookContext) -> None:
+        """The touch's contact is the first element of refs.links.contact, written by the one writer of a link
+        (denorm_registry.link_entry: id, ida, attention and the contact's other declared facts), so a touch shows who
+        it was with without a query. The element keeps keys that are the link's own (purpose). When the contact
+        changes, the element of the one it was goes; the other people linked to the touch stay as they are. A touch
+        with no contact, or whose contact is gone, is left as it is."""
+        obj = ctx.obj
+        was = ctx.was.get('contact_id') if ctx.is_update else None
+        if not obj.contact_id:
+            return
+        from apps.core.models import Contact
+        from common.denorm_registry import get_denorm_fields, link_entry
+        contact = Contact.objects.filter(pk=obj.contact_id).first()
+        if contact is None:
+            return
+        refs = obj.refs if isinstance(obj.refs, dict) else {}
+        links = refs.get('links') if isinstance(refs.get('links'), dict) else {}
+        listed = [e for e in (links.get('contact') if isinstance(links.get('contact'), list) else [])]
+
+        def names(element, contact_id) -> bool:
+            return isinstance(element, dict) and str(element.get('id')) == str(contact_id)
+        own = next((e for e in listed if names(e, obj.contact_id)), {})
+        declared = {f.strip() for f in get_denorm_fields('contact')} | {'id'}
+        entry = {**{k: v for k, v in own.items() if k not in declared}, **link_entry(contact, 'contact')}
+        rest = [e for e in listed if not names(e, obj.contact_id)
+                and not (was and str(was) != str(obj.contact_id) and names(e, was))]
+        after = [entry, *rest]
+        if after == listed:
+            return
+        obj.refs = {**refs, 'links': {**links, 'contact': after}}
 
 
 # ── helpers moved off the models ──────────────────────────────────────

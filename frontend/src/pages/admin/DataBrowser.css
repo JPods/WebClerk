@@ -1726,23 +1726,14 @@
   text-decoration-style: solid;
 }
 
-.touch-contact-name {
-  border: none;
-  background: transparent;
-  color: var(--db-text);
-  font-weight: 600;
-  font-size: inherit;
-  cursor: pointer;
-  padding: 2px 4px;
-  border-radius: 3px;
-  white-space: nowrap;
-  transition: background 0.15s;
-}
-.touch-contact-name:hover {
-  background: color-mix(in srgb, var(--db-accent) 12%, transparent);
-}
-
-/* ContactPicker search */
+/* One party of a touch: the standard lookup with its label and the chosen contact's phone and email */
+.touch-contact { position: relative; }
+.touch-contact--compact { display: inline-block; min-width: 12em; }
+.touch-contact-heading { margin-bottom: 2px; font-size: 0.92em; }
+.touch-contact-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.touch-contact-pair { display: flex; gap: 16px; }
+.touch-contact-pair > .touch-contact { flex: 1; }
+.touch-contact-side { font-size: 0.75em; color: var(--db-text-muted); }
 .touch-contact-search {
   border: 1px solid var(--db-border);
   border-radius: 3px;
@@ -1750,47 +1741,11 @@
   background: var(--db-input-bg, var(--db-surface));
   color: var(--db-text);
   min-width: 100px;
-  flex: 1;
+  width: 100%;
 }
 .touch-contact-search::placeholder {
   color: var(--db-text-muted);
   font-style: italic;
-}
-.touch-contact-results {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  z-index: 100;
-  background: var(--db-surface, #fff);
-  border: 1px solid var(--db-border);
-  border-radius: 4px;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.2);
-  max-height: 200px;
-  overflow-y: auto;
-}
-.touch-contact-result {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 10px;
-  border: none;
-  background: transparent;
-  color: var(--db-text);
-  cursor: pointer;
-  text-align: left;
-  font-size: 0.85em;
-}
-.touch-contact-result:hover {
-  background: color-mix(in srgb, var(--db-accent) 10%, transparent);
-}
-.touch-contact-result-name {
-  font-weight: 600;
-}
-.touch-contact-result-detail {
-  color: var(--db-text-muted);
-  font-size: 0.9em;
 }
 
 /* ── Touch mobile responsive ── */
@@ -1831,12 +1786,6 @@
     width: 32px;
     height: 32px;
     font-size: 14px;
-  }
-  .touch-contact-name {
-    font-size: 14px;
-  }
-  .touch-contact-results {
-    max-height: 50vh;
   }
 }
 

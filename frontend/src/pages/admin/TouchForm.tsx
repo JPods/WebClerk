@@ -1,5 +1,7 @@
 /* LastChecked: 2026-08-17 | WhereUsed: TouchBar (dialog), ActionFloatingWindow (inline) | WhoCreated: Bill+Claude */
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { getRecord } from '@/api/wcapi';
+import { LookupWidget } from '@/components/widgets/LookupWidget';
 import { ContactPanel } from '@/apps/common/components/panels/ContactPanel';
 import type { RefContact } from '@/apps/common/components/panels/ContactPanel';
 
@@ -22,121 +24,78 @@ const OUTCOMES: [string, string][] = [
 ];
 
 // ---------------------------------------------------------------------------
-// ContactPicker — type-ahead search for a single contact
+// TouchContact — one party of a touch, chosen by name with the standard lookup (Bill, Q903, 2026-12-30).
+// The lookup is LookupWidget, as on every form: type a name, the matches are the contacts this login may
+// read (/wcapi/contact/), click one. Around it: the label opens the contact (Shift-click reads it again),
+// and the phone and email of the one chosen. The touch stores the choice as contact_id (or logged_by);
+// the server writes the contact's element in refs.links.contact and its attention.
 // ---------------------------------------------------------------------------
 
-interface ContactPickerProps {
-  label: string;
-  contactId: number;
-  contactName: string;
-  contactPhone?: string;
-  contactEmail?: string;
-  onChange: (id: number, name: string, phone: string, email: string) => void;
-  fontSize: number;
+const copyBadge = (text: string, label: string) => (
+  <button className="touch-copy-badge" title={`Copy ${label}`}
+    onClick={(e) => { e.preventDefault(); e.stopPropagation(); navigator.clipboard.writeText(text); }}>
+    {text} <span className="touch-copy-icon">⧉</span>
+  </button>
+);
+
+export interface TouchParty { id: number; name: string; phone: string; email: string }
+
+interface TouchContactProps {
+  /** The touch's field this party is: contact_id (who it was with) or logged_by (who of ours). */
+  field: 'contact_id' | 'logged_by';
+  /** Which side of the touch this is, said on hover: the label itself is the field's name. */
+  side: string;
+  party: TouchParty;
+  onChange: (party: TouchParty) => void;
+  /** The compact form: the lookup alone, on the line that already shows the phone and email. */
+  compact?: boolean;
 }
 
-const ContactPicker: React.FC<ContactPickerProps> = ({ label, contactId, contactName, contactPhone, contactEmail, onChange, fontSize }) => {
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<any[]>([]);
-  const [showResults, setShowResults] = useState(false);
-  const [searching, setSearching] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const wrapperRef = useRef<HTMLDivElement>(null);
+const partyOf = (c: any, id: number, was: string): TouchParty => ({
+  id, name: c?.attention || c?.display_name || c?.name || was, phone: c?.phone || '', email: c?.email || '',
+});
 
-  const doSearch = useCallback(async (q: string) => {
-    if (q.length < 2) { setResults([]); return; }
-    setSearching(true);
-    try {
-      const { getRecords } = await import('@/api/wcapi');
-      const res = await getRecords('contact', { keyword: q, is_active: true, limit: 10 }) as any;
-      setResults(res?.results || []);
-    } catch { setResults([]); }
-    setSearching(false);
-  }, []);
+const TouchContact: React.FC<TouchContactProps> = ({ field, side, party, onChange, compact }) => {
+  const read = useCallback(async (id: number) => {
+    const res: any = await getRecord('contact', id);
+    return partyOf(res?.record || res, id, party.id === id ? party.name : '');
+  }, [party.id, party.name]);
 
-  const handleInput = (val: string) => {
-    setQuery(val);
-    setShowResults(true);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => doSearch(val), 300);
+  // The lookup answers with the id alone; the name, phone and email shown beside it are read with it.
+  // While a name is being typed the lookup holds nothing (null): the touch keeps the contact it has until one is picked.
+  const pick = async (id: unknown) => {
+    const chosen = Number(id);
+    if (!chosen) return;
+    try { onChange(await read(chosen)); } catch { onChange({ id: chosen, name: '', phone: '', email: '' }); }
   };
-
-  const handleSelect = (r: any) => {
-    onChange(r.id, r.attention || r.name || `#${r.id}`, r.phone || '', r.email || '');
-    setQuery('');
-    setShowResults(false);
-    setResults([]);
-    setEditing(false);
-  };
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) setShowResults(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
 
   const handleLabelClick = async (e: React.MouseEvent) => {
-    if (!contactId) return;
+    if (!party.id) return;
     if (e.shiftKey) {
-      // Shift-click = refresh contact data
-      try {
-        const { getRecord } = await import('@/api/wcapi');
-        const res = await getRecord('contact', contactId);
-        const c = res?.record || res;
-        if (c) onChange(contactId, c.attention || c.display_name || c.name || contactName, c.phone || '', c.email || '');
-      } catch { /* no-op */ }
+      try { onChange(await read(party.id)); } catch { /* the one shown stays */ }
     } else {
-      // Click = open contact record
-      window.open(`/contact/${contactId}`, `contact-${contactId}`, 'width=900,height=700');
+      window.open(`/contact/${party.id}`, `contact-${party.id}`, 'width=900,height=700');
     }
   };
 
+  const lookup = (
+    <LookupWidget name={field} model="contact" displayField="attention" className="touch-contact-search"
+      value={party.id || null} onChange={pick} />
+  );
+  if (compact) return <span className="touch-contact touch-contact--compact" data-wc={`touch-${field}`}>{lookup}</span>;
   return (
-    <div ref={wrapperRef} style={{ position: 'relative' }}>
-      <div className="db-label--default" style={{ fontSize: fontSize - 1, marginBottom: 2 }}>
+    <div className="touch-contact" data-wc={`touch-${field}`}>
+      <div className="db-label--default touch-contact-heading">
         <button className="touch-contact-label" onClick={handleLabelClick}
-          title={contactId > 0 ? 'Click: open contact · Shift-click: refresh' : label}
-          style={{ fontSize: fontSize - 1 }}>
-          {label}
+          title={party.id > 0 ? `${side}. Click: open contact · Shift-click: refresh` : side}>
+          {field}
         </button>
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
-        <button className="touch-contact-name" onClick={() => setEditing(!editing)}
-          title="Click to change contact">
-          {contactName || (contactId > 0 ? `#${contactId}` : '— none —')}
-        </button>
-        {copyBadge(contactPhone || 'missing', contactPhone ? 'phone' : 'no phone')}
-        {copyBadge(contactEmail || 'missing', contactEmail ? 'email' : 'no email')}
+      <div className="touch-contact-row">
+        {lookup}
+        {copyBadge(party.phone || 'missing', party.phone ? 'phone' : 'no phone')}
+        {copyBadge(party.email || 'missing', party.email ? 'email' : 'no email')}
       </div>
-      {editing && (
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => handleInput(e.target.value)}
-          onFocus={() => { if (results.length > 0) setShowResults(true); }}
-          placeholder="Search contacts..."
-          className="touch-contact-search"
-          style={{ fontSize: fontSize - 1, width: '100%', marginTop: 4 }}
-          autoFocus
-        />
-      )}
-      {showResults && results.length > 0 && (
-        <div className="touch-contact-results">
-          {results.map((r: any) => (
-            <button key={r.id} className="touch-contact-result"
-              onClick={() => handleSelect(r)}>
-              <span className="touch-contact-result-name">{r.attention || r.name || `#${r.id}`}</span>
-              {r.phone && <span className="touch-contact-result-detail">{r.phone}</span>}
-              {r.email && <span className="touch-contact-result-detail">{r.email}</span>}
-            </button>
-          ))}
-        </div>
-      )}
-      {showResults && searching && <div className="touch-contact-results"><div style={{ padding: 8, fontSize: fontSize - 1, color: 'var(--db-text-muted)' }}>Searching...</div></div>}
     </div>
   );
 };
@@ -179,13 +138,6 @@ interface TouchFormProps {
   onClose: () => void;
   onSaved?: () => void;
 }
-
-const copyBadge = (text: string, label: string) => (
-  <button className="touch-copy-badge" title={`Copy ${label}`}
-    onClick={(e) => { e.preventDefault(); e.stopPropagation(); navigator.clipboard.writeText(text); }}>
-    {text} <span className="touch-copy-icon">⧉</span>
-  </button>
-);
 
 interface TouchTemplate {
   id: number;
@@ -395,8 +347,8 @@ export const TouchForm: React.FC<TouchFormProps> = ({ mode, ctx, fontSize = 12, 
           )}
         </div>
         <div className="touch-form-contact-line">
-          <span style={{ fontSize: '0.75em', color: 'var(--db-text-muted)' }}>{direction === 'out' ? 'To:' : 'From:'}</span>
-          <span>{toContact.name || '—'}</span>
+          <span className="touch-contact-side">{direction === 'out' ? 'To:' : 'From:'}</span>
+          <TouchContact compact field="contact_id" side={direction === 'out' ? 'To' : 'From'} party={toContact} onChange={setToContact} />
           {toContact.phone && <a href={`tel:${toContact.phone}`} className="touch-copy-badge" title="Dial">📞 {toContact.phone}</a>}
           {toContact.phone && (() => {
             const body = selectedTemplate ? resolveTokens(selectedTemplate.body) : subject;
@@ -440,8 +392,10 @@ export const TouchForm: React.FC<TouchFormProps> = ({ mode, ctx, fontSize = 12, 
           className="touch-form-input touch-form-textarea" />
         {/* Send link — real <a> tags, not buttons, so browser handles protocol natively */}
         {!sent && (() => {
-          const phone = toContact.phone || ctx.contactPhone || '';
-          const email = toContact.email || ctx.contactEmail || '';
+          // The opened record's phone and email stand in only for the contact it was opened with, never for another one chosen here.
+          const opened = toContact.id === ctx.contactId;
+          const phone = toContact.phone || (opened ? ctx.contactPhone : '') || '';
+          const email = toContact.email || (opened ? ctx.contactEmail : '') || '';
           if (channel === 'call' && phone) {
             return <a href={`tel:${phone}`}
               className="touch-form-btn touch-form-btn--save" style={{ width: '100%', textAlign: 'center', textDecoration: 'none', display: 'block' }}
@@ -568,34 +522,14 @@ export const TouchForm: React.FC<TouchFormProps> = ({ mode, ctx, fontSize = 12, 
             </label>
           </div>
 
-          {/* From / To contacts with search */}
-          <div style={{ display: 'flex', gap: 16 }}>
-            <div style={{ flex: 1 }}>
-              <ContactPicker label={direction === 'out' ? 'From (you)' : 'From (external)'}
-                contactId={direction === 'out' ? fromContact.id : toContact.id}
-                contactName={direction === 'out' ? fromContact.name : toContact.name}
-                contactPhone={direction === 'out' ? fromContact.phone : toContact.phone}
-                contactEmail={direction === 'out' ? fromContact.email : toContact.email}
-                onChange={(id, name, phone, email) => {
-                  if (direction === 'out') setFromContact({ id, name, phone, email });
-                  else setToContact({ id, name, phone, email });
-                }}
-                fontSize={fontSize}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <ContactPicker label={direction === 'out' ? 'To (external)' : 'To (you)'}
-                contactId={direction === 'out' ? toContact.id : fromContact.id}
-                contactName={direction === 'out' ? toContact.name : fromContact.name}
-                contactPhone={direction === 'out' ? toContact.phone : fromContact.phone}
-                contactEmail={direction === 'out' ? toContact.email : fromContact.email}
-                onChange={(id, name, phone, email) => {
-                  if (direction === 'out') setToContact({ id, name, phone, email });
-                  else setFromContact({ id, name, phone, email });
-                }}
-                fontSize={fontSize}
-              />
-            </div>
+          {/* From / To: who of ours logged it (logged_by) and who it was with (contact_id), in the order the touch went */}
+          <div className="touch-contact-pair">
+            {(direction === 'out' ? ['logged_by', 'contact_id'] as const : ['contact_id', 'logged_by'] as const).map((field, at) => (
+              <TouchContact key={field} field={field}
+                side={`${at === 0 ? 'From' : 'To'} (${field === 'logged_by' ? 'you' : 'external'})`}
+                party={field === 'logged_by' ? fromContact : toContact}
+                onChange={field === 'logged_by' ? setFromContact : setToContact} />
+            ))}
           </div>
 
           <div>
