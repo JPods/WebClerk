@@ -10,7 +10,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 const post = vi.fn();
 vi.mock('@/api/axios', () => ({ default: { post: (...a: any[]) => post(...a) } }));
 
-import { useEditHold } from './useEditHold';
+import { giveBackHolds, useEditHold } from './useEditHold';
 
 const mine = { data: { data: { result: { mine: true, holder: { contact_id: 1, name: 'Bill James' }, until: '2026-11-26T15:00:00Z', minutes: 15 } } } };
 const calls = () => post.mock.calls.map(([url]) => url as string);
@@ -143,5 +143,50 @@ describe('useEditHold', () => {
     hook.unmount();
     await act(async () => { await vi.runOnlyPendingTimersAsync(); });
     expect(calls()).toEqual(['/wcapi/invoice/171/hold/']);
+  });
+});
+
+// Live test 2026-12-31: the release went after the sign-out, was refused (401), and the record stayed held.
+describe('giveBackHolds, before a sign-out', () => {
+  it('releases every open record, and closing the forms after it sends no second release', async () => {
+    const order = renderHook(() => useEditHold('order', 188), strict);
+    const quote = renderHook(() => useEditHold('quote', 212), strict);
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    await act(() => giveBackHolds());
+    const releases = ['/wcapi/order/188/release/', '/wcapi/quote/212/release/'];
+    expect(calls().filter((url) => url.endsWith('/release/'))).toEqual(releases);
+    order.unmount(); quote.unmount();
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    expect(calls().filter((url) => url.endsWith('/release/'))).toEqual(releases);
+  });
+
+  it('a hold still being asked for is given back once it is granted', async () => {
+    let grant: (answer: unknown) => void = () => {};
+    post.mockImplementationOnce(() => new Promise((resolve) => { grant = resolve; }));
+    renderHook(() => useEditHold('order', 188));
+    const done = giveBackHolds();
+    grant(mine);
+    await act(() => done);
+    expect(calls()).toEqual(['/wcapi/order/188/hold/', '/wcapi/order/188/release/']);
+  });
+
+  it('a refused release does not stop the sign-out', async () => {
+    renderHook(() => useEditHold('order', 188));
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    post.mockRejectedValueOnce(new Error('500'));
+    await act(() => giveBackHolds());
+  });
+
+  it('a release that never answers is waited for three seconds', async () => {
+    renderHook(() => useEditHold('order', 188));
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    post.mockImplementationOnce(() => new Promise(() => {}));
+    let done = false;
+    const waiting = giveBackHolds().then(() => { done = true; });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_900); });
+    expect(done).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    await waiting;
+    expect(done).toBe(true);
   });
 });

@@ -19,6 +19,22 @@ interface HoldAnswer { mine: boolean; holder: { contact_id: number; name?: strin
 
 const ASK_AGAIN_MS = 30_000;
 const EXTEND_EVERY_MS = 60_000;
+const SIGN_OUT_WAITS_MS = 3_000;
+
+// Each open form's way to give its holds back, for sign-out.
+const openForms = new Set<() => Promise<unknown>>();
+
+/** Gives back every hold this page has. Sign-out waits for it (api/auth.ts): after the sign-out the server refuses the
+ *  release (401), and the record stayed held about 14 minutes (live test 2026-12-31). A release that fails or takes
+ *  too long does not keep the person signed in: that hold runs out by its time. */
+export async function giveBackHolds(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.allSettled([...openForms].map((giveBack) => giveBack())),
+    new Promise((resolve) => { timer = setTimeout(resolve, SIGN_OUT_WAITS_MS); }),
+  ]);
+  clearTimeout(timer);
+}
 
 /** `present`: the person is in the record (its window is in front, or it has edits not yet saved). While they are
  *  not, the hold is given back, and it is taken again when they return. */
@@ -54,6 +70,18 @@ export function useEditHold(modelName: string | undefined, recordId: number | st
     if (asking.current.get(target) === ask) asking.current.delete(target);
   }, [target]);
 
+  // An asking still on its way is waited for: its hold, if given, is given back; if refused, nothing is sent.
+  const giveBack = useCallback(async (record: string) => {
+    await asking.current.get(record);
+    if (mine.current.delete(record)) await apiClient.post(`${record}/release/`, {}).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    const all = () => Promise.all([...new Set([...mine.current, ...asking.current.keys()])].map(giveBack));
+    openForms.add(all);
+    return () => { openForms.delete(all); };
+  }, [giveBack]);
+
   // One hold per mount. StrictMode (development) mounts, unmounts and remounts every effect; sent
   // straight, that is hold, release, hold, and the server's threads may run the release last and
   // drop the hold the form believes it has. So the release waits one tick, and a remount for the
@@ -80,14 +108,11 @@ export function useEditHold(modelName: string | undefined, recordId: number | st
       const timer = setTimeout(() => {
         if (pendingRelease.current.get(target) === timer) pendingRelease.current.delete(target);
         if (held.current === target) held.current = null;
-        // An asking still on its way is waited for: its hold, if given, is given back; if refused, nothing is sent.
-        (asking.current.get(target) ?? Promise.resolve()).then(() => {
-          if (mine.current.delete(target)) apiClient.post(`${target}/release/`, {}).catch(() => undefined);
-        });
+        void giveBack(target);
       }, 0);
       pendingRelease.current.set(target, timer);
     };
-  }, [target, take]);
+  }, [target, take, giveBack]);
 
   // The page itself is left: the address bar, a reload, the tab or the browser closed. No cleanup above runs then,
   // so the release is sent as the page goes, marked to outlive it (keepalive). A browser that is killed sends

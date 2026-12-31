@@ -3,6 +3,7 @@ import apiClient, { authClient, clearResponseCache, clearTokens, persistTokens }
 import { AuthURL, PostLoginURL } from "../routes/network"; // Adjust the import path as necessary
 import { User, setUser, clearUser } from "../store/slices/authSlice";
 import { store } from "../store";
+import { giveBackHolds } from "../hooks/useEditHold";
 
 // Keys that identify a payload containing user profile attributes
 const USER_SHAPE_KEYS = new Set([
@@ -141,6 +142,7 @@ export const login = async (credentials:any) => {
 };
 
 export const logout = async () => {
+  await giveBackHolds();     // while the server still knows who is asking
   try {
     // Server clears the httpOnly refresh cookie on this call
     const res = await authClient.post(AuthURL.LOGOUT, {});
