@@ -283,23 +283,79 @@ def stock_values(item_ids) -> dict:
 RECEIVED_BY = 'receiptline'
 
 
+#: On a layer a receipt line made (layer cost.last_before): what the item's last cost was before that receipt wrote
+#: its own over it. It is what the receipt gives back when it ends and no other receipt stands.
+LAST_BEFORE = 'last_before'
+
+
+def _paid(layer) -> Decimal:
+    return Decimal(str((layer.cost or {}).get('unit_po') or 0)).quantize(COST_DECIMALS)
+
+
+def _stands(layer) -> bool:
+    return Decimal(str((layer.quantity or {}).get('received') or 0)) > 0 and _paid(layer) > 0
+
+
+def _is(figure, paid: Decimal) -> bool:
+    try:
+        return figure is not None and Decimal(str(figure)).quantize(COST_DECIMALS) == paid
+    except ArithmeticError:
+        return False
+
+
+def _remember(layer, before) -> None:
+    """A queryset update, as the item's is: no signal inside the applier's transaction."""
+    layer.cost = {**(layer.cost or {}), LAST_BEFORE: before}
+    InventoryLayer.objects.filter(pk=layer.pk).update(cost=layer.cost)
+
+
+def _forget(layers) -> None:
+    for layer in layers:
+        if LAST_BEFORE in (layer.cost or {}):
+            layer.cost = {k: v for k, v in layer.cost.items() if k != LAST_BEFORE}
+            InventoryLayer.objects.filter(pk=layer.pk).update(cost=layer.cost)
+
+
 def last_receipt_cost(item_id: int) -> Optional[Decimal]:
     """What the item cost per unit the last time it was received (item.cost.last, "Last receipt unit cost"): the
     price paid on the newest layer a receipt line made that still holds what it received, the line's unit after its
     discount (layer cost.unit_po; freight and duty are the landed cost's, not this one's). None when no receipt
-    stands for the item: it was never received, or every receipt of it was canceled or deleted.
+    stands for the item: it was never received, or every receipt of it was canceled or deleted."""
+    newest = next((layer for layer in InventoryLayer.objects.filter(item_id=item_id, parent_model=RECEIVED_BY).order_by('-pk')
+                   if _stands(layer)), None)
+    return _paid(newest) if newest is not None else None
 
-    Read from the layers that stand, as the average is, so nothing has to be remembered: a receipt canceled or
-    deleted takes its layer with it and the last cost is the receipt before it again; a receipt's cost corrected
-    before it is journalized is the layer's cost, so the last cost follows. Journalizing or unjournalizing a
-    receipt moves no layer, and so not this."""
-    for layer in InventoryLayer.objects.filter(item_id=item_id, parent_model=RECEIVED_BY).order_by('-pk'):
-        if Decimal(str((layer.quantity or {}).get('received') or 0)) <= 0:
-            continue
-        paid = Decimal(str((layer.cost or {}).get('unit_po') or 0))
-        if paid > 0:
-            return paid.quantize(COST_DECIMALS)
-    return None
+
+def settle_last_cost(item_id: int, cost: dict) -> None:
+    """Set ``cost['last']``, an item's cost as read, from the receipts of the item as they now stand.
+
+    A receipt stands: the last cost is the newest one's price (last_receipt_cost). It follows a receipt canceled or
+    deleted (the one before it is the newest again), and a receipt's cost corrected before it is journalized.
+    Journalizing and unjournalizing move no layer, and so not this. The first time a receipt's price is written, its
+    layer is given the figure it wrote over (LAST_BEFORE).
+
+    No receipt stands, and the item's last cost is still the price of a receipt that ended: it goes back to the
+    figure that receipt wrote over, and so on through the receipts before it, to what the item had before any of them
+    (Bill, 2026-12-29: an unjournalized document that is canceled returns what it acted on "back to their original
+    inventory and other transaction states"; ended.py). A figure a person typed since is no receipt's price and is
+    left; so is the figure on an item never received, and on one whose receipts ended before layers kept this.
+    """
+    layers = list(InventoryLayer.objects.filter(item_id=item_id, parent_model=RECEIVED_BY).order_by('-pk'))
+    if not layers:
+        return
+    newest = next((layer for layer in layers if _stands(layer)), None)
+    if newest is not None:
+        _forget(layer for layer in layers if layer.pk > newest.pk)      # ended since: what they wrote over is here again
+        if LAST_BEFORE not in (newest.cost or {}):
+            _remember(newest, cost.get('last'))
+        cost['last'] = float(_paid(newest))
+        return
+    ended = [layer for layer in layers if LAST_BEFORE in (layer.cost or {})]
+    while (wrote := next((layer for layer in ended if _is(cost.get('last'), _paid(layer))), None)) is not None:
+        cost['last'] = wrote.cost[LAST_BEFORE]
+        ended.remove(wrote)
+        _forget([wrote])
+    _forget(ended)                                                      # the figure is a person's now: nothing to give back
 
 
 def recalc_average_cost(item_id: int) -> Decimal:
@@ -309,8 +365,8 @@ def recalc_average_cost(item_id: int) -> Decimal:
 
     A receipt moved the average and left cost.last where it was, and as shipped a new line starts from cost.last
     (company profile unit_cost_default 'last'), so "today's cost" on a new order, a clone or a re-priced line was the
-    cost before the receipt (browser walk 2026-12-31, defect 36). With no receipt standing, cost.last is left as it
-    is: a figure a person typed, or the package gave, on an item never received."""
+    cost before the receipt (browser walk 2026-12-31, defect 36). settle_last_cost says what it is when the last
+    receipt ends."""
     layers = InventoryLayer.objects.filter(item_id=item_id)
     total_value = Decimal('0')
     total_qty = Decimal('0')
@@ -330,9 +386,7 @@ def recalc_average_cost(item_id: int) -> Decimal:
     item = Item.objects.only('id', 'cost').get(id=item_id)
     cost = dict(item.cost) if isinstance(item.cost, dict) else {}
     cost['avg'] = float(avg)
-    last = last_receipt_cost(item_id)
-    if last is not None:
-        cost['last'] = float(last)
+    settle_last_cost(item_id, cost)
     # A queryset update passes no signal: an agent's act reads the item before its average moves.
     from apps.core.services import cost_log
     cost_log.about_to_write(Item, item_id)

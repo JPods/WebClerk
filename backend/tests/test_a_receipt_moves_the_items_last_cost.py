@@ -6,10 +6,10 @@ Nothing wrote it: a receipt moved cost.avg and left cost.last, so a new order, a
 cost before the receipt until a person typed the field.
 
 It is kept where the average is (inventory_layers.recalc_average_cost), read from the layers that stand: the unit
-paid on the newest layer a receipt line made. So nothing is remembered and nothing invented: a receipt canceled or
-deleted takes its layer and the last cost is the receipt before it again; a receipt's cost corrected before it is
-journalized is its layer's cost; journalizing and unjournalizing move no layer and so not this. The GL is not
-touched: cost of goods comes from the layers.
+paid on the newest layer a receipt line made. A receipt canceled or deleted gives it back: to the receipt before it
+while one stands, and when none does to the figure the receipt wrote over, which its layer keeps (cost.last_before).
+A receipt's cost corrected before it is journalized is its layer's cost; journalizing and unjournalizing move no
+layer and so not this. The GL is not touched: cost of goods comes from the layers.
 """
 from decimal import Decimal
 
@@ -118,24 +118,116 @@ def test_a_receipt_that_is_canceled_or_deleted_gives_the_last_cost_back_to_the_r
     _receive(item, 10, 4.0)
     second = _receive(item, 10, 6.0)
     assert _cost(item)['last'] == 6.0
-    if how == 'delete':
-        delete_record(Actor.system(), 'receipt', second.pk)
-    else:
-        save_record(Actor.system(), {'id': second.pk, 'status': how}, model_key='receipt')
+    _end(second, how)
     cost = _cost(item)
     assert (cost['last'], cost['avg']) == (4.0, 4.0)        # by the same rule the average goes back
     _balanced()
 
 
-def test_the_only_receipt_canceled_leaves_the_last_cost_it_wrote():
-    """No receipt stands, and what the field held before the receipt is not kept anywhere: it is left as it is,
-    not guessed and not blanked. A person types it if the canceled price was wrong."""
+def _end(receipt, how='canceled'):
+    from apps.core.services.delete import delete_record
+    if how == 'delete':
+        delete_record(Actor.system(), 'receipt', receipt.pk)
+    else:
+        save_record(Actor.system(), {'id': receipt.pk, 'status': how}, model_key='receipt')
+
+
+def _kept(item):
+    """What the item's receipt layers still hold to give back."""
+    from apps.products.models import InventoryLayer
+    return [layer.cost['last_before'] for layer in InventoryLayer.objects.filter(item_id=item.pk).order_by('pk')
+            if 'last_before' in (layer.cost or {})]
+
+
+@pytest.mark.parametrize('how', ['canceled', 'delete'])
+def test_the_only_receipt_ended_gives_the_last_cost_back_as_it_was(how):
+    """Bill, 2026-12-29: an unjournalized document that is canceled returns what it acted on "back to their original
+    inventory and other transaction states". The receipt wrote 6.00 over 3.57; ended, the item's last cost is 3.57."""
+    from apps.products.services.inventory.inventory_layers import last_receipt_cost
     item = _typed_before()
     receipt = _receive(item, 10, 6.0)
-    save_record(Actor.system(), {'id': receipt.pk, 'status': 'canceled'}, model_key='receipt')
-    from apps.products.services.inventory.inventory_layers import last_receipt_cost
+    assert _cost(item)['last'] == 6.0 and _kept(item) == [3.57]
+    _end(receipt, how)
     assert last_receipt_cost(item.pk) is None
+    assert _cost(item)['last'] == 3.57 and _kept(item) == []
+    assert resolve_cost(item.pk).unit == Decimal('3.57')
+    _balanced()
+
+
+def test_an_item_with_no_last_cost_has_none_again_and_a_line_is_not_costed_from_a_receipt_that_ended():
+    item = _item('0')
+    Item.objects.filter(pk=item.pk).update(cost={'avg': None, 'last': None, 'standard': None})
+    receipt = _receive(item, 5, 10.0)
+    assert _cost(item)['last'] == 10.0
+    _end(receipt)
+    assert _cost(item)['last'] is None
+    assert resolve_cost(item.pk).unit == 0
+    _balanced()
+
+
+def test_every_receipt_ended_in_any_order_it_is_the_figure_before_the_first():
+    item = _typed_before()
+    first, second, third = _receive(item, 10, 4.0), _receive(item, 10, 6.0), _receive(item, 10, 6.0)   # the same price twice
+    assert _kept(item) == [3.57, 4.0, 6.0]
+    _end(first)                                             # the newest stands: nothing moves
     assert _cost(item)['last'] == 6.0
+    _end(third)
+    assert _cost(item)['last'] == 6.0                       # the second's
+    _end(second, 'delete')
+    assert _cost(item)['last'] == 3.57 and _kept(item) == []
+
+
+def test_a_figure_a_person_typed_since_is_not_taken_back():
+    item = _typed_before()
+    receipt = _receive(item, 10, 6.0)
+    _end(receipt)                                           # 3.57 again
+    cost = _cost(item)
+    Item.objects.filter(pk=item.pk).update(cost={**cost, 'last': 9.0})      # a person types 9.00
+    second = _receive(item, 10, 6.0)
+    assert _cost(item)['last'] == 6.0 and _kept(item) == [9.0]
+    _end(second)
+    assert _cost(item)['last'] == 9.0                       # what it wrote over, not the 3.57 of long ago
+    third = _receive(item, 10, 7.0)
+    Item.objects.filter(pk=item.pk).update(cost={**_cost(item), 'last': 8.0})   # typed while the receipt stands
+    from apps.products.models import InventoryLayer
+    InventoryLayer.objects.filter(parent_model='receiptline', parent_id=third.lines.get().pk).update(
+        quantity={'received': 0, 'issued': 0, 'scrapped': 0})                   # the receipt ends with the typed figure there
+    from apps.products.services.inventory.inventory_layers import recalc_average_cost
+    recalc_average_cost(item.pk)
+    assert _cost(item)['last'] == 8.0 and _kept(item) == []                     # 8.00 is no receipt's price: left
+
+
+def test_a_canceled_receipt_set_back_is_the_last_cost_again_and_can_be_ended_again():
+    item = _typed_before()
+    receipt = _receive(item, 10, 6.0)
+    _end(receipt)
+    assert _cost(item)['last'] == 3.57
+    _end(receipt, 'released')
+    assert _cost(item)['last'] == 6.0 and _kept(item) == [3.57]
+    _end(receipt)
+    assert _cost(item)['last'] == 3.57
+    _balanced()
+
+
+def test_a_corrected_cost_then_canceled_still_goes_back():
+    item = _typed_before()
+    receipt = _receive(item, 10, 6.0)
+    line = receipt.lines.get()
+    save_record(Actor.system(), {'id': receipt.pk, 'lines': [{'id': line.pk, '_dirty': True, 'cost': {'unit': 6.5}}]}, model_key='receipt')
+    assert _cost(item)['last'] == 6.5 and _kept(item) == [3.57]
+    _end(receipt)
+    assert _cost(item)['last'] == 3.57
+
+
+def test_the_layers_definition_says_what_it_keeps():
+    from apps.core.services.save_envelope import validate_envelope  # noqa: F401
+    from apps.products.models import InventoryLayer
+    from apps.products.models.inventory_layer_pydantic import InventoryLayerCost
+    item = _typed_before()
+    _receive(item, 10, 6.0)
+    layer = InventoryLayer.objects.get(item_id=item.pk)
+    assert InventoryLayerCost.model_validate(layer.cost).last_before == 3.57
+    assert InventoryLayerCost.model_validate({k: v for k, v in layer.cost.items() if k != 'last_before'}).last_before is None
 
 
 def test_a_receipts_cost_corrected_before_it_is_journalized_is_the_last_cost():
