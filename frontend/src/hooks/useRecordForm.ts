@@ -268,7 +268,7 @@ export function useRecordForm(opts: RecordFormOptions) {
         } catch { /* contact not found */ }
       }
       setMayEdit((response as any)?.may_edit === true);
-      setEditable((response as any)?.may_edit === true ? recordId : null);
+      setEditable((response as { may_edit?: boolean } | null)?.may_edit === true ? recordId : null);
       setMayChecklist((response as any)?.may_checklist === true);
       setLocked((response as any)?.locked ?? []);
       setHowReversed((response as any)?.how_reversed || null);

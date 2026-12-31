@@ -767,7 +767,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                   if (!confirm(`Publish ${count} selected ${count === 1 ? 'item' : 'items'}? Everyone whose role reads items then sees them.`)) return;
                   await onSelection(Array.from(db.selectedRowIds), labelsOf(db.records), 'published',
                     (rid) => callCommand('item', rid, 'publish', {}), (toast) => dispatch(showToast(toast)), '',
-                    (result: any) => result?.already_published === true);
+                    (result) => (result as { already_published?: boolean } | null)?.already_published === true);
                   db.fetchRecords();
                   return;
                 }
