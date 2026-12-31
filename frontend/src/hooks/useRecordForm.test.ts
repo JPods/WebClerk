@@ -299,6 +299,44 @@ describe('useRecordForm', () => {
   });
 });
 
+describe('a cost typed on an item is asked why (Q908)', () => {
+  const itemLayout: any = { model: 'item', family: 'products', sections: [{ type: 'header', columns: [] }] };
+  const record = { id: 4, version: 2, name: 'Widget', cost: { standard: 3, last: 3.57, avg: 3.57 } };
+
+  it('sends the reason with the save, saves without one when it is left blank, and saves nothing on Cancel', async () => {
+    const ask = vi.spyOn(window, 'prompt');
+    const { result } = await load('item', record, itemLayout);
+    const type = (last: number) => { act(() => result.current.startEdit()); act(() => result.current.setField('cost', { ...record.cost, last })); };
+
+    ask.mockReturnValueOnce('the vendor raised it');
+    type(5.6);
+    await act(() => result.current.save({ keepEditing: true }));
+    expect(api.saveRecord).toHaveBeenLastCalledWith('item', { id: 4, version: 2, cost: { ...record.cost, last: 5.6 }, _reason: 'the vendor raised it' });
+
+    ask.mockReturnValueOnce('');
+    type(5.6);
+    await act(() => result.current.save({ keepEditing: true }));
+    expect(api.saveRecord).toHaveBeenLastCalledWith('item', { id: 4, version: 2, cost: { ...record.cost, last: 5.6 } });
+
+    ask.mockReturnValueOnce(null);
+    type(5.6);
+    let took = true;
+    await act(async () => { took = await result.current.save({ keepEditing: true }); });
+    expect(took).toBe(false);
+    expect(api.saveRecord).toHaveBeenCalledTimes(2);
+    expect(result.current.isEditing).toBe(true);
+    expect(result.current.editData.cost.last).toBe(5.6);
+
+    ask.mockClear();
+    act(() => result.current.setField('cost', record.cost));
+    act(() => result.current.setField('name', 'Widget, large'));
+    await act(() => result.current.save({ keepEditing: true }));
+    expect(ask).not.toHaveBeenCalled();
+    expect(api.saveRecord).toHaveBeenLastCalledWith('item', { id: 4, version: 2, name: 'Widget, large' });
+    ask.mockRestore();
+  });
+});
+
 describe('movedElsewhere', () => {
   const prev = { id: 1, version: 3, status: 'open', priority: 1, totals: { total: 5 }, lines: [{ id: 9 }], refs: {} };
   const record = { id: 1, version: 4, status: 'complete', priority: 2, totals: { total: 7 }, lines: [], refs: { a: 1 }, comments: { process: [1] } };

@@ -24,6 +24,7 @@ import { useWindowInFront } from '@/context/WindowInFrontContext';
 import type { DetailLayout } from '@/hooks/useDetailLayout';
 import { useFormDraft, type DraftGetter } from '@/hooks/useFormDraft';
 import { changedFields } from '@/utils/changedFields';
+import { withCostReason } from '@/utils/costReason';
 import { withDocumentDateUnlock } from '@/utils/documentDate';
 import { contactsToSend } from '@/apps/transactions/components/panels/LineContactsPanel';
 import { applyDerived } from '@/utils/derivedFields';
@@ -428,8 +429,11 @@ export function useRecordForm(opts: RecordFormOptions) {
     if (!editData || saveBlocked) { opts?.onRefused?.(saveBlocked || 'The record is not loaded.'); return false; }
     setSaving(true);
     try {
-      const { body, withLines: sendsLines } = saveBody(modelName, data, editData,
+      const { body: built, withLines: sendsLines } = saveBody(modelName, data, editData,
         preview && opts?.report !== false ? preview.totals : undefined);
+      // A cost typed on an item is asked why, once; the reason goes with the save and is never required (Q908).
+      const body = withCostReason(modelName, data, built);
+      if (body === null) return false;
       const saved = sendsLines ? await saveTransactionWithLines(modelName, body) : await saveRecord(modelName, body);
       const repriced = repriceNote(saved?.messages);
       const said = (Array.isArray(saved?.messages) ? saved.messages : []).filter((m: unknown) => typeof m === 'string');
