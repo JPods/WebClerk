@@ -25,7 +25,7 @@ from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
 from django.db import transaction
 
-from apps.core.services import cost_log
+from apps.core.services import cost_by_hand, cost_log
 from apps.core.services.behaviours import HookContext, behaviour_for
 from apps.core.services.door import Actor, Refused, acts
 
@@ -555,6 +555,7 @@ def before(ctx: HookContext) -> None:
     behaviour_for(ctx.model_key).hook('before', ctx)
     _user_hook(ctx, 'pre')
     cost_log.before(ctx)            # an agent's cost is read before the verb and logged after it
+    cost_by_hand.before(ctx)        # an item's cost, before a login's save of it (Q908)
 
 
 def after(ctx: HookContext) -> None:
@@ -565,6 +566,7 @@ def after(ctx: HookContext) -> None:
     critical action that stays open until the hook is fixed.
     """
     cost_log.after(ctx)             # not a hook: a cost that cannot be logged fails the verb
+    cost_by_hand.after(ctx)         # nor is this: a cost changed by hand leaves its comment and its Log, or is not changed
     layers = (('code', lambda: behaviour_for(ctx.model_key).hook('after', ctx)),
               ('user', lambda: _user_hook(ctx, 'post')))
     for layer, run in layers:

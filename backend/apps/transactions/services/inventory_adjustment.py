@@ -299,6 +299,9 @@ def _adjust(line, defaults, actor) -> Dict[str, Any]:
                           {'found': left, 'warehouse_id': held.warehouse_id, 'unit_cost': float(new_cost), 'takes_over': held.pk}]
         if specs:
             _apply(line, item_id, {}, reason=said, layer=specs, event_extra={**record, 'new_cost': float(new_cost)})
+        # A cost set by hand leaves its comment on the item and its entry in the Log (Q908, Q909).
+        from apps.core.services import cost_by_hand
+        cost_by_hand.adjusted(actor, has['item'], line, reason)
     after = standing(item_id)
     return {'line_id': line.pk, 'line_number': line.line_number, 'ida_item': has['item'].ida or '',
             'on_hand': float(now), 'cost': float(cost), 'new_quantity': float(after['on_hand']), 'new_cost': float(after['cost']),

@@ -48,6 +48,7 @@ class HookContext:
     costs_are_servers: bool = False         # this save's costs are the server's own copy (a clone)
     servers: FrozenSet[str] = frozenset()   # the keys of data the server authored, not the caller (save's server_set)
     cost_watch: Any = None                  # cost_log.before's reading, for cost_log.after
+    cost_by_hand: Any = None                # cost_by_hand.before's reading of an item's figures, for its after
     held_before: Dict[int, float] = field(default_factory=dict)   # a receipt's or an invoice's lines before this save (reversal.before)
     messages: List[str] = field(default_factory=list)
 

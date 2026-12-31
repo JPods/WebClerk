@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from common.schemas.envelopes import ConfigBase, RefsBase
 
@@ -18,6 +18,8 @@ class LogConfig(ConfigBase):
     leaf and no reader sees it). What each purpose puts in details:
 
     audit           changes {field: {old, new}}; details: ip_address, user_agent, session_id
+                    action cost_changed_by_hand (services/cost_by_hand.py): name, the line a person reads;
+                    changes {figure path: {old, new}}; details: CostChangedByHand
     alice           name (the readable line); details: what Alice observed
     refs-mismatch   details: related_model, fk_field, fk_ids, refs_ids, only_in_fk, only_in_refs, caller
     coaching        details: drill_id, drill_name, category, score, duration_seconds,
@@ -30,6 +32,29 @@ class LogConfig(ConfigBase):
     name: str = ''
     changes: dict = Field(default_factory=dict)
     details: dict = Field(default_factory=dict)
+
+
+class CostSource(BaseModel):
+    """The document that changed a cost: an inventory adjustment (a count workorder) and its line. Ids as values."""
+    model_config = ConfigDict(extra='forbid')
+
+    model: str
+    id: int
+    ida: str = ''
+    line_id: Optional[int] = None
+
+
+class CostChangedByHand(BaseModel):
+    """config.details of an audit entry whose action is cost_changed_by_hand (Bill, 2026-12-31, Q908, Q909): a cost
+    on an item that a login changed by hand. Which item is the entry's model_name and record_id, who its user_id,
+    when its dt_created, and each figure's old and new value its config.changes."""
+    model_config = ConfigDict(extra='forbid')
+
+    ida: str = ''                               # the item's ida when it was written
+    how: str                                    # 'typed on the item' or 'inventory adjustment'
+    reason: str = ''                            # the person's own words, when they gave any
+    source: Optional[CostSource] = None         # the adjustment, when how is 'inventory adjustment'
+    by_agent: bool = False                      # an agent login's: it is in the item's cost.log too
 
 
 class ActorRef(BaseModel):

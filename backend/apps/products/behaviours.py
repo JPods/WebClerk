@@ -42,7 +42,12 @@ class ItemBehaviour(ModelBehaviour):
 
     Time is not stock: an item with purpose time-tracking is never tracked (Bill, 2026-12-17:
     "all time-tracking purpose should be non-stocking"). Set, not refused, and said when the
-    save asked for something else."""
+    save asked for something else.
+
+    `_reason` is why a cost on the item was changed by hand, in the person's words: asked for, never required
+    (Bill, 2026-12-31, Q908). It is kept with the change (services/cost_by_hand.py) and is no field."""
+
+    SIGNALS = {'_reason': str}
 
     def before_save(self, ctx: HookContext) -> None:
         _stock_is_moved_not_typed(ctx)
