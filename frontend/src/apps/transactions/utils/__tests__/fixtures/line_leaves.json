@@ -295,6 +295,8 @@
   "refs.contacts.email",
   "refs.contacts.phone",
   "refs.contacts.role",
+  "refs.credits.invoice_id",
+  "refs.credits.invoice_line_id",
   "rep_id"
  ],
  "purchase": [
