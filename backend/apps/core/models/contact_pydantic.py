@@ -295,6 +295,28 @@ class ContactPrefs(RecordPrefsBase):
 
 # ── .refs ──────────────────────────────────────────────────────────
 
+class ContactLink(BaseModel):
+    """One contact in another record's ``refs.links.contact[]``, as the one writer of a link writes it
+    (denorm_registry.link_entry): the contact's id and the facts Contact.DENORM_FIELDS names, so the record shows
+    who without a query. The contact_id column, where the record has one, is the truth; this is what the contact
+    read when the record was saved. A test holds these fields to Contact.DENORM_FIELDS.
+
+    Every fact may be missing: an element written before the fact was declared, or by the other side of a
+    two-sided link (reciprocal_links writes {id}), is a link all the same. The element keeps keys that are the
+    link's own (purpose), so others are allowed.
+    """
+    model_config = ConfigDict(extra='allow')
+    id: Optional[int] = None                  # Contact pk
+    ida: Optional[str] = None                 # the contact's own code
+    display_name: Optional[str] = None
+    company: Optional[str] = None
+    title: Optional[str] = None
+    role: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    attention: Optional[str] = None           # the name the touch, address or domain is marked for
+
+
 class ContactRefsLinks(BaseModel):
     """Communication and relationship cache."""
     action: list[dict] = Field(default_factory=list)   # [{id, action, assigned_to, dt_deadline, status}] — services/action_summary

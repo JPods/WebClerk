@@ -33,7 +33,17 @@ class InvoicePrefs(RecordPrefsBase):
 
 # -- .refs (inherits RefsBase) ----------------------------------------------
 
+class CreditedInvoice(BaseModel):
+    """The invoice a credit memo credits (refs.credits), written by invoice~credit_memo (credit_memo.py): a memo
+    that has it took that invoice's reps and rates as they stood (credit_memo.credits_an_invoice). A memo made
+    from an order or typed by hand has none."""
+    model: str = ''                           # 'invoice'
+    id: Optional[int] = None
+    ida: str = ''
+
+
 class InvoiceRefs(RefsBase):
+    credits: Optional[CreditedInvoice] = None
     tags: list[str] = Field(default_factory=list)
     keywords: list[str] = Field(default_factory=list)
     source: Optional[SourceRef] = None
