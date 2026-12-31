@@ -279,8 +279,38 @@ def stock_values(item_ids) -> dict:
     return values
 
 
+#: The parent of a layer that a receipt line made: the goods a vendor was paid for.
+RECEIVED_BY = 'receiptline'
+
+
+def last_receipt_cost(item_id: int) -> Optional[Decimal]:
+    """What the item cost per unit the last time it was received (item.cost.last, "Last receipt unit cost"): the
+    price paid on the newest layer a receipt line made that still holds what it received, the line's unit after its
+    discount (layer cost.unit_po; freight and duty are the landed cost's, not this one's). None when no receipt
+    stands for the item: it was never received, or every receipt of it was canceled or deleted.
+
+    Read from the layers that stand, as the average is, so nothing has to be remembered: a receipt canceled or
+    deleted takes its layer with it and the last cost is the receipt before it again; a receipt's cost corrected
+    before it is journalized is the layer's cost, so the last cost follows. Journalizing or unjournalizing a
+    receipt moves no layer, and so not this."""
+    for layer in InventoryLayer.objects.filter(item_id=item_id, parent_model=RECEIVED_BY).order_by('-pk'):
+        if Decimal(str((layer.quantity or {}).get('received') or 0)) <= 0:
+            continue
+        paid = Decimal(str((layer.cost or {}).get('unit_po') or 0))
+        if paid > 0:
+            return paid.quantize(COST_DECIMALS)
+    return None
+
+
 def recalc_average_cost(item_id: int) -> Decimal:
-    """Weighted average cost across all layers with remaining qty."""
+    """Weighted average cost across all layers with remaining qty; and, from the same layers, the item's last
+    receipt cost (last_receipt_cost). Both are the stock services' figures on an item (cost_log
+    SERVERS_IN_A_COMMAND), kept in this one place: every change to an item's layers ends here.
+
+    A receipt moved the average and left cost.last where it was, and as shipped a new line starts from cost.last
+    (company profile unit_cost_default 'last'), so "today's cost" on a new order, a clone or a re-priced line was the
+    cost before the receipt (browser walk 2026-12-31, defect 36). With no receipt standing, cost.last is left as it
+    is: a figure a person typed, or the package gave, on an item never received."""
     layers = InventoryLayer.objects.filter(item_id=item_id)
     total_value = Decimal('0')
     total_qty = Decimal('0')
@@ -300,6 +330,9 @@ def recalc_average_cost(item_id: int) -> Decimal:
     item = Item.objects.only('id', 'cost').get(id=item_id)
     cost = dict(item.cost) if isinstance(item.cost, dict) else {}
     cost['avg'] = float(avg)
+    last = last_receipt_cost(item_id)
+    if last is not None:
+        cost['last'] = float(last)
     # A queryset update passes no signal: an agent's act reads the item before its average moves.
     from apps.core.services import cost_log
     cost_log.about_to_write(Item, item_id)
