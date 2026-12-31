@@ -10,6 +10,7 @@ import { useDispatch } from 'react-redux';
 import { showToast } from '../../store/slices/toastSlice';
 import { ADJUSTMENT_LIST } from './adjustmentList';
 import { askTwice } from '@/utils/askTwice';
+import { deleteFromPage } from '@/components/common/deleteFromPage';
 import { EMAIL_DOCUMENTS, actsOnSelection, runOnSelection } from './reportOnSelection';
 import { labelsOf, onSelection } from './onSelection';
 import { pickedOne, readPrintedList } from './printedList';
@@ -22,7 +23,7 @@ import ReportsDialog, { type ReportRecord } from '../../components/common/Report
 import { selectCompanyInfo } from '../../store/slices/companySlice';
 import MarkdownEditor, { type FieldPath } from '../../components/common/MarkdownEditor';
 import DataGrid from '../../components/common/DataGrid';
-import { getRecords, savesField } from '../../api/wcapi';
+import { getRecord, getRecords, savesField } from '../../api/wcapi';
 import ToolbarIcon from '../../components/common/ToolbarIcon';
 import { WorkflowSelect, callCommand, isPublisherLogin } from '../../components/common/WorkflowSelect';
 import { madeDocument, type MadeDocument } from '../../apps/transactions/utils/madeDocument';
@@ -188,6 +189,43 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
     }
   }, []);
 
+  const isStaff = isStaffUser(user);
+  // ?view=form|detail shows this page one way without changing the saved choice (parade-form's
+  // Form/Detail flip); staff only, like the selector.
+  const [viewPref, setViewPref] = useState<DetailViewPref>(() => {
+    const asked = new URLSearchParams(window.location.search).get('view');
+    return isStaff && (asked === 'form' || asked === 'detail') ? asked : getDetailViewPref(isStaff);
+  });
+
+  // Listen for view pref changes from TopBar
+  useEffect(() => {
+    const handler = (e: Event) => {
+      setViewPref(isStaff && (e as CustomEvent).detail.mode === 'detail' ? 'detail' : 'form');
+    };
+    window.addEventListener('wc3-view-pref-changed', handler);
+    return () => window.removeEventListener('wc3-view-pref-changed', handler);
+  }, [isStaff]);
+
+  // What a workflow convert made, shown in the detail pane with its review lines until another
+  // record is picked. The toolbar's Workflow only refreshed the list: To Purchase left an empty
+  // purchase and To Receipt opened nothing (Bill, 2026-10-25/26).
+  const [converted, setConverted] = useState<MadeDocument | null>(null);
+  useEffect(() => { setConverted(null); }, [db.selectedModel, db.selectedId]);
+  // Only staff see the grid (an always rule, Bill 2026-11-01): anyone else gets the model's form,
+  // the layout form for a model with no form component of its own (until one form, plan 101).
+  const formOf = (model: string) => (viewPref === 'form'
+    ? (APP_DETAIL_COMPONENTS[model] ?? (isStaff ? null : FORM_FOR_ANY_MODEL)) : null);
+  // The record in the detail pane, which every button of its toolbar acts on. The field grid shows the list's own
+  // record. After To Order the toolbar still named the quote, and Delete asked to delete it (live test 2026-12-31).
+  const made = converted && formOf(converted.model) ? converted : null;
+  const shownModel = made?.model ?? db.selectedModel;
+  const shownId = made?.id ?? db.selectedId;
+  const readShown = async () => {
+    if (!made) return db.selectedRecord;
+    const answer = await getRecord(made.model, made.id) as { record?: Record<string, any> };
+    return answer.record ?? null;
+  };
+
   const companyInfo = useAppSelector(selectCompanyInfo);
 
   // --- Cmd+P print shortcut ---
@@ -197,8 +235,8 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
     onPrintPrimary: async () => {
       if (db.selectedId && db.selectedRecord) {
         try {
-          const layout = await fetchPrintLayout(db.selectedModel);
-          await openUniversalPrint(db.selectedRecord, companyInfo, layout);
+          const layout = await fetchPrintLayout(shownModel);
+          await openUniversalPrint(await readShown(), companyInfo, layout);
         } catch (e) {
           console.error('[DataBrowser] Print failed:', e);
           setShowReportsDialog('detail');
@@ -253,12 +291,14 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   const [mdTemplateContent, setMdTemplateContent] = useState('');
   const [mdTemplateName, setMdTemplateName] = useState('');
   const [mdTemplateRows, setMdTemplateRows] = useState<any[]>([]);
+  const [mdTemplateRecord, setMdTemplateRecord] = useState<Record<string, any> | null>(null);
   const modelInputRef = useRef<HTMLInputElement>(null);
   const modelSelectRef = useRef<HTMLSelectElement>(null);
 
   // ── Detail component state (reported via callbacks) ──
   const [detailIsEditing, setDetailIsEditing] = useState(true); // default true for app mode
   const [detailMayEdit, setDetailMayEdit] = useState<boolean | undefined>(undefined); // the form's may_edit, once read
+  const [detailIda, setDetailIda] = useState<string | undefined>(undefined); // the number of the form's record, once read
   // Edit-in-list (Bill, 2026-10-31): offered only when the company turns it on
   // (company profile prefs.behavior.edit_in_list); off each time a model's list opens.
   const editInListOffered = useAppSelector((s) => s.company.behavior?.edit_in_list === true) && mayChange;
@@ -289,11 +329,6 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
     if (!restoring?.admin || numId(db.selectedRecord?.id) !== restoring.id) return;
     db.setSelectedRecord(restoring.draft as any); db.setIsDirty(true); setRestoring(null);
   }, [restoring, db.selectedRecord]);
-  // What a workflow convert made, shown in the detail pane with its review lines until another
-  // record is picked. The toolbar's Workflow only refreshed the list: To Purchase left an empty
-  // purchase and To Receipt opened nothing (Bill, 2026-10-25/26).
-  const [converted, setConverted] = useState<MadeDocument | null>(null);
-  useEffect(() => { setConverted(null); }, [db.selectedModel, db.selectedId]);
   const detailSaveRef = useRef<(() => void) | null>(null);
   const detailCancelRef = useRef<(() => void) | null>(null);
   const detailDeleteRef = useRef<(() => void) | null>(null);
@@ -337,22 +372,6 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   const tList = themes[listTheme];
   const tDetail = themes[detailTheme];
   const baseFontSize = baseFontSizeNum;
-  const isStaff = isStaffUser(user);
-  // ?view=form|detail shows this page one way without changing the saved choice (parade-form's
-  // Form/Detail flip); staff only, like the selector.
-  const [viewPref, setViewPref] = useState<DetailViewPref>(() => {
-    const asked = new URLSearchParams(window.location.search).get('view');
-    return isStaff && (asked === 'form' || asked === 'detail') ? asked : getDetailViewPref(isStaff);
-  });
-
-  // Listen for view pref changes from TopBar
-  useEffect(() => {
-    const handler = (e: Event) => {
-      setViewPref(isStaff && (e as CustomEvent).detail.mode === 'detail' ? 'detail' : 'form');
-    };
-    window.addEventListener('wc3-view-pref-changed', handler);
-    return () => window.removeEventListener('wc3-view-pref-changed', handler);
-  }, [isStaff]);
 
   // Load UI config from server on mount
   useEffect(() => {
@@ -561,6 +580,15 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
     if (v) db.loadView(v);
   }, [db.savedViews, db.loadView]);
 
+  /** Delete what a workflow made while it is the record shown. The pane goes back to the list's own record. */
+  const deleteMade = async (document: MadeDocument) => {
+    const name = `${document.model} ${detailIda || `#${document.id}`}`;
+    if (!askTwice(name, name)) return;
+    if (!await deleteFromPage(document.model, document.id, name, (toast) => dispatch(showToast(toast)))) return;
+    setConverted(null);
+    db.fetchRecords();
+  };
+
   /** A report that acts on this list rather than printing it. */
   const runListAction = async (report: ReportRecord) => {
     const config = report.config as any || {};
@@ -596,10 +624,10 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
       db.fetchRecords();
     } else if (actsOnSelection(config.action)) {
       // The rows picked, or the open record. Omitted rows are picked to be left out, so they are never sent.
-      const ids = showReportsDialog === 'detail' ? (db.selectedId ? [db.selectedId] : [])
+      const ids = showReportsDialog === 'detail' ? (shownId ? [shownId] : [])
         : db.subsetMode === 'omit' ? [] : Array.from(db.selectedRowIds);
       setShowReportsDialog(null);
-      const said = await runOnSelection(report, db.selectedModel, ids);
+      const said = await runOnSelection(report, showReportsDialog === 'detail' ? shownModel : db.selectedModel, ids);
       if (!said) return;
       if (config.action === EMAIL_DOCUMENTS && said.ran) {
         alert(said.message);                 // one line for each document: read, then closed
@@ -611,13 +639,12 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
       setShowReportsDialog(null);
       setMdTemplateContent(config.template || config.template_content || `# ${report.name}\n\n`);
       setMdTemplateName(report.name || '');
-      if (showReportsDialog === 'list') {
-        try {
-          setMdTemplateRows((await readPrintedList(db)).rows);
-        } catch (e: any) {
-          dispatch(showToast({ message: `${report.name} did not open: ${e?.response?.data?.message || e?.message || e}`, type: 'error' }));
-          return;
-        }
+      try {
+        if (showReportsDialog === 'list') setMdTemplateRows((await readPrintedList(db)).rows);
+        else setMdTemplateRecord(await readShown());
+      } catch (e: any) {
+        dispatch(showToast({ message: `${report.name} did not open: ${e?.response?.data?.message || e?.message || e}`, type: 'error' }));
+        return;
       }
       setShowMarkdownTemplate(showReportsDialog);
     }
@@ -901,9 +928,9 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                 db.setSelectedId(null);
                 db.setSelectedRecord(null);
               }} />
-              <ToolbarIcon action={TB.print} title="Report / Print" disabled={!db.selectedId} onClick={() => setShowReportsDialog('detail')} />
-              <WorkflowSelect modelName={converted?.model ?? db.selectedModel}
-                              record={converted ? { id: converted.id } : db.selectedRecord}
+              <ToolbarIcon action={TB.print} title="Report / Print" disabled={!shownId} onClick={() => setShowReportsDialog('detail')} />
+              <WorkflowSelect modelName={shownModel}
+                              record={made ? { id: made.id } : db.selectedRecord}
                               mayEdit={detailMayEdit}
                               onComplete={(result: any) => {
                                 const target = madeDocument(result);
@@ -937,10 +964,11 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                 <option value="__save_new__">Save As New...</option>
                 <option value="__reset__">Reset to Default</option>
               </select>
-              {db.selectedId && <span className="db-detail-id">#{db.selectedId}</span>}
+              {shownId && <span className="db-detail-id">#{shownId}</span>}
               {db.isDirty && <span className="db-unsaved-badge">UNSAVED</span>}
-              <ToolbarIcon action={TB.deleteRecord} danger title="Delete Record" disabled={!db.selectedId} onClick={() => {
-                if (detailDeleteRef.current) { detailDeleteRef.current(); }
+              <ToolbarIcon action={TB.deleteRecord} danger title="Delete Record" disabled={!shownId} onClick={() => {
+                if (made) { void deleteMade(made); }
+                else if (detailDeleteRef.current) { detailDeleteRef.current(); }
                 else if (db.selectedId) { db.handleDeleteRecord(); }
               }} />
             </div>
@@ -1086,14 +1114,11 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         {!showDedup && (db.selectedRecord || (db.selectedModel && db.totalRecords === 0 && !db.recordsLoading)) && (() => {
           // VIEW: use source model for detail rendering
           const isViewSource = !!(db.selectedRecord as any)?._viewSource;
-          const detailModel = converted?.model
+          const detailModel = made?.model
             ?? (isViewSource ? (db.selectedRecord as any)._sourceModel || db.selectedModel : db.selectedModel);
-          const detailId = converted?.id
+          const detailId = made?.id
             ?? (isViewSource ? (db.selectedRecord as any)._sourceId || db.selectedId : db.selectedId);
-          // Only staff see the grid (an always rule, Bill 2026-11-01): anyone else gets the model's form,
-          // the layout form for a model with no form component of its own (until one form, plan 101).
-          const AppDetailComponent = viewPref === 'form'
-            ? (APP_DETAIL_COMPONENTS[detailModel] ?? (isStaff ? null : FORM_FOR_ANY_MODEL)) : null;
+          const AppDetailComponent = formOf(detailModel);
           return (
         <div data-wc="db-detail-pane" data-zone="db.detail | .db-detail-pane | DataBrowser.tsx" data-theme={detailTheme} className={`db-detail-pane ${AppDetailComponent ? 'db-detail-pane--app' : ''}`} style={{ width: detailWidth, maxWidth: DETAIL_MAX, fontSize: baseFontSize }}>
           {/* Glass detail toolbar removed — DetailToolbar in each ui.json component is the single source */}
@@ -1113,23 +1138,24 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
             {AppDetailComponent && detailId ? (
               <React.Suspense fallback={<div className="db-loading-fallback">Loading...</div>}>
                 <AppDetailComponent
-                  key={converted ? `${converted.model}:${converted.id}` : undefined}
+                  key={made ? `${made.model}:${made.id}` : undefined}
                   modeProp={isViewSource ? "view" : "edit"}
                   recordId={detailId}
                   id={detailId}
                   modelName={detailModel}
-                  dataProp={converted ? undefined : db.selectedRecord}
+                  dataProp={made ? undefined : db.selectedRecord}
                   hideBreadcrumb
                   inline
                   onSaved={() => db.fetchRecords()}
                   onRegisterDraft={registerDraft}
                   draft={restoring && !restoring.admin && restoring.id === detailId ? restoring.draft : null}
                   onCancelInline={() => { db.setSelectedId(null); }}
-                  onRegisterActions={(actions: { save?: () => void; cancel?: () => void; addNew?: () => void; delete?: () => void; mayEdit?: boolean }) => {
+                  onRegisterActions={(actions: { save?: () => void; cancel?: () => void; addNew?: () => void; delete?: () => void; mayEdit?: boolean; ida?: string }) => {
                     detailSaveRef.current = actions.save || null;
                     detailCancelRef.current = actions.cancel || null;
                     detailDeleteRef.current = actions.delete || null;
                     setDetailMayEdit(actions.mayEdit);
+                    setDetailIda(actions.ida);
                   }}
                   onEditStateChange={(editing: boolean) => setDetailIsEditing(editing)}
                 />
@@ -1239,9 +1265,9 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
       {/* Reports dialog */}
       <ReportsDialog
         open={showReportsDialog !== null}
-        model={db.selectedModel}
+        model={showReportsDialog === 'detail' ? shownModel : db.selectedModel}
         context={showReportsDialog || 'list'}
-        selectedId={showReportsDialog === 'detail' ? db.selectedId : pickedOne(db)}
+        selectedId={showReportsDialog === 'detail' ? shownId : pickedOne(db)}
         theme={t}
         fontSize={baseFontSize}
         onClose={() => setShowReportsDialog(null)}
@@ -1281,7 +1307,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                 <span className="db-md-subtitle" style={{ fontSize: baseFontSize - 1 }}>
                   {showMarkdownTemplate === 'list'
                     ? `${mdTemplateRows.length} records`
-                    : db.selectedId ? `Record #${db.selectedId}` : ''}
+                    : shownId ? `Record #${shownId}` : ''}
                 </span>
               </span>
               <button onClick={() => setShowMarkdownTemplate(null)} className="db-md-close">&times;</button>
@@ -1290,9 +1316,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
               <MarkdownEditor
                 value={mdTemplateContent}
                 onChange={setMdTemplateContent}
-                record={showMarkdownTemplate === 'detail' && db.selectedId
-                  ? db.records?.find((r: any) => numId(r) === db.selectedId)
-                  : undefined}
+                record={showMarkdownTemplate === 'detail' ? mdTemplateRecord ?? undefined : undefined}
                 listData={showMarkdownTemplate === 'list' ? mdTemplateRows : undefined}
                 modelName={db.selectedModel}
                 fieldPaths={db.allFields.map((f): FieldPath => ({ path: f, label: f }))}

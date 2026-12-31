@@ -114,6 +114,8 @@ export interface RecordFormActions {
   enter?: (path: string, value: unknown) => string | null;
   /** The server's may_edit for the record on screen; absent until it is read. */
   mayEdit?: boolean;
+  /** The number of the record on screen, for a host that names it; absent until it is read. */
+  ida?: string;
   cancel?: () => void;
   addNew?: () => void;
   delete?: () => void;
@@ -535,7 +537,7 @@ export function useRecordForm(opts: RecordFormOptions) {
   // Registered while mounted, forgotten on unmount: an earlier record's save must not stay in
   // the host's ref after the pane moves on (the inventory of 2026-11-05 found it could).
   useEffect(() => {
-    onRegisterActions?.({ save, cancel, addNew, enter, ...(data ? { mayEdit } : {}) });
+    onRegisterActions?.({ save, cancel, addNew, enter, ...(data ? { mayEdit, ida: data.ida } : {}) });
     return () => { onRegisterActions?.({}); };
   }, [onRegisterActions, save, cancel, addNew, enter, data, mayEdit]);
   useEffect(() => { onEditStateChange?.(isEditing); }, [isEditing, onEditStateChange]);

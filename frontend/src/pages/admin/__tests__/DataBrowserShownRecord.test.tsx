@@ -1,0 +1,75 @@
+/** The toolbar over the form beside a list acts on the record in the form. After Workflow, To Order, the form showed the
+ *  new order while the toolbar named the quote and Delete asked to delete the quote (live test 2026-12-31). */
+import { useEffect } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const h = vi.hoisted(() => ({ db: {} as any, saved: [] as string[], deleteRecord: vi.fn(), reports: {} as any, made: {} as any }));
+vi.mock('react-redux', async (original) => ({ ...(await original() as object), useDispatch: () => vi.fn() }));
+vi.mock('@/store/hooks', () => ({ useAppSelector: (f: any) => f({ auth: { isAuthenticated: true, user: { id: 1, role: 'admin' } }, company: {} }) }));
+vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({ hasModelAccess: () => true }) }));
+vi.mock('@/hooks/useDataBrowser', async (original) => ({ ...(await original() as object), useDataBrowser: () => h.db }));
+vi.mock('@/hooks/useReportShortcuts', () => ({ useReportShortcuts: () => {} }));
+vi.mock('@/api/wcapi', async (original) => ({ ...(await original() as object), getRecords: async () => ({ results: [] }), deleteRecord: h.deleteRecord }));
+vi.mock('@/components/common/DataGrid', () => ({ default: () => null }));
+vi.mock('@/components/common/FieldOrderDialog', () => ({ default: () => null }));
+vi.mock('@/components/common/RelatedDialog', () => ({ default: () => null }));
+vi.mock('@/components/common/ReportsDialog', () => ({ default: (p: any) => { h.reports = p; return null; } }));
+vi.mock('../TouchBar', () => ({ TouchBar: () => null, TOUCH_MODELS: new Set() }));
+vi.mock('../MatchCandidatesPanel', () => ({ MatchCandidatesPanel: () => null }));
+vi.mock('@/components/common/WorkflowSelect', () => ({ callCommand: vi.fn(), isPublisherLogin: () => false,
+  WorkflowSelect: (p: any) => <button onClick={() => p.onComplete(h.made)}>workflow of {p.modelName} {p.record?.id}</button> }));
+vi.mock('../dbRoutes', () => {
+  const Form = ({ modelName, recordId, onRegisterActions }: any) => {
+    useEffect(() => {
+      onRegisterActions({ save: () => h.saved.push(`${modelName} ${recordId}`), mayEdit: true, ida: `${recordId}-ida` });
+      return () => onRegisterActions({});
+    }, [modelName, recordId]); // eslint-disable-line react-hooks/exhaustive-deps
+    return <p>form of {modelName} {recordId}</p>;
+  };
+  return { APP_DETAIL_ROUTES: {}, FORM_FOR_ANY_MODEL: Form, APP_DETAIL_COMPONENTS: {} };
+});
+import DataBrowser from '../DataBrowser';
+
+const list = (model: string, id: number) => ({
+  selectedModel: model, modelLabel: model, modelNames: [model], selectedId: id, selectedRecord: { id, ida: `${id}-ida` }, records: [{ id }], displayRecords: [{ id }],
+  selectedRowIds: new Set(), savedViews: [], listFieldSpecs: [], detailFieldSpecs: [], visibleListFields: [], visibleDetailFields: [], allFields: [],
+  fieldBehaviors: {}, fieldGroups: [], specWidths: {}, colWidths: {}, totalRecords: 1, totalPages: 1, page: 0, subsetMode: 'all', searchTerm: '',
+  handleDeleteRecord: vi.fn(), fetchRecords: vi.fn(), setIsDirty: vi.fn(), setSelectedId: vi.fn(), setSelectedRecord: vi.fn(), setSelectedRowIds: vi.fn(),
+});
+const asked: string[] = [];
+beforeEach(() => {
+  asked.length = 0; h.saved.length = 0; h.deleteRecord.mockReset().mockResolvedValue({});
+  vi.stubGlobal('confirm', (words: string) => { asked.push(words); return true; });
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it.each([['quote', 'order'], ['quote', 'invoice'], ['order', 'invoice'], ['order', 'purchase'], ['purchase', 'receipt']])(
+  'from the %s list, the %s made is what the number, Workflow, Save, Report and Delete are for', async (from, to) => {
+    h.db = list(from, 212); h.made = { [`${to}_id`]: 144 };
+    render(<DataBrowser />);
+    await screen.findByText(`form of ${from} 212`);
+    fireEvent.click(screen.getByText(`workflow of ${from} 212`));
+    await screen.findByText(`form of ${to} 144`);
+    expect(screen.getByText('#144')).toBeTruthy();
+    expect(screen.queryByText('#212')).toBeNull();
+    expect(screen.getByText(`workflow of ${to} 144`)).toBeTruthy();
+    fireEvent.click(screen.getByTitle('Save'));
+    expect(h.saved).toEqual([`${to} 144`]);
+    fireEvent.click(screen.getByTitle('Report / Print'));
+    expect([h.reports.model, h.reports.selectedId]).toEqual([to, 144]);
+    fireEvent.click(screen.getByTitle('Delete Record'));
+    await waitFor(() => expect(h.deleteRecord).toHaveBeenCalledWith(to, 144));
+    expect(asked[0]).toBe(`Delete ${to} 144-ida?`);
+    expect(h.db.handleDeleteRecord).not.toHaveBeenCalled();
+    await screen.findByText(`form of ${from} 212`);          // the made one is gone: the list's own record again
+  });
+
+it('with nothing made, Delete is for the list\'s own record', async () => {
+  h.db = list('quote', 212);
+  render(<DataBrowser />);
+  await screen.findByText('form of quote 212');
+  fireEvent.click(screen.getByTitle('Delete Record'));
+  expect(h.db.handleDeleteRecord).toHaveBeenCalledTimes(1);
+  expect(h.deleteRecord).not.toHaveBeenCalled();
+});
