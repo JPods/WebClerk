@@ -83,6 +83,23 @@ def _dec(value) -> Decimal:
         return Decimal(0)
 
 
+def as_rate(value):
+    """A commission rate as the number it is, however it reached us: a rate typed on the rep's page was kept as the
+    text it was typed as ("0", "10") until 2026-12-31 (browser pass m29, defect 37), and text "0" is not the number
+    0 to a comparison. Nothing typed is no rate, 0. None when it is not a number at all."""
+    if isinstance(value, bool):
+        return None
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return 0
+    try:
+        rate = Decimal(str(value).strip())
+    except Exception:
+        return None
+    if not rate.is_finite():
+        return None
+    return int(rate) if rate == rate.to_integral_value() else float(rate)
+
+
 def commission_base(basis: str, amount, cost) -> Decimal:
     """What the rate is applied to: the line's margin, or its amount (revenue; a 'script'
     basis falls back to revenue until scripts run)."""
@@ -221,7 +238,7 @@ def get_rep_commission_config(rep_id: int) -> dict:
         commission_prefs = prefs.get('commission', {})
 
         return {
-            'rate_pct': commissions.get('rate_pct', 0),
+            'rate_pct': as_rate(commissions.get('rate_pct', 0)) or 0,    # a number, however it was stored
             'basis': commission_prefs.get('basis', 'revenue'),
             'level_factors': commission_prefs.get('level_factors', DEFAULT_LEVEL_FACTORS),
             'script_id': commission_prefs.get('script_id', 0),

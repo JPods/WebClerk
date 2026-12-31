@@ -22,6 +22,7 @@ class OrgBehaviour(ModelBehaviour):
                 _take_source_name(ctx, source.source_name)
         if source is None:
             _follow_primary_contact(ctx)
+        _the_rate_is_a_number(ctx)
         # A new org is saved before anyone names it, and an org must have a company
         # (org_company_not_empty): the naked record carries a name to be replaced.
         if (ctx.obj.config or {}).get('is_new') and not (ctx.obj.company or '').strip():
@@ -48,6 +49,33 @@ class OrgBehaviour(ModelBehaviour):
             type(ctx.obj).objects.filter(pk=ctx.obj.pk).update(config=config)
             ctx.obj.config = config
         ctx.messages.append(f'{ctx.model_key} made from contact #{source.pk}')
+
+
+def _the_rate_is_a_number(ctx: HookContext) -> None:
+    """A rep's commission rate, financial.rep.commissions.rate_pct, is stored as a number (browser pass m29, defect
+    37). Its box on the rep's page is a text box and the save keeps a leaf of ``financial`` as it is sent, so a rate
+    typed there was stored as text: "0" was then read as a rate, and Populate Commission wrote the rep on the lines
+    with 0.00. Here, where every save of an org passes: a number sent as text is stored as that number, an empty box
+    as 0, and anything else is refused. This one leaf only; no other value is touched."""
+    financial = ctx.obj.financial
+    if 'financial' not in ctx.changed or not isinstance(financial, dict):
+        return
+    rep = financial.get('rep')
+    commissions = rep.get('commissions') if isinstance(rep, dict) else None
+    if not isinstance(commissions, dict) or 'rate_pct' not in commissions:
+        return
+    typed = commissions['rate_pct']
+    if isinstance(typed, (int, float)) and not isinstance(typed, bool):
+        return
+    from apps.transactions.services.pricing.commission_compute import as_rate
+    rate = as_rate(typed)
+    if rate is None:
+        from apps.core.services.door import Refused
+        raise Refused(400, 'rate_not_a_number',
+                      f'Not saved: the commission rate (financial.rep.commissions.rate_pct) is a number of percent, '
+                      f'such as 10 for 10%, or 0 for none. {typed!r} is not a number. Type the number alone, '
+                      f'without a % sign.', {'field': 'financial.rep.commissions.rate_pct', 'value': typed})
+    ctx.obj.financial = {**financial, 'rep': {**rep, 'commissions': {**commissions, 'rate_pct': rate}}}
 
 
 def _follow_primary_contact(ctx: HookContext) -> None:
