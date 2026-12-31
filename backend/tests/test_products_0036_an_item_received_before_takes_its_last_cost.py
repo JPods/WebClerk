@@ -118,3 +118,25 @@ def test_a_database_with_no_receipt_is_passed(capsys):
     never = _typed_before(last=9.99)
     _migrate('products', NAME)
     assert _cost(never)['last'] == 9.99 and '0 items took' in capsys.readouterr().out
+
+
+def test_a_last_cost_kept_as_text_that_is_already_the_receipts_price_is_not_said_or_counted(capsys):
+    """The demo keeps cost.last as text. "8.97" and a receipt at 8.97 are one figure (first run on posted data,
+    fixes/suite-m30.md: AF-2590 was printed "8.97 -> 8.97" and counted). The item's row is left as it is; its layer
+    still keeps what it would have written over, which is the mark that the receipt has offered (Q907)."""
+    item = _typed_before()
+    receipt = _receive(item, 5, 8.97)
+    _as_the_old_code_left_it(item, '8.97')
+    _migrate('products', NAME)
+    said = capsys.readouterr().out
+    assert ': last cost ' not in said and '0 items took' in said
+    assert _cost(item)['last'] == '8.97' and _kept(item) == ['8.97']
+    from apps.products.services.inventory.inventory_layers import recalc_average_cost
+    recalc_average_cost(item.pk)                            # offered: a recalculation writes nothing
+    assert _cost(item)['last'] == '8.97'
+    Item.objects.filter(pk=item.pk).update(cost={**_cost(item), 'last': 9.5})
+    recalc_average_cost(item.pk)
+    assert _cost(item)['last'] == 9.5                       # and a figure typed after holds
+    Item.objects.filter(pk=item.pk).update(cost={**_cost(item), 'last': '8.97'})
+    _end(receipt)
+    assert _cost(item)['last'] == '8.97'                    # given back: what it was before, as it was kept
