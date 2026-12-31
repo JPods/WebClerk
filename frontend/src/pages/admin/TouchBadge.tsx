@@ -1,5 +1,6 @@
 /* LastChecked: 2026-08-17 | WhereUsed: TouchBar, detail panes | WhoCreated: Bill+Claude */
 import { useState, useEffect } from 'react';
+import { touchesOf } from '@/utils/touchesOf';
 
 // ---------------------------------------------------------------------------
 // TouchBadge — "📞 3 · 4d" or "📞 3 · -2d" (overdue = red)
@@ -32,15 +33,11 @@ interface TouchSummary {
 async function fetchTouchSummary(model: string, recordId: number, contactId: number): Promise<TouchSummary> {
   const { getRecords } = await import('@/api/wcapi');
 
-  // Query touch table by authoritative FK field
-  const filter: Record<string, any> = { limit: 200 };
-  if (model === 'contact') {
-    filter.contact_id = recordId;
-  } else if (model === 'action') {
-    filter.action_id = recordId;
-  } else if (['customer', 'vendor', 'manufacturer', 'rep', 'employee'].includes(model)) {
-    filter.org_id = recordId;
-    filter.org_model = model;
+  // Query touch table by authoritative FK field: the reading the TOUCHES panel lists by (touchesOf)
+  const own = touchesOf(model, recordId);
+  const filter: Record<string, any> = { limit: 200, ...own };
+  if (own) {
+    // the touch's own field names this record
   } else if (['invoice', 'order', 'quote', 'purchase', 'workorder', 'requisition'].includes(model)) {
     // Transaction touches are linked via linkage_id
     filter.linkage_id = recordId;

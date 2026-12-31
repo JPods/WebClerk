@@ -89275,39 +89275,45 @@
                   "visible": true
                 },
                 {
-                  "field": "purpose",
-                  "label": "purpose",
+                  "field": "attention",
+                  "label": "attention",
                   "width": 140,
                   "visible": true
                 },
                 {
-                  "field": "name",
-                  "label": "name",
-                  "width": 140,
+                  "field": "channel",
+                  "label": "channel",
+                  "width": 80,
+                  "visible": true
+                },
+                {
+                  "field": "direction",
+                  "label": "direction",
+                  "width": 80,
+                  "visible": true
+                },
+                {
+                  "field": "subject",
+                  "label": "subject",
+                  "width": 200,
+                  "visible": true
+                },
+                {
+                  "field": "purpose",
+                  "label": "purpose",
+                  "width": 120,
+                  "visible": true
+                },
+                {
+                  "field": "dt_created",
+                  "label": "dt_created",
+                  "width": 100,
                   "visible": true
                 },
                 {
                   "field": "status",
                   "label": "status",
                   "width": 80,
-                  "visible": true
-                },
-                {
-                  "field": "contact",
-                  "label": "contact",
-                  "width": 140,
-                  "visible": true
-                },
-                {
-                  "field": "type",
-                  "label": "type",
-                  "width": 80,
-                  "visible": true
-                },
-                {
-                  "field": "comments.process",
-                  "label": ".process",
-                  "width": 200,
                   "visible": true
                 }
               ]

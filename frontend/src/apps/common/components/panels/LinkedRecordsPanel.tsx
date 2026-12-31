@@ -18,7 +18,8 @@
  * code and only very rare specialty behaviors"); a panel's speciality comes in as props.
  *
  * The panel:
- *   1. Reads refs.links.{linkedModel} from parent record → [{id: N}, ...]
+ *   1. Reads refs.links.{linkedModel} from parent record → [{id: N}, ...]; for touches, also the
+ *      touches whose own field names the parent (utils/touchesOf)
  *   2. Fetches those records via getRecords
  *   3. Displays in DbColumns with standard columns (ida, name, status)
  *   4. "+ add" opens inline search → pick record → appends to refs.links
@@ -30,6 +31,7 @@ import ValueLabel from '@/components/common/ValueLabel';
 import { fieldBehaviorsOf } from '@/utils/fieldBehaviorsOf';
 import { windowChannel } from '@/utils/windowChannel';
 import { showsCommunication } from '@/utils/communicationFields';
+import { touchesOf } from '@/utils/touchesOf';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { usePanelAdd, usePanelOpen } from "@/hooks/usePanelAdd";
 import { madeInWaits } from '@/services/madeIn';
@@ -290,9 +292,16 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
     const links = parent?.refs?.links?.[linkedModel] || [];
     const ids: number[] = links.map((l: any) => typeof l === 'number' ? l : l?.id).filter(Boolean);
     setLinkedIds(ids);
-    if (ids.length === 0) return [];
-    const rows = await getRecords(linkedModel, { id__in: ids.join(','), limit: 100 }) as any;
-    return rows?.results || [];
+    // A touch names its contact, its Action or its org in its own fields: those touches are the record's own,
+    // and they are listed with the ones linked to it by hand (+ add, assign). The panel listed only the links,
+    // so a touch logged in the touch dialog was counted on the badge and was in no list (browser pass m29,
+    // defect 39). Both reads go through the model channel, so the role's own scope holds.
+    const own = linkedModel === 'touch' ? touchesOf(parentModel, parentId) : null;
+    const named: Rec[] = own ? ((await getRecords(linkedModel, { ...own, limit: 500 })) as { results?: Rec[] } | null)?.results || [] : [];
+    const rest = ids.filter(id => !named.some(r => r.id === id));
+    if (rest.length === 0) return named;
+    const rows = await getRecords(linkedModel, { id__in: rest.join(','), limit: 100 }) as any;
+    return [...named, ...(rows?.results || [])];
   }, [parentModel, parentId, linkedModel, byField, byParent, read]);
   const { viewRefusal, viewLimit, loading: accessLoading, hasModelAccess, getModelPermissions } = usePermissions();
   const refused = viewRefusal(linkedModel);
@@ -411,7 +420,7 @@ export const LinkedRecordsPanel: React.FC<LinkedRecordsPanelProps> = ({
     ? linkedModel + 'es' : linkedModel + 's';
   const sectionLabel = title || pluralModel.charAt(0).toUpperCase() + pluralModel.slice(1);
   const sectionIcon = icon || MODEL_ICONS[linkedModel] || "🔗";
-  const excludeIds = new Set(linkedIds);
+  const excludeIds = new Set([...linkedIds, ...readRows.map(r => r.id)]);   // assign offers none already listed
 
   // Action column (open) — always present. No unlink here (Bill, 2026-12-09: "Remove the
   // "unlink" button that is dangerous"): one stray click broke a relationship.
