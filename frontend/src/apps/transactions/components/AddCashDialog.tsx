@@ -14,6 +14,7 @@
  * startCardCash makes a connection-payservice Cash, then payCardCash pays it through the gateway.
  */
 import ValueLabel from '@/components/common/ValueLabel';
+import { localDay, localToDt } from '@/components/widgets/DtWidget';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import AddRelatedDialog, { RelatedField, RelatedValues } from '@/apps/common/components/dialogs/AddRelatedDialog';
@@ -55,8 +56,6 @@ const ADJUSTMENTS = [
   { value: 'write-off', label: 'Write-off' },
   { value: 'small-balance', label: 'Small balance' },
 ];
-
-const today = () => new Date().toISOString().slice(0, 10);
 
 const AddCashDialog: React.FC<AddCashDialogProps> = ({
   isOpen, onClose, model, id, balance, customerId, vendorId, partyName, onDone,
@@ -113,7 +112,7 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
     // fall together on the server, so an action always balances (Bill, 2026-10-25).
     const result: any = await addCash(model, id, {
       amount, method: String(v.method || 'check'), reference: String(v.reference || ''),
-      reason: String(v.reason || ''), date: v.date ? new Date(String(v.date)).toISOString() : undefined,
+      reason: String(v.reason || ''), date: localToDt(String(v.date || ''), '') ?? undefined,
       ...(canWriteOff && v.write_off_rest ? { write_off_rest: true } : {}),
     });
     if (result?.applied?.state === 'refused') {
@@ -150,7 +149,7 @@ const AddCashDialog: React.FC<AddCashDialogProps> = ({
       title={model === 'order' ? 'Add a deposit' : model === 'receipt' ? 'Pay this bill' : isCredit ? 'Refund this credit memo' : 'Enter Cash'}
       subtitle={<>{partyName ? `${partyName} · ` : ''}{formatCurrency(balance)} open</>}
       fields={fields}
-      initial={{ amount: balance > 0 || isCredit ? String(balance) : '', method: 'check', date: today() }}
+      initial={{ amount: balance > 0 || isCredit ? String(balance) : '', method: 'check', date: localDay(new Date()) }}
       saveLabel={model === 'order' ? 'Record deposit' : 'Add and apply'}
       onSave={save}
       onClose={onClose}

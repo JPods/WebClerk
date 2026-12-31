@@ -26,6 +26,7 @@ import { useFormatting } from '@/context/FormattingContext';
 import { sumGiven } from '@/utils/given';
 import { everyRecord } from '@/api/everyRecord';
 import { refusedFrom } from '@/api/wcapi';
+import { dtToLocal, localDay } from '@/components/widgets/DtWidget';
 import LineSerialsDialog, { isSerialDocument, itemIsSerialized, serialsNotYet, type LineSerialsResult } from './LineSerialsDialog';
 import ItemImage from '@/components/common/ItemImage';
 
@@ -200,12 +201,10 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
     const leadTimeDays = Number((item as any).lead_time_sales || (item as any).leadTimeSales || (item as any).time_lead || 0);
     const needDate = data?.dt_needed;
     let shipOnDate: string | null = null;
-    if (needDate && leadTimeDays > 0) {
-      const nd = new Date(typeof needDate === 'number' ? needDate : needDate);
-      if (!isNaN(nd.getTime())) {
-        nd.setDate(nd.getDate() - leadTimeDays);
-        shipOnDate = nd.toISOString().split('T')[0];
-      }
+    const shipOn = leadTimeDays > 0 ? dtToLocal(needDate) : null;
+    if (shipOn) {
+      shipOn.setDate(shipOn.getDate() - leadTimeDays);
+      shipOnDate = localDay(shipOn);       // the local day: a need date is 23:59 local, the next day in UTC
     }
 
     // 6. Linked items — prompt if item has cross-references

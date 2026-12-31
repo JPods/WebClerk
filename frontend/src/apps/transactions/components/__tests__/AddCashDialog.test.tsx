@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const addCash = vi.fn();
@@ -163,5 +163,33 @@ describe('the dialog is named as the button that opens it', () => {
     expect(screen.getByRole('heading', { name: 'Enter Cash' })).toBeTruthy();
     expect(screen.queryByText('Add cash')).toBeNull();
     expect(screen.getByText('Add and apply')).toBeTruthy();
+  });
+});
+
+// Live test 2026-12-31: a payment entered on 12/31 was stored as midnight UTC and read 12/30.
+describe('The date of a payment is the day the person is in', () => {
+  const zone = process.env.TZ;
+  beforeEach(() => {
+    process.env.TZ = 'America/Chicago';
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T02:30:00Z') });     // 8:30 PM on 12/31 in Chicago
+    addCash.mockResolvedValue({ applied: { state: 'applied' } });
+  });
+  afterEach(() => { vi.useRealTimers(); if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+
+  it.each([['invoice', 100, 'Add and apply'], ['invoice', -50, 'Add and apply'], ['order', 100, 'Record deposit'], ['receipt', 100, 'Add and apply']] as const)(
+    'on an %s of %s it is today, sent as 23:59 local', async (model, balance, button) => {
+      render(<AddCashDialog isOpen onClose={() => {}} model={model} id={7} balance={balance} />);
+      expect((screen.getByLabelText('Date') as HTMLInputElement).value).toBe('2026-12-31');
+      fireEvent.click(screen.getByText(button));
+      await waitFor(() => expect(addCash).toHaveBeenCalledTimes(1));
+      expect(addCash.mock.calls[0][2].date).toBe('2027-01-01T05:59:59.999Z');
+    });
+
+  it('a day picked by hand is that day', async () => {
+    render(<AddCashDialog isOpen onClose={() => {}} model="invoice" id={7} balance={100} />);
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-01' } });
+    fireEvent.click(screen.getByText('Add and apply'));
+    await waitFor(() => expect(addCash).toHaveBeenCalledTimes(1));
+    expect(addCash.mock.calls[0][2].date).toBe('2026-12-02T05:59:59.999Z');
   });
 });

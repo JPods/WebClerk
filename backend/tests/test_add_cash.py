@@ -229,3 +229,20 @@ def test_cash_on_a_released_invoice_is_not_coached(admin_client):
     Invoice.objects.filter(pk=inv.pk).update(status='released')
     d = _data(_post(admin_client, 'invoice', inv.pk, {'amount': '40.00', 'method': 'check'}))
     assert d['messages'] == []
+
+
+@pytest.mark.parametrize('unit, amount', [(100.0, '40.00'), (-50.0, '-50.00')], ids=['payment', 'refund of a credit memo'])
+def test_the_day_sent_is_the_day_kept_on_the_cash_and_its_ledger_row(admin_client, unit, amount):
+    """23:59 on 12/31 in Chicago, as the screen sends it, is the date of the cash and of its ledger row
+    (live test 2026-12-31: the screen sent midnight UTC, and the payment read 12/30)."""
+    from datetime import datetime, timezone
+    from apps.accounts.models import Ledger
+    sent = datetime(2027, 1, 1, 5, 59, 59, 999000, tzinfo=timezone.utc)
+    inv = _invoice(unit)
+    r = _post(admin_client, 'invoice', inv.pk, {'amount': amount, 'date': '2027-01-01T05:59:59.999Z'})
+    assert r.status_code == 200, r.content
+    cash = Cash.objects.get(pk=_data(r)['cash_id'])
+    assert cash.type == ('cash-in' if unit > 0 else 'cash-out')
+    assert cash.dt_cash == sent
+    row = Ledger.objects.get(model_name='cash', parent_id=cash.pk)
+    assert row.dt_recorded == sent
