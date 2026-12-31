@@ -14,6 +14,8 @@ written once and never changed, and kept three years: after that an admin or a s
            a value, not a foreign key, so it outlives the contact
 - model_name / record_id  the record it is about
 - config   the content (CoreModel: "type-specific content"): name, changes, details (LogConfig)
+- comments what the entry says in words, where a writer gives it (CoreModel: comments.process). A Log has no
+           metadata: it is a CoreModel, and metadata is BaseModel's
 - refs     refs.actor = {kind, source[, connection_id]}: the kind of actor behind it (user, staff,
            sync, system …) and its channel
 - dt_created  when (UTC epoch ms)
@@ -95,8 +97,10 @@ class Log(CoreModel, RefsMixin):
     @classmethod
     def write(cls, purpose: str, action: str = '', *, user=None, model_name: str = '',
               record_id=None, name: str = '', changes: dict | None = None,
-              details: dict | None = None, refs: dict | None = None) -> 'Log':
-        """The one writer. name, changes and details are the entry's content (LogConfig).
+              details: dict | None = None, refs: dict | None = None, comments: dict | None = None) -> 'Log':
+        """The one writer. name, changes and details are the entry's content (LogConfig). ``comments`` is the
+        entry's own comments envelope, stamped by the caller (comment_stamp.append_comment): an entry is never
+        changed, so what it says in words is written with it.
 
         Runs in its own savepoint, so a failed write never leaves a caller's transaction
         aborted; the error is raised to the caller.
@@ -113,7 +117,7 @@ class Log(CoreModel, RefsMixin):
                 model_name=model_name or '', record_id=record_id,
                 config={k: v for k, v in (('name', name), ('changes', changes),
                                           ('details', details)) if v},
-                refs=refs,
+                refs=refs, **({'comments': comments} if comments else {}),
             )
 
     @classmethod

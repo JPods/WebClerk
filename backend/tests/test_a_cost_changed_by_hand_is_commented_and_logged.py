@@ -55,8 +55,9 @@ def test_a_last_cost_typed_on_the_item_leaves_one_comment_and_one_log_row_with_o
     [row] = _rows(item)
     assert (row.model_name, row.record_id, row.user_id) == ('item', item.pk, people['admin'].pk)
     assert row.dt_created > 0
+    [said] = row.comments['process']                                   # the row says it in words, stamped the same
+    assert (said['mgs'], said['user_id'], said['source']) == (note['mgs'], people['admin'].pk, cost_by_hand.ACTION)
     assert row.config == {
-        'name': note['mgs'],
         'changes': {'cost.last': {'old': 45, 'new': 51.5}},
         'details': {'ida': Item.objects.get(pk=item.pk).ida, 'how': 'typed on the item',
                     'reason': "the vendor's new price list", 'by_agent': False}}
@@ -312,6 +313,20 @@ def test_the_log_rows_are_listed_by_purpose_and_action_to_the_roles_that_read_th
     assert one['config']['changes'] == {'cost.last': {'old': 45, 'new': 46}}
     assert one['config']['details']['reason'] == 'typo' and one['user_id'] == people['admin'].pk
     assert one['dt_created'] > 0
+
+
+def test_a_log_has_no_metadata_and_other_entries_are_written_and_validate_as_before():
+    """A Log is a CoreModel: comments, config and refs, and no metadata (a column there is a schema migration)."""
+    from apps.core.models.log_pydantic import LogConfig
+    assert 'metadata' not in {f.name for f in Log._meta.concrete_fields}
+    assert {'comments', 'config', 'refs', 'action', 'user_id', 'model_name', 'record_id'} <= {f.name for f in Log._meta.concrete_fields}
+    plain = Log.write('audit', 'updated', model_name='order', record_id=7, changes={'status': {'old': 'a', 'new': 'b'}},
+                      details={'ip_address': 'none', 'anything': {'a': 1}})
+    plain.refresh_from_db()
+    assert plain.comments == {} and plain.config['details'] == {'ip_address': 'none', 'anything': {'a': 1}}
+    bare = Log.write('alice', 'system', name='a note')
+    for row in (plain, bare):
+        LogConfig.model_validate(row.config)                            # details is still any dict, or none
 
 
 def test_the_details_are_what_the_definition_declares():

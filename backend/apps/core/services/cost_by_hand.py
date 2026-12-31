@@ -22,7 +22,11 @@ What is written, in the transaction of the change (both or neither, and the chan
 - one entry of the item's comments.process, stamped as every process comment is (comment_stamp.append_comment),
   in plain words: each figure, old → new, how, and the reason when one was given;
 - one Log row, purpose audit, action cost_changed_by_hand, about the item (model_name item, record_id), by the
-  login (user_id), at dt_created (UTC): config.changes {path: {old, new}} and config.details (CostChangedByHand).
+  login (user_id), at dt_created (UTC), each said once and in the Log's own fields. The same sentence is the
+  row's comments.process. The figures are config.changes {path: {old, new}} and the rest config.details
+  (CostChangedByHand): how, the reason, the adjustment. (Bill asked for these under metadata.issue; a Log is a
+  CoreModel and has no metadata field, and giving it one is a schema migration, which he ruled out. config is the
+  Log's content envelope, where every audit entry keeps its changes.)
 
 The reason is asked for and never required (Bill: coach, do not block): `_reason` on the item's save
 (ItemBehaviour.SIGNALS), the adjustment's own reason on an adjustment.
@@ -125,7 +129,9 @@ def record(actor, item, changes: list, *, how: str, reason=None, source: Optiona
     by_agent = cost_log._is_agent_login(actor)
     text = words(changes, how, reason, source)
     details = CostChangedByHand(ida=str(item.ida or ''), how=how, reason=reason, source=source, by_agent=by_agent)
-    Log.write('audit', ACTION, user=actor.user, model_name=ITEM, record_id=item.pk, name=text,
+    said = SimpleNamespace(comments={})                 # the entry's own comments.process: the same sentence, stamped
+    append_comment(said, 'process', text, user=actor.user, source=ACTION)
+    Log.write('audit', ACTION, user=actor.user, model_name=ITEM, record_id=item.pk, comments=said.comments,
               changes={path: {'old': cost_log._kept(old), 'new': cost_log._kept(new)} for path, old, new in changes},
               details=details.model_dump(exclude_none=True))
     if by_agent:

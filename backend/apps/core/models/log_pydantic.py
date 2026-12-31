@@ -18,8 +18,10 @@ class LogConfig(ConfigBase):
     leaf and no reader sees it). What each purpose puts in details:
 
     audit           changes {field: {old, new}}; details: ip_address, user_agent, session_id
-                    action cost_changed_by_hand (services/cost_by_hand.py): name, the line a person reads;
-                    changes {figure path: {old, new}}; details: CostChangedByHand
+                    action cost_changed_by_hand (services/cost_by_hand.py): changes {figure path: {old, new}};
+                    details: CostChangedByHand, validated where it is written (details stays an open dict, so
+                    every other entry's details validate as before and no role's list of leaves changes);
+                    the line a person reads is the entry's comments.process (CommentsBase)
     alice           name (the readable line); details: what Alice observed
     refs-mismatch   details: related_model, fk_field, fk_ids, refs_ids, only_in_fk, only_in_refs, caller
     coaching        details: drill_id, drill_name, category, score, duration_seconds,
