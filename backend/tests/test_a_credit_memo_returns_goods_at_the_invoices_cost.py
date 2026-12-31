@@ -135,6 +135,54 @@ def test_j1_a_memo_made_from_the_order_brings_the_goods_back_at_what_the_invoice
     assert checked['balanced'], [f['message'] for f in checked['findings']]
 
 
+def test_j1_credited_from_the_order_then_credit_memo_is_refused_and_the_books_balance():
+    """Browser walk 2026-12-31, defect 33 (N19): the invoice credited in full from its order was credited again in
+    full by Workflow, Credit Memo, and the order then had 14 left of 10 ordered. With part credited from the order
+    the command credits the rest; journalized, stock and the GL are where they started and the books balance."""
+    from apps.core.services.balance_checker import check_balances
+    from apps.core.services.door import Refused
+    from apps.orgs.models import OrgBase
+    from apps.transactions.models import Invoice, Order, OrderLine
+    _terms()
+    item = _j1_stock()
+    buyer = OrgBase.objects.create(company='N19 Buyer', org_type='customer', is_active=True)
+    order = Order.objects.create(customer_id=buyer.pk, terms='N30', status='released', finance={'sales_tax_rate': 0})
+    order_line = OrderLine.objects.create(order=order, item={'item_id': item.pk, 'id_num': item.pk, 'description': item.name},
+                                          quantity={'active': 10, 'staged': 10}, price={'unit': 6.76, 'precision': 2})
+    invoice = Invoice.objects.get(pk=_run('to_invoice', 'order', order.pk, {'lines': [{'line_id': order_line.pk, 'qty': 4}]})['invoice_id'])
+    _journalize(invoice)
+    _the_average_moves(item)
+
+    def from_the_order(quantity):
+        memo = Invoice.objects.get(pk=_run('to_invoice', 'order', order.pk, {'lines': [{'line_id': order_line.pk, 'qty': 1}]})['invoice_id'])
+        save_record(Actor.system(), {'id': memo.pk, 'lines': [{'id': memo.lines.get().pk, '_dirty': True, 'quantity': {'active': quantity}}]},
+                    model_key='invoice')
+        memo.refresh_from_db()
+        _journalize(memo)
+        return memo
+
+    def remaining():
+        order_line.refresh_from_db()
+        return order_line.quantity['remaining']
+
+    first = from_the_order(-1)                                    # part credited from the order
+    assert remaining() == 7
+    rest = Invoice.objects.get(pk=_run('credit_memo', 'invoice', invoice.pk, {})['invoice_id'])
+    assert rest.lines.get().quantity['active'] == -3              # only what is left
+    _journalize(rest)
+    assert remaining() == 10
+    assert (_gl(INVENTORY, invoice, first, rest), _gl(COGS, invoice, first, rest)) == (0.0, 0.0)
+    assert (_gl(INVENTORY), _gl(COGS)) == (0.0, 0.0) and _on_hand(item) == 19
+
+    made = Invoice.objects.count()
+    with pytest.raises(Refused) as refused:                       # credited in full: nothing more is made
+        _run('credit_memo', 'invoice', invoice.pk, {})
+    assert refused.value.code == 'nothing_to_credit' and Invoice.objects.count() == made
+    assert remaining() == 10
+    checked = check_balances()
+    assert checked['balanced'], [f['message'] for f in checked['findings']]
+
+
 def test_j1_a_memo_made_by_the_command_on_the_invoice_does_the_same():
     item = _j1_stock()
     invoice, sold = _sold(item, 4)

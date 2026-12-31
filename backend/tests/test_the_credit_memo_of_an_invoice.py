@@ -227,3 +227,182 @@ def test_the_portal_roles_make_no_credit_memo(shipped_access):  # noqa: F811
         _person, client = login(role)
         assert run(client, 'invoice', invoice.pk, 'credit_memo').status_code in (403, 404), role
     assert Invoice.objects.count() == before
+
+
+# ── What is left to credit counts every memo that credits the invoice (browser walk 2026-12-31, defect 33) ──
+# An invoice credited in full from its ORDER (To Invoice again, quantity -4, journalized) was credited again in full
+# by Workflow, Credit Memo: only memos made by the command were counted. The order then had 14 left of 10 ordered.
+
+def _ordered(quantity=10, code='AE-N19'):
+    from apps.orgs.models import Customer
+    from apps.transactions.models import Order, OrderLine
+    _terms()
+    item = _item(code)
+    buyer = Customer.objects.create(company=f'{code} Buyer')
+    order = Order.objects.create(customer_id=buyer.pk, terms='N30', status='released', security_level=1, finance={'sales_tax_rate': 0})
+    order_line = OrderLine.objects.create(order=order, item={'item_id': item.pk, 'ida_item': item.ida, 'description': item.name},
+                                          item_fk=item, quantity={'active': quantity}, price={'unit': 7.03, 'is_fixed': True, 'precision': 2},
+                                          cost={'unit': 4.0}, security_level=1)
+    return order, order_line, item
+
+
+def _to_invoice(order, order_line, quantity):
+    """Workflow, To Invoice on the order; a quantity below zero is typed on the new invoice's line, as a person does
+    (the conversion takes only a quantity above zero): the credit memo made from the order."""
+    made = run_command(Actor.system(), 'to_invoice', 'order', order.pk,
+                       {'lines': [{'line_id': order_line.pk, 'qty': 1 if quantity < 0 else quantity}], 'beyond_stock': True})
+    invoice = Invoice.objects.get(pk=made['invoice_id'])
+    if quantity < 0:
+        line = invoice.lines.get()
+        save_record(Actor.system(), {'id': invoice.pk, 'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': quantity}}]},
+                    model_key='invoice')
+        invoice.refresh_from_db()
+    return invoice
+
+
+def _remaining(order_line):
+    order_line.refresh_from_db()
+    return order_line.quantity['remaining']
+
+
+def test_n19_an_invoice_credited_in_full_from_its_order_is_not_credited_again(shipped_access):  # noqa: F811
+    """The walk's case, step for step: 10 ordered, 4 invoiced and journalized, credited from the order (-4,
+    journalized), then Workflow, Credit Memo on the first invoice."""
+    order, order_line, _item_ = _ordered()
+    invoice = _to_invoice(order, order_line, 4)
+    _journalize(invoice)
+    assert _remaining(order_line) == 6
+    from_the_order = _to_invoice(order, order_line, -4)
+    _journalize(from_the_order)
+    assert from_the_order.totals['total'] == -invoice.totals['total']
+    assert not from_the_order.lines.get().refs.get('credits')          # it names the order line, not the invoice
+    assert _remaining(order_line) == 10
+
+    before = Invoice.objects.count()
+    response = run(_client('accounting')[1], 'invoice', invoice.pk, 'credit_memo')
+    said = _refused(response, 'nothing_to_credit')
+    assert f'invoice {invoice.ida} has nothing left to credit' in said
+    assert f'It was credited by {from_the_order.ida}.' in said
+    assert response.json()['error']['details'] == {'invoice': invoice.pk, 'memos': [from_the_order.ida]}
+    assert Invoice.objects.count() == before
+    assert _remaining(order_line) == 10                                 # never more than was ordered
+    # The books after it, on stock received properly: test_a_credit_memo_returns_goods_at_the_invoices_cost.py
+    # (test_j1_credited_from_the_order_then_credit_memo_is_refused_and_the_books_balance).
+
+
+def test_part_credited_from_the_order_the_command_credits_only_what_is_left(shipped_access):  # noqa: F811
+    order, order_line, _item_ = _ordered(code='AE-N19P')
+    invoice = _to_invoice(order, order_line, 4)
+    _journalize(invoice)
+    from_the_order = _to_invoice(order, order_line, -1)
+    _journalize(from_the_order)
+    assert _remaining(order_line) == 7
+
+    client = _client('accounting')[1]
+    memo, out = _memo(client, invoice)
+    line = memo.lines.get()
+    assert line.quantity['active'] == -3
+    assert line.refs['credits'] == {'invoice_id': invoice.pk, 'invoice_line_id': invoice.lines.get().pk}
+    assert memo.totals['total'] == round(-3 * 7.03, 2)
+    said = ' '.join(out['messages'])
+    assert 'Line 10: 3 of 4 credited here; the rest was credited before.' in said
+    assert f'Credited before by {from_the_order.ida}.' in said
+    assert _remaining(order_line) == 10
+
+    said = _refused(run(client, 'invoice', invoice.pk, 'credit_memo'), 'nothing_to_credit')
+    assert f'It was credited by {from_the_order.ida}, {memo.ida}.' in said
+    assert _remaining(order_line) == 10
+
+
+def test_a_memo_from_the_order_is_counted_against_the_order_lines_invoices_oldest_first(shipped_access):  # noqa: F811
+    """Two invoices of one order line, 4 and 3, and 5 credited from the order: the first invoice has nothing left, the
+    second 2. Whatever is then credited by the command, the order never has more left than was ordered."""
+    order, order_line, _item_ = _ordered(code='AE-N19T')
+    first, second = _to_invoice(order, order_line, 4), _to_invoice(order, order_line, 3)
+    from_the_order = _to_invoice(order, order_line, -5)
+    assert _remaining(order_line) == 8
+
+    client = _client('accounting')[1]
+    said = _refused(run(client, 'invoice', first.pk, 'credit_memo'), 'nothing_to_credit')
+    assert f'It was credited by {from_the_order.ida}.' in said
+    memo, out = _memo(client, second)
+    assert memo.lines.get().quantity['active'] == -2
+    assert any('Line 10: 2 of 3 credited here' in text for text in out['messages'])
+    assert _remaining(order_line) == 10
+    _refused(run(client, 'invoice', second.pk, 'credit_memo'), 'nothing_to_credit')
+    assert _remaining(order_line) == 10
+
+
+def test_the_commands_own_memo_and_one_from_the_order_are_counted_together(shipped_access):  # noqa: F811
+    """The other order: the command first (typed down to 1), then 2 from the order; 1 is left, then nothing."""
+    order, order_line, _item_ = _ordered(code='AE-N19B')
+    invoice = _to_invoice(order, order_line, 4)
+    client = _client('accounting')[1]
+    by_command, _out = _memo(client, invoice)
+    line = by_command.lines.get()
+    save_record(Actor.system(), {'id': by_command.pk, 'lines': [{'id': line.pk, '_dirty': True, 'quantity': {'active': -1}}]},
+                model_key='invoice')
+    from_the_order = _to_invoice(order, order_line, -2)
+    assert _remaining(order_line) == 9
+    last, out = _memo(client, invoice)
+    assert last.lines.get().quantity['active'] == -1
+    assert any(f'Credited before by {by_command.ida}, {from_the_order.ida}.' == text for text in out['messages'])
+    assert _remaining(order_line) == 10
+    _refused(run(client, 'invoice', invoice.pk, 'credit_memo'), 'nothing_to_credit')
+
+
+def test_a_voided_memo_from_the_order_credits_nothing(shipped_access):  # noqa: F811
+    order, order_line, _item_ = _ordered(code='AE-N19V')
+    invoice = _to_invoice(order, order_line, 4)
+    from_the_order = _to_invoice(order, order_line, -4)
+    Invoice.objects.filter(pk=from_the_order.pk).update(status='void')
+    memo, out = _memo(_client('accounting')[1], invoice)
+    assert memo.lines.get().quantity['active'] == -4
+    assert not any('credited before' in text.lower() for text in out['messages'])
+
+
+def test_a_memo_typed_by_hand_names_nothing_so_it_is_not_counted_and_the_answer_says_so(shipped_access):  # noqa: F811
+    """A hand-typed memo for the same customer and item may or may not be for this invoice: nothing is guessed. The
+    command credits all that the counted memos leave, names the memo it could not count, and says what to do."""
+    from apps.transactions.models import InvoiceLine
+    order, order_line, item = _ordered(code='AE-N19H')
+    invoice = _to_invoice(order, order_line, 4)
+    client = _client('accounting')[1]
+    memo, out = _memo(client, invoice)                               # no memo by hand yet: nothing is said of one
+    assert not any('by hand' in text for text in out['messages'])
+    Invoice.objects.filter(pk=memo.pk).update(status='void')
+
+    by_hand = Invoice.objects.create(customer_id=invoice.customer_id, terms='N30', status='planned', security_level=1,
+                                     finance={'sales_tax_rate': 0})
+    InvoiceLine.objects.create(invoice=by_hand, item={'item_id': item.pk, 'ida_item': item.ida, 'description': item.name},
+                               item_fk=item, quantity={'active': -4}, price={'unit': 7.03, 'is_fixed': True, 'precision': 2},
+                               cost={'unit': 4.0}, security_level=1)
+    by_hand.refresh_from_db()
+    name = by_hand.ida or f'#{by_hand.pk}'
+
+    memo, out = _memo(client, invoice)
+    assert memo.lines.get().quantity['active'] == -4                 # not counted: nothing says it is for this invoice
+    [note] = [text for text in out['messages'] if 'Not counted' in text]
+    assert note == (f'Not counted: {name}, a credit memo entered by hand for this customer and an item of this invoice. '
+                    f'A memo entered by hand names no invoice, so WebClerk cannot tell whether it credits this one. '
+                    f'If one does, lower the quantities on this memo before it is journalized.')
+
+    other_item = _item('AE-N19X')                                    # a memo by hand for another item is not named
+    InvoiceLine.objects.filter(invoice=by_hand).update(item={'item_id': other_item.pk, 'ida_item': other_item.ida}, item_fk=other_item)
+    Invoice.objects.filter(pk=memo.pk).update(status='void')
+    _memo2, out = _memo(client, invoice)
+    assert not any('Not counted' in text for text in out['messages'])
+
+
+def test_one_reading_says_what_a_memo_line_credits_for_the_count_and_for_the_cost(shipped_access):  # noqa: F811
+    """credit_memo._credited counts by line_door.credited_lines, the reading the return's cost uses (Q884)."""
+    from apps.transactions.services import credit_memo, line_door
+    order, order_line, _item_ = _ordered(code='AE-N19O')
+    invoice = _to_invoice(order, order_line, 4)
+    from_the_order = _to_invoice(order, order_line, -3)
+    sale = invoice.lines.get()
+    assert line_door.credited_lines(from_the_order.lines.get()) == [sale.pk]
+    assert credit_memo.credited_so_far(invoice) == {sale.pk: 3}
+    by_command, _out = _memo(_client('accounting')[1], invoice)
+    assert line_door.credited_lines(by_command.lines.get()) == [sale.pk]
+    assert credit_memo.credited_so_far(invoice) == {sale.pk: 4}
