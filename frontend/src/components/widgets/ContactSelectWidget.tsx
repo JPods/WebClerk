@@ -11,6 +11,7 @@
 import { useState, useEffect, useCallback } from "react";
 import type { WidgetProps } from "./types";
 import { getRecords } from "../../api/wcapi";
+import { useAppSelector } from "@/store/hooks";
 
 const chipClass =
   "inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-100 dark:ring-indigo-500/40";
@@ -58,6 +59,9 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
 }) => {
   const entries = parseValue(value);
   const [options, setOptions] = useState<{ id: string; ida: string; label: string }[]>([]);
+  // A portal login (a vendor reading a card of its Kanban) is not shown who the company's staff are: asked, the
+  // server refuses the filter (400 field_not_viewable). Its widget does not ask (defect 34).
+  const isPortal = useAppSelector((s) => s.auth.user?.is_portal === true);
 
   useEffect(() => {
     (async () => {
@@ -65,7 +69,7 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
 
       // Source 1: is_staff contacts
       try {
-        const res = await getRecords('contact', { is_staff: true, is_active: true, limit: 200 }) as any;
+        const res = isPortal ? null : await getRecords('contact', { is_staff: true, is_active: true, limit: 200 }) as any;
         for (const r of (res?.results || [])) {
           seen.set(String(r.id), { ida: String(r.ida ?? ''), label: contactAttention(r) });
         }
@@ -98,7 +102,7 @@ export const ContactSelectWidget: React.FC<WidgetProps> = ({
 
       setOptions(Array.from(seen.entries()).map(([id, o]) => ({ id, ...o })));
     })();
-  }, [record]);
+  }, [record, isPortal]);
 
   // Any contact, by keyword. The last search asked is the one shown.
   const [query, setQuery] = useState("");

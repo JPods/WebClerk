@@ -14,6 +14,9 @@ import { DemoEmailButton } from '../../components/common/DemoEmail';
 import CustomerConsole from '../Portal/CustomerConsole';
 import AssigneeConsole from '../Portal/AssigneeConsole';
 import { NOT_AVAILABLE, given, sumGiven } from '@/utils/given';
+import { Link } from 'react-router-dom';
+import { isCollaborator } from '@/routes/collaboratorPages';
+import { PageRoutes } from '@/routes/Routes';
 
 interface PortalCard {
   title: string;
@@ -276,6 +279,15 @@ const PortalDashboard: React.FC = () => {
           Sign out
         </button>
       </div>
+      {/* A vendor and a manufacturer work with the company on the projects and Actions that list them
+          (Bill, 2026-12-30); the two pages that show them are opened from here (routes/collaboratorPages). */}
+      {isCollaborator(user) && (
+        <nav className="wc-portal-pages" aria-label="Projects and Actions">
+          <span>The projects and Actions that list you:</span>
+          <Link className="wc-console-link" to={PageRoutes.kanbanBoard}>Kanban</Link>
+          <Link className="wc-console-link" to={PageRoutes.gantt}>Gantt</Link>
+        </nav>
+      )}
       {(portalRole === 'customer' || portalRole === 'buyer') && <CustomerConsole />}
       {portalRole === 'assignee' && <AssigneeConsole />}
       {portalRole === 'vendor' || portalRole === 'manufacturer' ? <VendorDashboard /> : null}

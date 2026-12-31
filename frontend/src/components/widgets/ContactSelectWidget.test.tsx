@@ -7,6 +7,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 const getRecords = vi.fn();
 vi.mock('../../api/wcapi', () => ({ getRecords: (...a: any[]) => getRecords(...a) }));
+let user: any = { id: 3, is_portal: false, role: 'sales' };
+vi.mock('@/store/hooks', () => ({ useAppSelector: (f: any) => f({ auth: { user } }) }));
 
 import { ContactSelectWidget, contactAttention } from './ContactSelectWidget';
 
@@ -14,6 +16,7 @@ const staff = { id: 8, ida: '8', attention: 'Bill James', is_staff: true };
 const outside = { id: 11045, ida: '11045', attention: 'Jordan placeholder contact', company: 'Jordan' };
 
 beforeEach(() => {
+  user = { id: 3, is_portal: false, role: 'sales' };
   vi.useFakeTimers();
   getRecords.mockReset();
   getRecords.mockImplementation(async (model: string, params: any) => {
@@ -88,5 +91,20 @@ describe('ContactSelectWidget', () => {
   it('offers no search when the field is read only', () => {
     render(<ContactSelectWidget name="assigned_to" value={[]} onChange={vi.fn()} disabled />);
     expect(screen.queryByRole('searchbox')).toBeNull();
+  });
+
+  // Defect 34: a vendor reads a card of its Kanban. The staff list is refused a portal login (400), so it is not asked.
+  it.each(['vendor', 'manufacturer'])('a %s login is not asked for the staff list', async (role) => {
+    user = { id: 9, is_portal: true, role };
+    render(<ContactSelectWidget name="prefs.assigned_to" value={[]} onChange={vi.fn()} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(getRecords.mock.calls.filter(([model, params]) => model === 'contact' && params?.is_staff)).toEqual([]);
+    expect(getRecords.mock.calls.some(([model]) => model === 'project')).toBe(true);
+  });
+
+  it('a staff login asks for it as before', async () => {
+    render(<ContactSelectWidget name="prefs.assigned_to" value={[]} onChange={vi.fn()} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(getRecords.mock.calls.filter(([model, params]) => model === 'contact' && params?.is_staff).length).toBe(1);
   });
 });

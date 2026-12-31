@@ -1,6 +1,6 @@
 /* LastChecked: 2026-03-14 | WhereUsed: TODO(wc3-schema-audit) | WhoCreated: Unknown */
 import React, { useEffect } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { SidebarProvider, useSidebar } from "../context/SidebarContext";
 import AppSidebar from "../layout/AppSidebar";
 import Backdrop from "../layout/Backdrop";
@@ -16,6 +16,7 @@ import ZoneTooltip from "@/components/common/ZoneTooltip";
 import { fetchBootstrap } from "@/store/slices/companySlice";
 import { useDispatch } from "react-redux";
 import type { AppDispatch } from "@/store";
+import { collaboratorMayOpen } from "./collaboratorPages";
 
 const titleMap: Array<{ prefix: string; title: string }> = [
   { prefix: PageRoutes.dashboard, title: 'Dashboard' },
@@ -129,8 +130,28 @@ const AppLayout: React.FC = () => {
   );
 };
 
+/** Kanban or Gantt for a vendor's or a manufacturer's login: the page alone, with the way back to its portal
+ *  console. No side menu, no top bar and no windows: those are the staff app's. The bootstrap is what the company
+ *  publishes to the login's role, as on /portal. */
+const CollaboratorPage: React.FC = () => {
+  const location = useLocation();
+  const appDispatch = useDispatch<AppDispatch>();
+  useEffect(() => { appDispatch(fetchBootstrap()); }, [appDispatch]);
+  return (
+    <div className="wc-app wc-collaborator-page">
+      <nav className="wc-collaborator-nav" aria-label="Portal pages">
+        <Link className="wc-console-link" to="/portal">Portal</Link>
+        <Link className="wc-console-link" to={PageRoutes.kanbanBoard}>Kanban</Link>
+        <Link className="wc-console-link" to={PageRoutes.gantt}>Gantt</Link>
+      </nav>
+      {resolveWindowElement(location.pathname + location.search)}
+    </div>
+  );
+};
+
 const PrivateRoute: React.FC = () => {
   const { isLoading, isAuthenticated, user } = useAppSelector((state) => state.auth);
+  const { pathname } = useLocation();
   
   // Show loading while auth state is being initialized
   if (isLoading) {
@@ -143,9 +164,10 @@ const PrivateRoute: React.FC = () => {
   }
 
   // Customers and vendors never enter the staff app: their console is /portal
-  // (Bill, 2026-09-28). The server refuses them the data regardless.
+  // (Bill, 2026-09-28). The server refuses them the data regardless. A vendor and a manufacturer
+  // open Kanban and Gantt, alone, for the projects and Actions that list them (collaboratorPages).
   if (user?.is_portal) {
-    return <Navigate to="/portal" replace />;
+    return collaboratorMayOpen(user, pathname) ? <CollaboratorPage /> : <Navigate to="/portal" replace />;
   }
   
   return (

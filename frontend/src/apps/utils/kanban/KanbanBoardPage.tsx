@@ -18,6 +18,7 @@ import { PageRoutes } from "../../../routes/Routes";
 import LoadingSpinner from "@/components/common/LoadingSpinner";
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
 import { formatDt } from '@/utils/fieldFormatters';
+import { useAppSelector } from '@/store/hooks';
 
 const priorityPalette: Record<TaskPriority, string> = {
   low: "bg-[var(--db-badge-green-bg)] text-[var(--db-badge-green-text)]",
@@ -902,6 +903,10 @@ const KanbanBoardPage: React.FC = () => {
     setSelectedContactId(event.target.value);
   };
 
+  // A portal login (a vendor, a manufacturer) assigns nobody and is not shown who the company's staff are: asked,
+  // the server refuses the filter (400 field_not_viewable). Its board does not ask (browser walk, defect 34).
+  const isPortal = useAppSelector((s) => s.auth.user?.is_portal === true);
+
   // Fetch staff contacts + project assigned_to (not all contacts)
   const fetchAllContacts = useCallback(async () => {
     setIsLoadingContacts(true);
@@ -909,7 +914,7 @@ const KanbanBoardPage: React.FC = () => {
       const uniqueById = new Map<string, ContactOption>();
 
       // Source 1: is_staff contacts
-      const response = await getRecords("contact", {
+      const response = isPortal ? null : await getRecords("contact", {
         is_staff: true,
         is_active: true,
         limit: 200,
@@ -967,7 +972,7 @@ const KanbanBoardPage: React.FC = () => {
     } finally {
       setIsLoadingContacts(false);
     }
-  }, []);
+  }, [isPortal]);
 
   // Populate contacts from selected project's refs.links.contact
   const updateContactsFromProject = useCallback((project: ProjectOption | undefined) => {

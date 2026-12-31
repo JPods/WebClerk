@@ -1070,6 +1070,10 @@ span.flatpickr-weekday,
 .wc-portal-loading { padding: 40px; text-align: center; color: var(--wc-text-muted, #666); }
 .wc-portal-header { display: flex; justify-content: space-between; align-items: flex-start; }
 .wc-portal-dashboard { margin: 0 auto; }
+/* Kanban and Gantt for a vendor or a manufacturer: the page alone, and the way back (routes/PrivateRoute) */
+.wc-portal-pages { display: flex; gap: 16px; align-items: baseline; margin-bottom: 16px; color: var(--wc-text-muted, #666); }
+.wc-collaborator-page { min-height: 100vh; padding: 8px 12px; }
+.wc-collaborator-nav { display: flex; gap: 16px; padding: 4px 8px 8px; }
 button.wc-portal-card { text-align: left; cursor: pointer; font: inherit; }
 button.wc-portal-card:hover { border-color: var(--wc-accent, #2563eb); }
 /* Customer console (Bill, 2026-09-28) */

@@ -28,6 +28,7 @@ import { getRecord, saveRecord } from "../../api/wcapi";
 import { getWidget, WIDGETS } from "../widgets";
 import { showToast } from "../../store/slices/toastSlice";
 import { useDispatch } from "react-redux";
+import { useAppSelector } from '@/store/hooks';
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
 import { FileUploadPanel } from './FileUploadPanel';
 import { ContactPanel, normalizeRefsLinksContact } from '@/apps/common/components/panels/ContactPanel';
@@ -222,6 +223,7 @@ function DynamicDetail({
   autoSave,
 }: DynamicDetailProps) {
   const dispatch = useDispatch();
+  const isPortal = useAppSelector((s) => s.auth.user?.is_portal === true);
   const legacyRegistry = FIELD_REGISTRIES[modelName] || {};
   const defaultLayout = DEFAULT_LAYOUTS[modelName] || { rows: [] };
 
@@ -483,6 +485,9 @@ function DynamicDetail({
   // Only used if Setting didn't provide a layout
   useEffect(() => {
     if (layoutProp) return;
+    // A portal login (a vendor opening a card of its Kanban) reads no report: asked, it is refused (400
+    // field_not_viewable). Its window is drawn from the layout this component carries (defect 34).
+    if (isPortal) return;
     const cacheKey = `form_layout_${modelName}`;
     const cached = sessionStorage.getItem(cacheKey);
     if (cached) {
@@ -523,7 +528,7 @@ function DynamicDetail({
         }
       }).catch(() => { /* no-op */ });
     });
-  }, [modelName, layoutProp, settingLayout, layoutSource]);
+  }, [modelName, layoutProp, settingLayout, layoutSource, isPortal]);
 
   // Apply Setting layout when loaded — takes priority over Report and hardcoded
   useEffect(() => {
@@ -939,7 +944,8 @@ function DynamicDetail({
             label="time"
             storageKey={`panel_${modelName}_billing`}
             defaultCollapsed={true}
-            headerActions={<ActionTimeHeader actionId={Number(recordId)} billable={data?.config?.billable}
+            // The time clock is staff's: a portal login clocks no time and is refused the time entries.
+            headerActions={isPortal ? undefined : <ActionTimeHeader actionId={Number(recordId)} billable={data?.config?.billable}
               onBillable={(next) => ddFieldChange('config.billable', next)} />}
           >
             {renderPanel('billing', panelCtx)}
