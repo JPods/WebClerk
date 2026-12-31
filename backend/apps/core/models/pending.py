@@ -467,7 +467,7 @@ class Pending(CoreModel):
         from decimal import Decimal
         from django.core.exceptions import ValidationError
         from apps.products.models.inventory_layer import InventoryLayer, InventoryMovement
-        from apps.products.services.inventory.inventory_layers import recalc_average_cost
+        from apps.products.services.inventory.inventory_layers import recalc_average_cost, reoffer_last_cost
         from apps.transactions.models import ReceiptLine
         from apps.transactions.services.pricing.totals_compute import landed_layer_cost
 
@@ -499,8 +499,10 @@ class Pending(CoreModel):
             return
         q = layer.quantity or {}
         left = float(Decimal(str(q.get('issued', 0) or 0)) + Decimal(str(q.get('scrapped', 0) or 0)))
+        paid_before = (layer.cost or {}).get('unit_po')
         layer.cost = cost
         layer.save(update_fields=['cost'])
+        reoffer_last_cost(layer, paid_before)
         recost = {'from': was, 'to': now, 'left_at_old_cost': left,
                   'difference': round(left * (now - was), 2)}
         InventoryMovement.objects.create(

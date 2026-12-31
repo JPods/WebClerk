@@ -77,10 +77,11 @@ class InventoryLayerCost(BaseModel):
     moving_avg: float = _unit("Moving Avg", "The item's average cost after this receipt")
     trend_pct: float = Field(0.0, title="Trend %", description="Change against the average before this receipt",
                              json_schema_extra={'widget': 'number', 'precision': 2, 'readonly': True})
-    #: Only on a layer a receipt line made, and only while it may still be given back (inventory_layers.settle_last_cost).
+    #: Only on a layer a receipt line made, from when its receipt offered its price as the item's last cost until
+    #: that is given back or is no longer the receipt's to give (inventory_layers.settle_last_cost).
     last_before: Optional[float] = Field(
-        None, title="Last Before", description="The item's last cost before this receipt wrote its own: what the "
-        "receipt gives back if it is canceled or deleted and no other receipt stands",
+        None, title="Last Before", description="The item's last cost before this receipt offered its own: what the "
+        "receipt gives back if it is canceled or deleted while its price is still the item's last cost",
         json_schema_extra={'widget': 'currency', 'precision': 4, 'readonly': True})
     scrap_cost: float = _unit("Scrap Cost", "Per-unit write-off attributed to scrap for this layer")
     fifo_snapshot: float = _unit("FIFO Snapshot", "FIFO pick cost when the layer was made")

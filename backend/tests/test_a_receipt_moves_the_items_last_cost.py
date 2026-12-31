@@ -177,24 +177,96 @@ def test_every_receipt_ended_in_any_order_it_is_the_figure_before_the_first():
     assert _cost(item)['last'] == 3.57 and _kept(item) == []
 
 
-def test_a_figure_a_person_typed_since_is_not_taken_back():
+def _type(item, figure):
+    """A person types the item's last cost."""
+    Item.objects.filter(pk=item.pk).update(cost={**_cost(item), 'last': figure})
+
+
+def _sell(item, quantity):
+    from tests.test_stock_layers_follow_sales import _invoice, _line
+    invoice = _invoice()
+    return invoice, _line(invoice, item, quantity)
+
+
+# ── Bill, Q907: "We offer the last cost, but if the user overrides, we accept." ──
+
+def test_a_figure_typed_after_the_receipt_holds_through_a_sale_a_recalculation_and_a_journal():
+    from apps.products.services.inventory.inventory_layers import recalc_average_cost
     item = _typed_before()
     receipt = _receive(item, 10, 6.0)
-    _end(receipt)                                           # 3.57 again
-    cost = _cost(item)
-    Item.objects.filter(pk=item.pk).update(cost={**cost, 'last': 9.0})      # a person types 9.00
+    assert _cost(item)['last'] == 6.0                       # offered
+    _type(item, 8.0)
+    _sell(item, 3)                                          # a stock change
+    assert _cost(item)['last'] == 8.0
+    recalc_average_cost(item.pk)
+    assert _cost(item)['last'] == 8.0
+    assert _run('journalize', 'receipt', receipt.pk).get('created')
+    assert _cost(item)['last'] == 8.0
+    assert resolve_cost(item.pk).unit == Decimal('8')
+    _balanced()
+
+
+def test_a_newer_receipt_offers_again_and_ended_gives_the_typed_figure_back():
+    item = _typed_before()
+    _receive(item, 10, 6.0)
+    _type(item, 8.0)
+    newer = _receive(item, 10, 7.0)
+    assert _cost(item)['last'] == 7.0 and 8.0 in _kept(item)
+    _end(newer)
+    assert _cost(item)['last'] == 8.0                       # the person's figure, not the first receipt's 6.00
+
+
+@pytest.mark.parametrize('how', ['canceled', 'delete'])
+def test_ending_the_receipt_whose_price_was_typed_over_leaves_the_typed_figure(how):
+    item = _typed_before()
+    receipt = _receive(item, 10, 6.0)
+    _type(item, 8.0)
+    _end(receipt, how)
+    assert _cost(item)['last'] == 8.0 and _kept(item) == []
+    _balanced()
+
+
+def test_a_figure_typed_between_receipts_is_what_the_next_one_gives_back():
+    item = _typed_before()
+    _end(_receive(item, 10, 6.0))                           # 3.57 again
+    _type(item, 9.0)
     second = _receive(item, 10, 6.0)
     assert _cost(item)['last'] == 6.0 and _kept(item) == [9.0]
     _end(second)
     assert _cost(item)['last'] == 9.0                       # what it wrote over, not the 3.57 of long ago
-    third = _receive(item, 10, 7.0)
-    Item.objects.filter(pk=item.pk).update(cost={**_cost(item), 'last': 8.0})   # typed while the receipt stands
-    from apps.products.models import InventoryLayer
-    InventoryLayer.objects.filter(parent_model='receiptline', parent_id=third.lines.get().pk).update(
-        quantity={'received': 0, 'issued': 0, 'scrapped': 0})                   # the receipt ends with the typed figure there
-    from apps.products.services.inventory.inventory_layers import recalc_average_cost
-    recalc_average_cost(item.pk)
-    assert _cost(item)['last'] == 8.0 and _kept(item) == []                     # 8.00 is no receipt's price: left
+
+
+def test_a_receipts_cost_corrected_leaves_a_typed_figure_and_follows_its_own():
+    item = _typed_before()
+    receipt = _receive(item, 10, 6.0)
+    line = receipt.lines.get()
+    _type(item, 8.0)
+    save_record(Actor.system(), {'id': receipt.pk, 'lines': [{'id': line.pk, '_dirty': True, 'cost': {'unit': 6.5}}]}, model_key='receipt')
+    assert _cost(item)['last'] == 8.0
+
+
+def test_a_new_line_is_offered_the_items_last_cost_and_a_cost_typed_on_the_line_is_kept():
+    from apps.accounts.models import Term
+    from apps.orgs.models import Customer
+    from apps.transactions.models import Order
+    Term.objects.get_or_create(ida='N30', defaults={'name': 'N30', 'is_active': True})
+    item = _typed_before()
+    Item.objects.filter(pk=item.pk).update(security_level=1)
+    _receive(item, 20, 5.57)
+    buyer = Customer.objects.create(company='Typed Cost Buyer')
+    made = save_record(Actor.system(), {'customer_id': buyer.pk, 'terms': 'N30', 'lines': [
+        {'item': {'item_id': item.pk}, 'quantity': {'active': 2}, '_dirty': True, '_new': True},
+        {'item': {'item_id': item.pk}, 'quantity': {'active': 2}, 'cost': {'unit': 4.25}, '_dirty': True, '_new': True}]}, model_key='order')
+    offered, typed = Order.objects.get(pk=made.obj.pk).lines.order_by('line_number', 'pk')
+    assert (offered.cost['unit'], typed.cost['unit']) == (5.57, 4.25)
+    save_record(Actor.system(), {'id': made.obj.pk, 'lines': [{'id': typed.pk, '_dirty': True, 'quantity': {'active': 3}},
+                                                           {'id': offered.pk, '_dirty': True, 'cost': {'unit': 5.0}}]}, model_key='order')
+    offered.refresh_from_db(), typed.refresh_from_db()
+    assert (offered.cost['unit'], typed.cost['unit']) == (5.0, 4.25)       # saved again, and typed after: each kept
+    _type(item, 9.0)                                                       # the item's figure moves: the lines do not
+    save_record(Actor.system(), {'id': made.obj.pk, 'lines': [{'id': typed.pk, '_dirty': True, 'quantity': {'active': 4}}]}, model_key='order')
+    typed.refresh_from_db()
+    assert typed.cost['unit'] == 4.25
 
 
 def test_a_canceled_receipt_set_back_is_the_last_cost_again_and_can_be_ended_again():
