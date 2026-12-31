@@ -220,6 +220,11 @@ export function useRecordForm(opts: RecordFormOptions) {
   // ── Record state ─────────────────────────────────────────────────
   const [data, setData] = useState<any>(null);
   const [mayEdit, setMayEdit] = useState(false);      // the server's answer, read with the record
+  // The record this login may edit, once it has been read and the server has said so: the one an edit hold is asked
+  // for. Not read yet, not shown to this login, or read-only for its role, no hold is asked: each was a request the
+  // server refused (403 edit_not_permitted for a rep's read-only project or invoice, 404 for an address it is not
+  // shown; browser walks 2026-12-30 and 31, defect 26).
+  const [editable, setEditable] = useState<number | null>(null);
   const [locked, setLocked] = useState<string[]>([]);      // the fields the record's own state locks: the server's list
   // How a journalized document is corrected, in the server's words (reversal.how_reversed); null for any other record.
   const [howReversed, setHowReversed] = useState<string | null>(null);
@@ -263,6 +268,7 @@ export function useRecordForm(opts: RecordFormOptions) {
         } catch { /* contact not found */ }
       }
       setMayEdit((response as any)?.may_edit === true);
+      setEditable((response as any)?.may_edit === true ? recordId : null);
       setMayChecklist((response as any)?.may_checklist === true);
       setLocked((response as any)?.locked ?? []);
       setHowReversed((response as any)?.how_reversed || null);
@@ -275,6 +281,7 @@ export function useRecordForm(opts: RecordFormOptions) {
         dispatch(showToast({ message: `Failed to load ${modelName}`, type: 'error' }));
       }
       setNotFoundWhy(err instanceof RecordNotFound ? err.why || null : null);
+      setEditable(null);
       setData(null);
       setEditData(null);
     } finally {
@@ -290,7 +297,7 @@ export function useRecordForm(opts: RecordFormOptions) {
   // Gone to another page with nothing unsaved, they have left it, and it is given back; back in front, it is taken again.
   const inFront = useWindowInFront();
   const [unsaved, setUnsaved] = useState(false);
-  const hold = useEditHold(modelName, recordId || undefined, inFront || unsaved);
+  const hold = useEditHold(modelName, recordId || undefined, (inFront || unsaved) && editable === recordId);
   // While they were away it was not theirs, and another person may have saved it: back in front, it is read again.
   const wasAway = useRef(false);
   useEffect(() => {
