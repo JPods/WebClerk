@@ -42,3 +42,19 @@ describe('a lookup of a model', () => {
     expect(getRecords).not.toHaveBeenCalled();
   });
 });
+
+// Defect 35 (browser walk 2026-12-31): a project carries its priority in `attention`, so with no display named a
+// match read "normal". The definition names the display (backend field_behaviors: project -> name); this is the
+// rule the widget applies to it.
+import { nameOf } from './LookupWidget';
+
+describe('what a found record is called', () => {
+  const project = { id: 4, ida: 'P-4', name: 'Greenville network', attention: 'normal' };
+  it('is the field the behavior names', () => {
+    expect(nameOf(project, 'name')).toBe('Greenville network');
+    expect(nameOf(project, 'ida')).toBe('P-4');
+  });
+  it('with none named is the first of display_name, attention, name: a project then reads its priority', () => {
+    expect(nameOf(project)).toBe('normal');
+  });
+});

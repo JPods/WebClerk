@@ -9010,7 +9010,8 @@
           "project_id": {
             "type": "lookup",
             "label": "project id",
-            "model": "project"
+            "model": "project",
+            "display": "name"
           },
           "times_used": {
             "type": "readonly",
@@ -79548,7 +79549,8 @@
           "project_id": {
             "type": "lookup",
             "label": "project id",
-            "model": "project"
+            "model": "project",
+            "display": "name"
           },
           "times_used": {
             "type": "readonly",
@@ -94531,7 +94533,8 @@
           "project_id": {
             "type": "lookup",
             "label": "project id",
-            "model": "project"
+            "model": "project",
+            "display": "name"
           },
           "time_sheet": {
             "type": "lookup",

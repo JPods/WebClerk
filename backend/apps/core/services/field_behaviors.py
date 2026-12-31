@@ -166,9 +166,13 @@ def _registry_key_for(model_cls) -> str:
 _INTEGER_TYPES = ('IntegerField', 'BigIntegerField', 'PositiveIntegerField', 'PositiveBigIntegerField')
 #: Pointer stems that are not the model's own name.
 _POINTER_STEMS = {'assigned_to': 'contact', 'user': 'contact', 'child': 'item', 'parent_item': 'item'}
-#: How a looked-up record is named: a contact by its attention, an org by its company.
+#: How a looked-up record is named: a contact by its attention, an org by its company, a project by its name.
+#: A project has to be said: with no display the lookup shows the first of display_name, attention, name that the
+#: record has, and a project's attention is its priority, so every match in an Action's project box read "normal"
+#: (browser walk 2026-12-31, defect 35).
 _POINTER_DISPLAY = {'contact': 'attention', 'customer': 'company', 'vendor': 'company',
-                    'manufacturer': 'company', 'rep': 'company', 'employee': 'company', 'other_org': 'company'}
+                    'manufacturer': 'company', 'rep': 'company', 'employee': 'company', 'other_org': 'company',
+                    'project': 'name'}
 
 
 def _pointed_model(name, ftype, model_key):
@@ -187,13 +191,14 @@ def _pointed_model(name, ftype, model_key):
     out = {'type': 'lookup', 'model': model}
     if by_ida:
         out['value'] = 'ida'
-    if model in _POINTER_DISPLAY:
-        out['display'] = _POINTER_DISPLAY[model]
-    elif by_ida:
+    if by_ida:
         # A <model>_ida column holds the ida, and that is what its field shows: item_ida reads
         # AF-2011, not the item's name (Bill, 2026-11-26: the layer's ITEM_IDA showed "PowerBoost
         # 500 Charger"). Without a display the lookup fell back to the found record's name.
+        # An Action's project_ida likewise shows the project's ida; its project_id, the name.
         out['display'] = 'ida'
+    elif model in _POINTER_DISPLAY:
+        out['display'] = _POINTER_DISPLAY[model]
     return out
 
 
