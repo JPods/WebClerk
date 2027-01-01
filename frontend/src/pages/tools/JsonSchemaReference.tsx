@@ -1,124 +1,55 @@
 /**
- * JsonSchemaReference — printable JSON envelope reference for all models.
+ * JsonSchemaReference — printable field and JSON reference for every model the reader may view.
  *
- * Route: /json-schema
- * Shows every model's envelope structure in a print-friendly layout.
- * Users can print this page or Cmd+P from the browser.
+ * Route: /json-schema, opened by "Print Reference" in the databrowser. Staff only: the shapes come from the server
+ * (GET /wcapi/_model_json/). Anyone else is told so, and nothing is asked for. It stands outside the app's windows,
+ * which would cut the print to what shows on screen.
  */
-import { JsonSchemaTree, ENVELOPE_SCHEMAS } from '@/components/widgets/JsonSchemaTree';
-
-const MODEL_GROUPS: { title: string; models: string[] }[] = [
-  {
-    title: 'Transaction Headers',
-    models: ['invoice', 'order', 'quote', 'purchase', 'workorder'],
-  },
-  {
-    title: 'Transaction Lines',
-    models: ['invoice_line', 'order_line', 'quote_line', 'purchase_line', 'workorder_line'],
-  },
-  {
-    title: 'Cash & Accounts',
-    models: ['cash', 'ledger', 'term', 'taxjurisdiction'],
-  },
-  {
-    title: 'Core Models',
-    models: ['contact', 'item', 'serial', 'action', 'setting', 'pending', 'orgbase'],
-  },
-  {
-    title: 'Products',
-    models: ['receipt', 'bom', 'project', 'statement_line'],
-  },
-  {
-    title: 'Documents & Reports',
-    models: ['document', 'tag', 'questionanswer', 'report'],
-  },
-  {
-    title: 'Sync & Conversion',
-    models: ['connection', 'bundle', 'conversionproject'],
-  },
-  {
-    title: 'Scheduler',
-    models: ['scheduledtask', 'taskrun'],
-  },
-];
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { getEveryModelJson, refusedFrom, type ModelJson } from '@/api/wcapi';
+import { ModelJsonTree } from '@/components/widgets/JsonSchemaTree';
+import { inStaffApp } from '@/routes/openPages';
+import { useAppSelector } from '@/store/hooks';
 
 export default function JsonSchemaReference() {
-  // Deduplicate shared schemas — show one representative per group
-  const sharedSchemas = new Map<ModelSchema, string[]>();
-  type ModelSchema = typeof ENVELOPE_SCHEMAS[string];
+  const restoring = useAppSelector((s) => s.auth.isLoading);
+  const staff = useAppSelector((s) => inStaffApp(s.auth));
+  const [models, setModels] = useState<ModelJson[] | null>(null);
+  const [error, setError] = useState('');
 
-  for (const group of MODEL_GROUPS) {
-    for (const model of group.models) {
-      const schema = ENVELOPE_SCHEMAS[model];
-      if (!schema) continue;
-      const existing = sharedSchemas.get(schema);
-      if (existing) { existing.push(model); }
-      else { sharedSchemas.set(schema, [model]); }
-    }
-  }
+  useEffect(() => {
+    if (!staff) return;
+    getEveryModelJson().then(setModels, (e) => setError(refusedFrom(e).message));
+  }, [staff]);
 
+  const apps = [...new Set((models || []).map((m) => m.app))].sort();
   return (
-    <div style={{ maxWidth: 900, margin: '0 auto', padding: '24px 32px', fontFamily: 'system-ui, sans-serif' }}>
-      <style>{`
-        @media print {
-          body { margin: 0; }
-          .no-print { display: none !important; }
-          .page-break { page-break-before: always; }
-        }
-      `}</style>
-
-      <div className="no-print" style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>JSON Envelope Reference</h1>
-        <button
-          onClick={() => window.print()}
-          style={{
-            padding: '6px 16px', borderRadius: 4, border: '1px solid #e2e8f0',
-            background: '#f8fafc', cursor: 'pointer', fontSize: 13,
-          }}
-        >
-          Print
-        </button>
+    <div className="jst-page">
+      <div className="jst-page-head">
+        <h1>JSON Envelope Reference</h1>
+        {staff && models && <button onClick={() => window.print()}>Print</button>}
       </div>
-
-      <div style={{ marginBottom: 24, fontSize: 13, color: '#475569', lineHeight: 1.6 }}>
-        <strong>Rule:</strong> JSON envelope is the single source of truth.
-        Scalar fields (<code>total</code>, <code>balance</code>) are denormalized query indexes — never
-        read them for display or computation. Use <code>totals.total</code> not <code>total</code>.
-      </div>
-
-      {MODEL_GROUPS.map((group, gi) => {
-        // Find the first model with a schema to show as representative
-        const representative = group.models.find(m => ENVELOPE_SCHEMAS[m]);
-        if (!representative) return null;
-        const schema = ENVELOPE_SCHEMAS[representative];
-        // Which models share this exact schema object?
-        const sharing = group.models.filter(m => ENVELOPE_SCHEMAS[m] === schema);
-        // Any models with their own unique schema?
-        const unique = group.models.filter(m => ENVELOPE_SCHEMAS[m] && ENVELOPE_SCHEMAS[m] !== schema);
-
-        return (
-          <div key={group.title} className={gi > 0 ? 'page-break' : ''}>
-            <div style={{ marginTop: gi > 0 ? 32 : 0, marginBottom: 8, fontSize: 16, fontWeight: 700, color: '#1e293b' }}>
-              {group.title}
-            </div>
-            {sharing.length > 1 && (
-              <div style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>
-                Shared schema — applies to: {sharing.join(', ')}
-              </div>
-            )}
-            <JsonSchemaTree modelName={representative} printMode />
-
-            {unique.map(model => (
-              <div key={model} style={{ marginTop: 24 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                  {ENVELOPE_SCHEMAS[model].label} — additional fields
-                </div>
-                <JsonSchemaTree modelName={model} printMode />
-              </div>
-            ))}
-          </div>
-        );
-      })}
+      {!staff && !restoring && (
+        <p className="jst-page-rule">This reference is for company staff. <Link to="/login">Sign in</Link> with a staff login, then open it again.</p>
+      )}
+      {(restoring || (staff && !models && !error)) && <p className="jst-note">Loading...</p>}
+      {staff && error && <p className="jst-error" role="alert">The reference did not load: {error}</p>}
+      {staff && models && (
+        <p className="jst-page-rule">
+          <strong>Rule:</strong> JSON envelope is the single source of truth.
+          Scalar fields (<code>total</code>, <code>balance</code>) are denormalized query indexes — never
+          read them for display or computation. Use <code>totals.total</code> not <code>total</code>.
+        </p>
+      )}
+      {staff && apps.map((app) => (
+        <section key={app}>
+          <div className="jst-page-app">{app}</div>
+          {models!.filter((m) => m.app === app).map((m) => (
+            <div key={m.model} className="jst-page-model"><ModelJsonTree found={m} printMode /></div>
+          ))}
+        </section>
+      ))}
     </div>
   );
 }

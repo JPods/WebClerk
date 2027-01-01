@@ -32,7 +32,6 @@ const CycleCountMobile = React.lazy(() => import("../apps/products/pages/CycleCo
 const CustomPageLoader = React.lazy(() => import("./CustomPageLoader"));
 const TokenBuilderPage = React.lazy(() => import("./TokenBuilderPage"));
 const JsonTreeApplet = React.lazy(() => import("../pages/tools/JsonTreeApplet"));
-const JsonSchemaReference = React.lazy(() => import("../pages/tools/JsonSchemaReference"));
 const KanbanBoardPageLazy = React.lazy(() => import("../apps/utils/kanban/KanbanBoardPage"));
 const UnifiedGanttPageLazy = React.lazy(() => import("../apps/utils/gantt/UnifiedGanttPage"));
 const WeekSheetPageLazy = React.lazy(() => import("../pages/timesheet/WeekSheetPage"));
@@ -185,7 +184,6 @@ export const protectedRoutesConfig = [
   { path: PageRoutes.selectLists, element: <SelectListBrowser /> },
   { path: PageRoutes.agenda, element: <AgendaView /> },
   { path: "/json-tree", element: <S><JsonTreeApplet /></S> },
-  { path: "/json-schema", element: <S><JsonSchemaReference /></S> },
   { path: "/alice-dashboard", element: <S><AliceDashboard /></S> },
   { path: "/admin-tools", element: <S><AdminTools /></S> },
   { path: "/select-lists", element: <S><SelectListEditor /></S> },

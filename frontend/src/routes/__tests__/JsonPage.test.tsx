@@ -24,11 +24,15 @@ import { AppWrapper } from '@/components/common/PageMeta';
 import Router from '../Router';
 
 const person = (id: number, role = 'admin', is_portal = false) => ({ id, email: `${id}@x.test`, name_first: `n${id}`, role, roles: [role], is_staff: !is_portal, is_portal });
+const MODEL = { model: 'invoice', label: 'Invoice', app: 'transactions', example: { totals: { total: 0 } }, undefined: [], withheld: 0, columns: [{ name: 'status', type: 'CharField', description: '' }],
+  schema: { totals: { type: 'object', properties: { total: { type: 'number' } } } } };
 const asked: string[] = [];
 const server = async (config: any) => {
   const url = String(config.url);
   asked.push(url);
-  return { status: 200, statusText: '', data: { data: { results: [] } }, headers: {}, config };
+  const data = url.includes('_model_list') ? { model_names: ['invoice'] }
+    : url.includes('_model_json') ? (config.params?.model ? MODEL : { models: [MODEL] }) : { results: [] };
+  return { status: 200, statusText: '', data: { data }, headers: {}, config };
 };
 apiClient.defaults.adapter = server;
 authClient.defaults.adapter = server;
@@ -117,4 +121,15 @@ it.each([['staff', person(5)], ['a customer', person(8, 'customer', true)]])('wh
   act(() => resetClientState());
   expect((await editor()).value).not.toContain('private');
   expect(titleBar()).toBeNull();
+});
+
+it('/json-schema: a visitor is told it is for staff and asks nothing; staff get every model', async () => {
+  signedOut(); at('/json-schema');
+  render(<App />);
+  expect(await screen.findByText(/for company staff/)).toBeTruthy();
+  expect(asked).toEqual([]);
+  signedIn(person(5));
+  expect(await screen.findByText('Invoice')).toBeTruthy();
+  expect(screen.getByTitle('Click to copy: totals.total')).toBeTruthy();
+  expect(asked.filter((u) => u.includes('_model_json'))).toHaveLength(1);
 });
