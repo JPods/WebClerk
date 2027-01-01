@@ -125,7 +125,12 @@ def journalize(ctx) -> Dict[str, Any]:
                 'nothing_received' if error.startswith('Nothing received') else
                 'nothing_to_journalize' if error.startswith('Nothing to journalize') else 'journalize_failed')
         raise Refused(400 if code == 'journalize_failed' else 409, code, error, ctx.obj.pk)
-    _log_journalized(ctx, result)
+    from apps.accounts.services.missing_cost import sees_cost, warning
+    unanswered = result.pop('missing_cost', None)
+    _log_journalized(ctx, result, warning(unanswered, figures=False))
+    if unanswered:      # posted as ever: whoever asked is told, and so is the log when nobody was there (Q931)
+        result['warning'] = warning(unanswered, figures=sees_cost(ctx.actor))
+        logger.warning('[journalize] %s', warning(unanswered, figures=False))
     posted_apart = [f'unallocated {comp} {amount:,.2f} posted to the unallocated-receipt account, not to inventory.'
                     for comp, amount in (result.get('unallocated') or {}).items()]
     result['messages'] = (([released_here] if released_here else []) + posted_apart
@@ -133,12 +138,13 @@ def journalize(ctx) -> Dict[str, Any]:
     return result
 
 
-def _log_journalized(ctx, result: Dict[str, Any]) -> None:
+def _log_journalized(ctx, result: Dict[str, Any], warned: str = '') -> None:
     """The document says who journalized it and when, in comments.process beside its
     unjournalize entries (Bill, 2026-11-26: "All journals should be logged in the journal and the
     originating record"). Each GL row says the same of itself (GlJournal._log_posted). Unallocated
     charges posted on the person's confirmation are named, so the checkbox has a name and a time
-    behind it. The poster wrote the journal lock with an update, so this does too."""
+    behind it. ``warned`` is a cost that was not posted, without its amount: a comment is read by people
+    who may not see cost. The poster wrote the journal lock with an update, so this does too."""
     import time
     from apps.core.services.comment_stamp import append_comment
     obj = ctx.obj
@@ -152,6 +158,9 @@ def _log_journalized(ctx, result: Dict[str, Any]) -> None:
         owed = ', '.join(f'{comp} {amount:,.2f}' for comp, amount in unallocated.items())
         text += f' Unallocated charges posted on confirmation: {owed}.'
         data.update(post_unallocated=True, unallocated=unallocated)
+    if warned:
+        text += f' {warned}'
+        data['missing_cost'] = True
     append_comment(obj, 'process', text, user=getattr(ctx.actor, 'user', None),
                    source='journalize', data=data)
     model.objects.filter(pk=obj.pk).update(comments=obj.comments)
@@ -200,7 +209,7 @@ def register() -> None:
     unallocated = Holds('receipt', shows={
         kind: f'totals.unallocated.{kind}' for kind in ('duty', 'freight', 'handling', 'vat')})
     answers = {
-        'invoice': dict(says=('created', 'invoice_ida', 'messages'), shows={'commission_accrued': 'commission.total'},
+        'invoice': dict(says=('created', 'invoice_ida', 'messages', 'warning'), shows={'commission_accrued': 'commission.total'},
                         holds={'postings': posted}),
         'cash': dict(says=('created', 'cash_ida', 'messages', 'status', 'message'),
                      holds={'postings': posted,

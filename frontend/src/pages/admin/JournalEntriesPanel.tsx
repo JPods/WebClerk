@@ -17,7 +17,9 @@ export interface JournalDoc { model: 'invoice' | 'cash' | 'receipt' | 'workorder
 export interface Entry { account: string; name: string; debit: number; credit: number; purpose: string }
 /** may_post: the server's answer for this person, from the journalize command's own role list. */
 export interface Preview { may_post?: boolean; posted: boolean; entries: Entry[]; debits: number; credits: number; balanced: boolean; note: string;
-  headline?: string; headline_amount?: number }
+  headline?: string; headline_amount?: number;
+  /** What to know before it posts, in the server's words (a cost no stock answers for, charges no line carries). */
+  warning?: string }
 
 const EXPLAIN_KEY = 'flightsim.journal.explain';
 
@@ -107,6 +109,8 @@ const DocEntry: React.FC<{ doc: JournalDoc; explain: boolean; onPosted: () => vo
   useEffect(() => { load(); }, [load]);
 
   const post = async () => {
+    // A receipt's charges have a question of their own, which the server asks when it is posted.
+    if (doc.model === 'invoice' && preview?.warning && !confirm(`${preview.warning}\n\nPost it anyway?`)) return;
     setPosting(true);
     setError('');
     try {
@@ -137,6 +141,7 @@ const DocEntry: React.FC<{ doc: JournalDoc; explain: boolean; onPosted: () => vo
       </div>
       {error && <div style={{ color: 'var(--db-accent-red, #c92a2a)', fontSize: 11 }}>{error}</div>}
       {notes.map((n, i) => <div key={i} style={{ fontSize: 11, opacity: 0.85 }} data-wc="journal-post-note">{n}</div>)}
+      {preview?.warning && <div style={{ fontSize: 11, color: 'var(--db-accent-amber, #b45309)' }} data-wc="journal-warning">{preview.warning}</div>}
       {preview && !preview.entries.length && <div style={{ fontSize: 11, opacity: 0.7 }}>{preview.note}</div>}
       {preview && preview.entries.length > 0 && (explain ? (
         <div style={{ fontFamily: 'ui-monospace, monospace', fontSize: 11, marginTop: 4 }}>

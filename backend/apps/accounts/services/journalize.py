@@ -378,7 +378,8 @@ def journalize_invoice(invoice_id: int) -> dict:
         invoice_id: Invoice PK
 
     Returns:
-        {created: int, postings: [{account, debit, credit, purpose}], error: str}
+        {created: int, postings: [{account, debit, credit, purpose}], error: str}, and missing_cost when
+        its lines hold a cost no stock answers for (missing_cost.py): told, never a reason not to post.
     """
     GlJournal = dj_apps.get_model('accounts', 'GlJournal')
     Invoice = dj_apps.get_model('transactions', 'Invoice')
@@ -398,6 +399,9 @@ def journalize_invoice(invoice_id: int) -> dict:
     lines = InvoiceLine.objects.filter(invoice_id=invoice_id)
     if not lines.exists():
         return {'created': 0, 'error': 'No lines to journalize'}
+
+    from apps.accounts.services.missing_cost import missing_cost
+    unanswered = missing_cost(invoice, list(lines.select_related('item_fk').order_by('line_number', 'pk')))
 
     # Determine customer AR account
     customer_id = invoice.customer_id
@@ -556,6 +560,8 @@ def journalize_invoice(invoice_id: int) -> dict:
         posting_list.extend(commission_result.get('entries', []))
 
     result = {'created': created, 'postings': posting_list, 'invoice_ida': invoice.ida}
+    if unanswered:
+        result['missing_cost'] = unanswered         # said by the door, to who may see it (missing_cost.warning)
     from apps.transactions.services.pricing.commission_compute import document_rep_ids, is_credit_memo
     if not comm.get('reps') and is_credit_memo(invoice) and invoice.customer_id:
         # A credit memo takes back the commission its own lines carry: it has no pointer to the invoice it credits.

@@ -38,6 +38,8 @@ export interface ReportRow {
   waiting: string; preview: Preview | null;
   /** What posting this ready row also does — releases a planned invoice (Bill, 2026-11-08). */
   note?: string;
+  /** What this row posts without (a cost no stock answers for), in the server's words: read before posting (Q931). */
+  warning?: string;
   /** A receipt's charges no line carries, by kind: posted only with this row's own tick. */
   unallocated?: Record<string, number>;
 }
@@ -53,7 +55,7 @@ interface Report {
   /** The planned ones, which posting releases: the server's sentence. */
   planned?: { count: number; message: string };
 }
-interface RowAnswer { id: number; ida: string; created?: number; code?: string; message?: string; messages?: string[] }
+interface RowAnswer { id: number; ida: string; created?: number; code?: string; message?: string; messages?: string[]; warning?: string }
 interface RunAnswer { model: string; posted: RowAnswer[]; refused: RowAnswer[]; batch: string; held?: Held[] }
 
 /** The ids a Post may send: the ticked rows that are ready. */
@@ -68,6 +70,16 @@ export function rowOptions(rows: ReportRow[], ids: number[], unallocTicked: Set<
   return Object.fromEntries(rows
     .filter((r) => sending.has(r.id) && r.unallocated && unallocTicked.has(r.id))
     .map((r) => [String(r.id), { post_unallocated: true as const }]));
+}
+
+/** What Post asks first: how many, then what the ticked rows post without. The person goes on or stops. */
+export function postQuestion(model: string, rows: ReportRow[], ids: number[]): string {
+  const sending = new Set(ids);
+  const warned = rows.filter((r) => sending.has(r.id) && r.warning).map((r) => r.warning);
+  const shown = warned.slice(0, 5);
+  return [`Post ${ids.length} ${model}${ids.length === 1 ? '' : 's'} to the GL? Each posted record locks.`, ...shown,
+    ...(warned.length > shown.length ? [`And ${warned.length - shown.length} more with a warning on their row.`] : []),
+    ...(warned.length ? ['Post anyway?'] : [])].join('\n\n');
 }
 
 /** "3 not posted because of their status (2 no-journal, 1 void)", or '' when no status held any. */
@@ -155,7 +167,7 @@ const ModelReport: React.FC<{ model: string }> = ({ model }) => {
 
   const post = async () => {
     if (!ids.length) return;
-    if (!confirm(`Post ${ids.length} ${model}${ids.length === 1 ? '' : 's'} to the GL? Each posted record locks.`)) return;
+    if (!confirm(postQuestion(model, rows, ids))) return;
     setPosting(true);
     setError('');
     try {
@@ -253,6 +265,7 @@ const ModelReport: React.FC<{ model: string }> = ({ model }) => {
                       </button>
                     )}
                     {!r.waiting && r.note && <div style={{ fontSize: 11, opacity: 0.8 }} data-wc="journalize-note">{r.note}</div>}
+                    {!r.waiting && r.warning && <div style={{ fontSize: 11, color: 'var(--db-accent-amber, #b45309)' }} data-wc="journalize-warning">{r.warning}</div>}
                     {mayPost && !r.waiting && r.unallocated && (
                       <label style={{ display: 'block', fontSize: 11 }} data-wc="journalize-unallocated"
                              title="Charges no line carries post to the unallocated-receipt account, not to inventory">
@@ -261,7 +274,7 @@ const ModelReport: React.FC<{ model: string }> = ({ model }) => {
                       </label>
                     )}
                     {a && <div style={{ fontSize: 11, color: a.ok ? 'var(--db-accent-green, #2b8a3e)' : 'var(--db-accent-red, #c92a2a)' }}>
-                      {a.ok ? [`Posted ${a.created} lines`, ...(a.messages || [])].join('. ') : a.message}</div>}
+                      {a.ok ? [`Posted ${a.created} lines`, ...(a.messages || []), ...(a.warning ? [a.warning] : [])].join('. ') : a.message}</div>}
                   </td>
                 </tr>
                 {open.has(r.id) && r.preview && (

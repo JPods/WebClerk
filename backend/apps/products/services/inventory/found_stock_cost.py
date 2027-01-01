@@ -124,9 +124,9 @@ def _why_not(model: str, document) -> str:
     return ''
 
 
-def _post_again(actor, model: str, document, reason: str) -> str:
+def _post_again(actor, model: str, document, reason: str, warnings: list) -> str:
     """Reverse the document's entry and post it at the layers' cost now. '' or why it could not be: then
-    nothing of it changed."""
+    nothing of it changed. What the posting warned of is added to ``warnings``."""
     from django.db import transaction
     from apps.core.services.door import Refused
     from apps.core.services.verbs import run_command
@@ -136,9 +136,11 @@ def _post_again(actor, model: str, document, reason: str) -> str:
             run_command(actor, 'unjournalize', model, document.pk, {'reason': reason})
             if model == 'workorder':
                 recalculate_totals(document.pk, model)
-            run_command(actor, 'journalize', model, document.pk, {})
+            said = run_command(actor, 'journalize', model, document.pk, {}).get('warning')
     except Refused as refusal:
         return refusal.message
+    if said:
+        warnings.append(said)
     return ''
 
 
@@ -183,7 +185,7 @@ def value_found(ctx) -> Dict[str, Any]:
             cost={**cost, 'unit': float(unit), 'precision': max(int(cost.get('precision') or 0), 4)})
     reason = f'Found stock of {name} that was in at a cost of 0 is valued (Q797)'
     user = getattr(ctx.actor, 'user', None)
-    posted, listed, units = [], [], sum(float((l.quantity or {}).get('received') or 0) for l in layers)
+    posted, listed, warnings, units = [], [], [], sum(float((l.quantity or {}).get('received') or 0) for l in layers)
     for (model, pk), lines in _documents(ids).items():
         for line in lines:
             _tell_line(line, ids, unit)
@@ -197,7 +199,7 @@ def value_found(ctx) -> Dict[str, Any]:
                 recalculate_totals(pk, model)
             continue
         else:
-            why = _why_not(model, document) or _post_again(ctx.actor, model, document, reason)
+            why = _why_not(model, document) or _post_again(ctx.actor, model, document, reason, warnings)
         (listed if why else posted).append(f'{called}: {why}' if why else called)
     recalc_average_cost(item.pk)
     messages = [f'{units:g} found are valued at the unit cost given, and so are the sales made from them.']
@@ -220,6 +222,7 @@ def value_found(ctx) -> Dict[str, Any]:
             closed = True
     elif line_id:
         messages.append('Other found stock of this item is still in at 0.')
+    messages.extend(warnings)          # after the Action's note: these may name an amount
     return {'id': item.pk, 'layers': len(layers), 'posted_again': posted, 'left_for_accounting': listed,
             'action_completed': closed, 'messages': messages,
             'process_note': f'item~value_found: {units:g} found valued; {len(posted)} posted again, {len(listed)} left'}

@@ -30,6 +30,8 @@ interface ActionDef {
   params?: (record: any) => Record<string, unknown>;
   /** A command on this record: POST /wcapi/<model>/<id>/<command>/ with params as the body. */
   command?: string;
+  /** A read-only command whose answer may hold a ``warning`` to confirm first. No warning, or no answer: it goes on. */
+  warns?: string;
   /** The command rewrites this record: reload it afterwards. */
   reload?: boolean;
   /** Shown only when this holds for the record and the person signed in. */
@@ -238,6 +240,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     // One door: the journalize command refuses an incomplete invoice, or one its status holds out of the GL, with coaching.
     { key: 'journalize', label: 'Journalize', command: 'journalize', reload: true,
       confirm: 'Post this invoice to the GL (revenue, tax, COGS) and accrue its commission? This locks the invoice.',
+      warns: 'journal_preview',
       params: () => ({}) },
     { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', reload: true,
       when: (r) => !r?.dt_journaled },
@@ -417,6 +420,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
   const finished = useCallback((action: ActionDef, result: any): void => {
     // The server's coaching rides on the result (a purchase born without a vendor, 2026-11-08).
     const notes = Array.isArray(result?.messages) ? result.messages.filter(Boolean) : [];
+    if (action.command === 'journalize' && result?.warning) notes.push(result.warning);     // said again: the preview may not have answered
     dispatch(showToast({ message: [action.done ? action.done(result) : `${action.label} completed`, ...notes].map((m) => String(m).replace(/\.$/, '')).join('. ') + '.', type: action.isWarning?.(result) ? 'error' : 'success' }));
     if (action.command === 'complete' && result?.report && Array.isArray(result.report.lines) && result.report.lines.length) {
       setCompleteReport(result.report as CompleteReport);
@@ -506,8 +510,13 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
       ? { [action.yesNo.field]: action.yesNo.when(record) && confirm(action.yesNo.words) } : {};
     if (onSaveFirst && !(await onSaveFirst())) return;
     if (action.opens) { navigate(action.opens(record)); return; }
+    if (action.warns) {
+      // Asked after the save, so it is said of what will be posted (Bill, 2027-01-01, Q931: "warn").
+      const { warning } = await callCommand(modelName, record.id, action.warns, {}).catch(() => null) ?? {};
+      if (warning && !confirm(`${warning}\n\n${action.label} it anyway?`)) return;
+    }
     await run(action, { ...(action.ask ? { [action.ask.field]: typed } : {}), ...answered });
-  }, [actions, record, dispatch, run, onSaveFirst, navigate]);
+  }, [actions, record, modelName, dispatch, run, onSaveFirst, navigate]);
 
   const handleChange = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const key = e.target.value;

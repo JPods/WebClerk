@@ -91,7 +91,7 @@ def unposted_query(model_key: str, begin: Optional[int] = None, end: Optional[in
 
 
 def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
-             end: Optional[int] = None, among=None, held: str = '') -> Dict[str, Any]:
+             end: Optional[int] = None, among=None, held: str = '', actor=None) -> Dict[str, Any]:
     """The model's unposted records, oldest first, each ready (with its preview) or waiting (with
     its reason). ``total`` counts them all; ``rows`` carries the first ``limit``. ``begin`` and
     ``end`` (UTC epoch ms, inclusive) choose by dt_created, the date the report shows: a week at a
@@ -100,7 +100,10 @@ def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
     A document its status keeps out of the GL is not among the rows: ``held`` in the answer counts them,
     one entry per status with what to do (Q823). ``planned`` counts the planned ones, which are rows and which
     posting releases ({count, message}, Q826). Asked with ``held`` = one of those statuses, the rows are
-    those documents."""
+    those documents.
+
+    A ready row's ``warning`` says what it posts without (missing_cost.py, Q931), for ``actor`` to read before
+    posting; it stops nothing."""
     from apps.transactions.services import journal_blocks, validate_status
     from apps.accounts.services.journalize import COMPLETES_STATUSES
     from apps.transactions.services.journal_preview import preview_for
@@ -113,7 +116,7 @@ def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
     for obj in qs[:limit]:
         why, preview, completes = waiting(obj, model_key), None, False
         if not why:
-            preview = preview_for(model_key, obj.pk)
+            preview = preview_for(model_key, obj.pk, actor)
             if not preview['entries']:
                 completes = preview['note'] in COMPLETES_STATUSES
                 why = '' if completes else (preview['note'] or 'Nothing to post.')
@@ -125,6 +128,8 @@ def unposted(model_key: str, limit: int = 200, begin: Optional[int] = None,
             # Charges no line carries: the person ticks post_unallocated for this row, or it is
             # refused on Post with the amounts (journal_commands). Never ticked by default.
             row['unallocated'] = preview['unallocated']
+        elif not why and preview and preview.get('warning'):
+            row['warning'] = preview['warning']
         rows.append(row)
     ready = sum(1 for r in rows if not r['waiting'])
     return {'model': model_key, 'rows': rows, 'ready': ready, 'waiting': len(rows) - ready,
@@ -167,7 +172,7 @@ def executor(model_key: str):
         _seen(actor, 'gl_journal', PREVIEW_READS)          # each ready row shows the entry it will post
         among = _seen(actor, model_key, ROW_READS)
         out = unposted(model_key, int(params.get('limit') or 200), bound('begin'), bound('end'), among=among,
-                       held=_held_asked(model_key, params.get('held')))
+                       held=_held_asked(model_key, params.get('held')), actor=actor)
         return {**out, 'may_post': open_to(actor, 'journalize', model_key),      # whether the page offers Post
                 'journalizes': journalizes(actor)}                               # and the models it offers
     return run
@@ -210,14 +215,17 @@ def post_selected(actor, model_key: str, ids, options=None, period=None) -> Dict
             GlJournal.objects.filter(pk__gt=before, source_model=model_key, source_id=pk,
                                      batch_id='').update(batch_id=batch.ida)
             posted.append({**row, 'created': int((result or {}).get('created') or 0),
-                           'messages': list((result or {}).get('messages') or [])})
+                           'messages': list((result or {}).get('messages') or []),
+                           **({'warning': result['warning']} if (result or {}).get('warning') else {})})
         except Refused as e:                       # this row's own refusal; the next row still runs
             refused.append({**row, 'code': e.code, 'message': e.message})
     held = _held_in(actor, model_key, ids, period)
     batch.count_posted, batch.count_exceptions = len(posted), len(refused)
     batch.status = JournalBatch.STATUS_HAS_EXCEPTIONS if refused else JournalBatch.STATUS_COMPLETE
     batch.dt_completed = _now_ms()
-    batch.config = {'model': model_key, 'ids': ids, 'posted': posted, 'refused': refused,
+    # The run's record is read by people who may not see cost: it keeps which rows were warned of, not the amounts.
+    kept = [{k: (True if k == 'warning' else v) for k, v in row.items()} for row in posted]
+    batch.config = {'model': model_key, 'ids': ids, 'posted': kept, 'refused': refused,
                     'options': {str(k): v for k, v in options.items()}, 'held': held}
     batch.save(update_fields=['count_posted', 'count_exceptions', 'status', 'dt_completed', 'config',
                               'dt_modified', 'version'])

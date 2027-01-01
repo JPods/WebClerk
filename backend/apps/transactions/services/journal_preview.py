@@ -45,7 +45,8 @@ def _standing(model_key: str, pk: int):
     """The rows this document posted that still stand: not a reversal, not reversed."""
     from apps.accounts.models import GlJournal
     rows = GlJournal.objects.filter(source_model=model_key, source_id=pk)
-    reversed_ids = set(rows.exclude(reversal_of__isnull=True).values_list('reversal_of', flat=True))
+    # A reversal is posted under its own source (invoice_reversal) and names the row it takes back.
+    reversed_ids = set(GlJournal.objects.filter(reversal_of__in=rows.values('pk')).values_list('reversal_of', flat=True))
     return [r for r in rows.filter(reversal_of__isnull=True).order_by('pk') if r.pk not in reversed_ids]
 
 
@@ -72,9 +73,11 @@ def headline_of(document) -> tuple:
     return '', Decimal('0')
 
 
-def preview_for(model_key: str, pk: int) -> Dict[str, Any]:
+def preview_for(model_key: str, pk: int, actor=None) -> Dict[str, Any]:
     """The entry ``model_key`` ``pk`` will post (the real posting, rolled back), or the rows that
-    stand if it posted already. The command below and the Journalize reports both read this."""
+    stand if it posted already. The command below and the Journalize reports both read this.
+    ``warning`` is what the person should know before it posts; its amounts are for an ``actor`` (the acting one
+    when none is given) who may see them."""
     from apps.accounts.models import GlJournal
     standing = _standing(model_key, pk)
     if standing:
@@ -100,7 +103,11 @@ def preview_for(model_key: str, pk: int) -> Dict[str, Any]:
               'held': '' if posted else (result.get('held') or '')}      # the status that keeps it out of the GL
     from apps.core.services.door import acting_actor
     from apps.core.services.verbs import open_to
-    answer['may_post'] = open_to(acting_actor(), 'journalize', model_key)     # whether the page offers Post
+    actor = actor or acting_actor()
+    answer['may_post'] = open_to(actor, 'journalize', model_key)     # whether the page offers Post
+    if not posted and entries and result.get('missing_cost'):
+        from apps.accounts.services.missing_cost import sees_cost, warning
+        answer['warning'] = warning(result['missing_cost'], figures=sees_cost(actor))
     unallocated = {} if posted else (result.get('unallocated') or {})
     if unallocated:
         answer['unallocated'] = unallocated
