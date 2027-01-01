@@ -208,7 +208,7 @@ export const protectedRoutesConfig = [
 ];
 
 export const resolveWindowElement = (path: string) => {
-  const cleanPath = path.split("?")[0];
+  const cleanPath = path.split("?")[0].replace(/(.)\/+$/, "$1");
   // Check exact paths first, then parameterized. Prevents /:model catch-all
   // from swallowing /alice-dashboard, /help, /test-dashboard, etc.
   const exact = protectedRoutesConfig.find((r) =>

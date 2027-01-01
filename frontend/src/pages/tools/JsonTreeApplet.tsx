@@ -2,11 +2,18 @@
  * JSON Tree — free public JSON editor at webclerk.com/json-tree
  *
  * Paste JSON, explore as a tree, edit inline, format, validate, minify.
- * No login required. No data leaves the browser.
+ * No login required. What is typed or loaded here never leaves the browser.
  * Side-by-side: code editor (left) + tree view (right).
+ *
+ * For staff it is a tab of the app, under its title bar (routes/openPages).
  */
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { JsonTree } from '@/components/widgets/JsonTreeWidget';
+import { useWindowManagerSafe } from '@/context/WindowManagerContext';
+import { useWindowPath } from '@/context/WindowPathContext';
+import { inStaffApp } from '@/routes/openPages';
+import { useAppSelector } from '@/store/hooks';
+import { getUI } from '@/utils/contactUI';
 import './JsonTreeApplet.css';
 
 // ── Stats ────────────────────────────────────────────────────────────
@@ -40,11 +47,16 @@ const SAMPLE = {
   links: { website: "webclerk.com", source: "bottom-up, locally governed" },
 };
 
+const SAMPLE_TEXT = JSON.stringify(SAMPLE, null, 2);
+
 export default function JsonTreeApplet() {
-  const [code, setCode] = useState(() => JSON.stringify(SAMPLE, null, 2));
+  const staff = useAppSelector((s) => inStaffApp(s.auth));
+  const [code, setCode] = useState(SAMPLE_TEXT);
   const [data, setData] = useState<any>(SAMPLE);
   const [error, setError] = useState('');
-  const [dark, setDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
+  const [dark, setDark] = useState(() => (staff
+    ? getUI<string>('theme.active', 'dark') === 'dark'
+    : window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false));
   const [splitPct, setSplitPct] = useState(45);
   const [copied, setCopied] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -72,7 +84,17 @@ export default function JsonTreeApplet() {
     setError('');
   }, []);
 
+  // The title bar's Theme sets this page too; its own button changes this page alone.
+  useEffect(() => {
+    if (!staff) return;
+    const follow = (e: Event) => setDark((e as CustomEvent).detail.mode === 'dark');
+    window.addEventListener('wc3-zone-theme-changed', follow);
+    return () => window.removeEventListener('wc3-zone-theme-changed', follow);
+  }, [staff]);
+
   // Load from URL param or localStorage (Matrix Builder sends data via ?json=... or localStorage)
+  const windowPath = useWindowPath();
+  const updateWindowPath = useWindowManagerSafe()?.updateWindowPath;
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const jsonParam = params.get('json');
@@ -85,6 +107,8 @@ export default function JsonTreeApplet() {
       if (stored) { parseCode(stored); localStorage.removeItem('matrix-builder-bundle'); setFilePath('matrix-builder-bundle.json'); }
       window.history.replaceState({}, '', window.location.pathname);
     }
+    // The app's tab drops the query too, so JSON in the side menu comes back to this tab.
+    if (windowPath?.includes('?')) updateWindowPath?.(windowPath, windowPath.split('?')[0], 'JSON');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Actions
@@ -93,7 +117,7 @@ export default function JsonTreeApplet() {
   const doValidate = () => { try { JSON.parse(code); setError(''); alert('Valid JSON'); } catch (e: any) { setError(e.message); } };
   const doCopy = () => { navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1500); };
   const doClear = () => { setCode(''); setData({}); setError(''); setFilePath(''); };
-  const doSample = () => { const s = JSON.stringify(SAMPLE, null, 2); setCode(s); setData(SAMPLE); setError(''); setFilePath('sample.json'); };
+  const doSample = () => { setCode(SAMPLE_TEXT); setData(SAMPLE); setError(''); setFilePath('sample.json'); };
 
   // Save as .json file
   const doSave = () => {
@@ -152,7 +176,9 @@ export default function JsonTreeApplet() {
         {filePath ? (
           <span className="jt-header-file">{filePath}</span>
         ) : (
-          <span className="jt-header-sub">Paste, explore, edit, format — free, no login, nothing leaves your browser</span>
+          <span className="jt-header-sub">{staff
+            ? 'Paste, explore, edit, format — what you type stays in your browser'
+            : 'Paste, explore, edit, format — free, no login, what you type stays in your browser'}</span>
         )}
         <span className="jt-header-right">
           {stats && (
@@ -239,7 +265,9 @@ export default function JsonTreeApplet() {
       {/* Footer */}
       <div className="jt-footer">
         <span>webclerk.com/json-tree — free, open source, bottom-up</span>
-        <span>All processing happens in your browser. Nothing is sent to any server.</span>
+        <span>
+          All processing happens in your browser. What you type or load here is not sent to any server.
+        </span>
       </div>
     </div>
   );

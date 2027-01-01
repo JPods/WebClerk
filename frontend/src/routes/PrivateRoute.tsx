@@ -16,6 +16,7 @@ import ZoneTooltip from "@/components/common/ZoneTooltip";
 import { fetchBootstrap } from "@/store/slices/companySlice";
 import { useDispatch } from "react-redux";
 import type { AppDispatch } from "@/store";
+import { inStaffApp, isOpenPage } from "./openPages";
 import { collaboratorMayOpen } from "./collaboratorPages";
 
 const titleMap: Array<{ prefix: string; title: string }> = [
@@ -35,6 +36,7 @@ const titleMap: Array<{ prefix: string; title: string }> = [
   { prefix: '/databrowser', title: 'databrowser' },
   { prefix: '/admin-wb', title: 'databrowser' },
   { prefix: '/whitelist', title: 'Whitelist Tester' },
+  { prefix: '/json-tree', title: 'JSON' },
 ];
 
 const deriveTitle = (path: string) => {
@@ -155,7 +157,8 @@ const CollaboratorPage: React.FC = () => {
 };
 
 const PrivateRoute: React.FC = () => {
-  const { isLoading, isAuthenticated, user } = useAppSelector((state) => state.auth);
+  const auth = useAppSelector((state) => state.auth);
+  const { isLoading, isAuthenticated, user } = auth;
   const { pathname } = useLocation();
   
   // Show loading while auth state is being initialized
@@ -163,6 +166,12 @@ const PrivateRoute: React.FC = () => {
     return <div className="flex justify-center items-center h-screen"><LoadingSpinner size="lg" label="Loading..." /></div>;
   }
   
+  // An open page is a tab of the staff app for staff, and the page alone for everyone else (openPages). Keyed by
+  // person: what one left in it is not the next one's to see.
+  if (isOpenPage(pathname) && !inStaffApp(auth)) {
+    return <React.Fragment key={user?.id ?? 'nobody'}>{resolveWindowElement(pathname)}</React.Fragment>;
+  }
+
   // Once loading is done, check authentication
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;

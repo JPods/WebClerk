@@ -9,6 +9,7 @@ import RunningClocks from '../components/clock/RunningClocks';
 import { PageRoutes } from './Routes';
 import { useAppSelector } from "../store/hooks";
 import PrivateRoute from "./PrivateRoute";
+import { inStaffApp, isOpenPage } from "./openPages";
 import PortalRoute from "./PortalRoute";
 import { recordRoutes } from "./recordRoutes";
 import { ScrollToTop, Toster } from "../components/wrapper";
@@ -31,7 +32,6 @@ const KanbanBoardPage = React.lazy(() => import("../apps/utils/kanban/KanbanBoar
 const UnifiedGanttPage = React.lazy(() => import("../apps/utils/gantt/UnifiedGanttPage"));
 const WeekSheetPage = React.lazy(() => import("../pages/timesheet/WeekSheetPage"));
 const ClockPage = React.lazy(() => import("../components/clock/ClockPage"));
-const JsonTreeApplet = React.lazy(() => import("../pages/tools/JsonTreeApplet"));
 const JsonSchemaReference = React.lazy(() => import("../pages/tools/JsonSchemaReference"));
 const WorkOrderWindow = React.lazy(() => import("../apps/transactions/pages/WorkOrderWindow"));
 const ApplyCash = React.lazy(() => import("../apps/transactions/pages/ApplyCash"));
@@ -80,12 +80,13 @@ const HomeRedirect: React.FC = () => {
   return <Navigate to="/dashboard" replace />;
 };
 
-/** Floating widgets — hidden on public tool pages (e.g. /json-tree) and in a page shown inside a
+/** Floating widgets — hidden on an open page shown alone (openPages) and in a page shown inside a
  *  frame (a parade's stop: the page alone; the parade around it has them). */
 const FloatingWidgets: React.FC = () => {
   const { pathname } = useLocation();
-  const person = useAppSelector((s) => s.auth.user?.id);
-  if (pathname.startsWith('/json-tree')) return null;
+  const auth = useAppSelector((s) => s.auth);
+  const person = auth.user?.id;
+  if (isOpenPage(pathname) && !inStaffApp(auth)) return null;
   if (window.self !== window.top) return null;
   // the clock on a phone is the clock alone: the round buttons would cover its own
   if (pathname === PageRoutes.clock && window.matchMedia('(max-width: 640px)').matches) return <RunningClocks showList={false} />;
@@ -116,19 +117,19 @@ const Router: React.FC = () => {
         <Route path="/accept" element={<AcceptInvitation />} />
         <Route path="/reset-password" element={<ForgotPassword />} />
         <Route path="/cart" element={<S><ShoppingCart items={[]} onUpdateQuantity={() => {}} onRemoveItem={() => {}} onCheckout={() => {}} onContinueShopping={() => {}} /></S>} />
-        <Route path="/json-tree" element={<S><JsonTreeApplet /></S>} />
         <Route path="/json-schema" element={<S><JsonSchemaReference /></S>} />
         <Route path="/setup" element={<S><Onboarding /></S>} />
 
         {/* Customer and vendor console — its own page, outside the staff app */}
         <Route path="/portal" element={<PortalRoute />} />
 
-        {/* Protected */}
+        {/* Protected, and the open pages PrivateRoute lets a visitor see (openPages: /json-tree) */}
         <Route element={<PrivateRoute />}>
           <Route index element={<HomeRedirect />} />
           <Route path="dashboard" element={<DDCardDashboard dashboardName="sales" />} />
           <Route path="browser" element={<DataBrowser />} />
           <Route path="profile" element={<UserProfiles />} />
+          <Route path="json-tree" element={null} />
           <Route path="alice-dashboard" element={<S><AliceDashboard /></S>} />
           <Route path="admin-tools" element={<S><AdminTools /></S>} />
           <Route path="select-lists" element={<S><SelectListEditor /></S>} />

@@ -3,7 +3,8 @@
  *
  * Two themes via [data-jt-theme="dark"] and [data-jt-theme="light"].
  * Public page (webclerk.com/json-tree) — uses its own theme variables,
- * not --wc-* or --db-*, since it runs without login.
+ * not --wc-* or --db-*, since it runs without login. For staff it is a tab
+ * of the app, under the title bar: it fills its window, not the screen.
  */
 
 /* Theme variables */
@@ -43,11 +44,19 @@
 /* Layout */
 .jt-root {
   font-size: var(--jt-fs, 13px);
-  min-height: 100vh;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
   background: var(--jt-bg);
   color: var(--jt-text);
   font-family: 'Inter', system-ui, sans-serif;
 }
+
+[data-wc="mac-window-chrome"] .jt-root { height: 100%; }
+/* The floating buttons stand over the corner: the sentence keeps to the left of them,
+   and the tree's last rows scroll clear. */
+[data-wc="mac-window-chrome"] .jt-footer { justify-content: flex-start; gap: 24px; padding-right: 96px; }
+[data-wc="mac-window-chrome"] .jt-tree-body { padding-bottom: 140px; }
 
 .jt-header {
   border-bottom: 1px solid var(--jt-border);
@@ -144,7 +153,7 @@
 }
 
 /* Split pane */
-.jt-split { display: flex; height: calc(100vh - 175px); overflow: hidden; }
+.jt-split { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .jt-pane-label {
   padding: 4px 12px;
   font-size: calc(var(--jt-fs, 13px) - 3px);
