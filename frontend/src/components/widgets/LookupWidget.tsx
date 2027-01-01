@@ -12,6 +12,7 @@ import { getRecord, getRecords, refusedFrom } from "@/api/wcapi";
 import { makeIn } from "@/services/madeIn";
 import { ORGS, useAddOrg } from "@/hooks/useAddOrg";
 import { useMayView } from "@/context/PermissionsContext";
+import { formatDt } from "@/utils/fieldFormatters";
 
 const s = "w-full px-1.5 py-0.5 text-[inherit] border border-gray-300 rounded bg-white dark:bg-gray-800 dark:border-gray-600 dark:text-white disabled:opacity-60";
 /** A name as text: an i18n object ({en: "..."}) gives its first string, never "[object Object]". */
@@ -26,8 +27,17 @@ export const nameOf = (rec: any, display?: string): string =>
   || asText(rec?.display_name) || asText(rec?.attention) || asText(rec?.name) || asText(rec?.company)
   || asText(rec?.email) || asText(rec?.ida) || (rec?.id ? `#${rec.id}` : "");   // a document is its ida; its company snapshot comes after
 
-export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, disabled, model = "", valueField = "id", displayField, pick, mayAdd = true, className, mode }) => {
-  const shown = (rec: any) => nameOf(rec, displayField);
+/** A record in a row of a search, in two parts: its ida, then its name or title. */
+export const idaOf = (rec: any): string => asText(rec?.ida) || `#${rec?.id}`;
+export const titleOf = (rec: any): string =>
+  asText(rec?.name) || asText(rec?.attention) || asText(rec?.display_name) || asText(rec?.subject) || asText(rec?.title) || asText(rec?.description);
+/** The two as one line: "1082-so, Dana Conrad". */
+export const idaAndTitle = (rec: any): string => [idaOf(rec), titleOf(rec)].filter(Boolean).join(", ");
+
+export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, disabled, model = "", valueField = "id", displayField, pick, mayAdd = true, byIda = false, className, mode }) => {
+  const shown = (rec: any) => (byIda ? idaAndTitle(rec) : nameOf(rec, displayField));
+  /** What is typed, when it may be a record's id. */
+  const asId = useCallback((q: string) => (byIda && /^\d+$/.test(q.trim()) ? q.trim() : ""), [byIda]);
   const [query, setQuery] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [results, setResults] = useState<any[]>([]);
@@ -65,11 +75,18 @@ export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, 
   }, [v, model, valueField, accessLoading, mayView]);
 
   const doSearch = useCallback((q: string) => {
-    if (q.length < 2) { setResults([]); return; }
+    const id = asId(q);
+    if (q.length < 2 && !id) { setResults([]); return; }
     setLoading(true); setSearchError("");
-    getRecords(model, { keyword: q, limit: 10 }).then((res: any) => { setResults(res?.results || []); setOpen(true); })
+    // The keyword search reads words, never the id: a number is asked for as an id too, and that record comes first.
+    Promise.all([id ? getRecords(model, { id__in: id, limit: 1 }) : null, q.length < 2 ? null : getRecords(model, { keyword: q, limit: 10 })])
+      .then(([one, many]: any[]) => {
+        const first = one?.results || [];
+        setResults([...first, ...(many?.results || []).filter((r: any) => !first.some((f: any) => f.id === r.id))]);
+        setOpen(true);
+      })
       .catch((err) => { setResults([]); setSearchError(refusedFrom(err).message); setOpen(true); }).finally(() => setLoading(false));
-  }, [model]);
+  }, [model, asId]);
 
   const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     const q = e.target.value;
@@ -116,14 +133,16 @@ export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, 
     <div ref={wrapRef} style={{ position: "relative", width: "100%" }}>
       <input name={name} className={className || s} value={displayName || query}
         onChange={handleInput}
-        onFocus={() => { if (displayName) { setQuery(displayName); setDisplayName(""); } }}
+        onFocus={() => { if (displayName) { setQuery(byIda ? "" : displayName); setDisplayName(""); } }}
+        onBlur={() => { if (byIda && !query && v) setDisplayName(shown(v)); }}
         placeholder={`search ${model}...`} disabled={disabled} />
-      {open && (results.length > 0 || (query.length >= 2 && !loading)) && (
+      {open && (results.length > 0 || ((query.length >= 2 || asId(query)) && !loading)) && (
         <div className="db-lookup-dropdown">
           {results.map(r => (
             <div key={r.id} className="db-lookup-option" onClick={() => handleSelect(r)}>
               <span className="db-lookup-name">{shown(r)}</span>
-              {r.email && <span className="db-lookup-hint">{r.email}</span>}
+              {byIda ? r.dt_created && <span className="db-lookup-hint">{formatDt(r.dt_created, "date")}</span>
+                : r.email && <span className="db-lookup-hint">{r.email}</span>}
             </div>
           ))}
           {results.length === 0 && <div className="db-lookup-empty">{searchError ? `The search failed: ${searchError}` : "No matches"}</div>}

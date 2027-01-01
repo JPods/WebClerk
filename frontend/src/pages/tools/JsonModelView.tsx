@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { getRecord, getRecords, refusedFrom, type JsonSchema, type ModelJson } from '@/api/wcapi';
 import { shapeOf } from '@/components/widgets/JsonSchemaTree';
 import { JsonTree } from '@/components/widgets/JsonTreeWidget';
-import { LookupWidget, nameOf } from '@/components/widgets/LookupWidget';
+import { idaAndTitle, LookupWidget } from '@/components/widgets/LookupWidget';
 import { useModelJson } from '@/hooks/useModelJson';
 import '@/components/fields/fields.css';
 
@@ -127,7 +127,7 @@ export function JsonModelView({ model, id, modelButton, modelList, onFound, onPi
       <div className="jt-toolbar">
         {modelButton}
         <div className="jt-record-lookup">
-          <LookupWidget key={model} name="record" model={model} value={record ?? null} mayAdd={false} className="jt-record-input"
+          <LookupWidget key={model} name="record" model={model} value={record ?? null} mayAdd={false} byIda className="jt-record-input"
             onChange={(picked) => { if (picked) onPick(Number(picked)); }} />
         </div>
         <span className="jt-toolbar-divider" />
@@ -146,7 +146,7 @@ export function JsonModelView({ model, id, modelButton, modelList, onFound, onPi
           {error ? <div className="jt-tree-empty" role="alert">{model} did not load: {error}</div> : <div className="jt-tree-empty">Loading...</div>}
         </Side>
         <Side key={`record/${model}/${record?.id}`} data={ordered?.values}
-          title={record ? `Record ${nameOf(record)} (id ${record.id})` : 'Record'}
+          title={record ? `${idaAndTitle(record)} (id ${record.id})` : 'Record'}
           note={ordered?.extra.length ? `Not in the definition: ${ordered.extra.join(', ')}` : undefined}>
           {refused ? <div className="jt-tree-empty" role="alert">The record did not load: {refused}</div>
             : none ? <div className="jt-tree-empty">There are no {model} records.</div>

@@ -44,6 +44,9 @@ export interface WidgetProps {
   pick?: 'list' | 'search';
   /** Lookup: false where nothing may be made from it; no "+ Add" is offered. */
   mayAdd?: boolean;
+  /** Lookup of any record, its value the record itself: a row is its ida, its name or title and its date, and a typed
+   *  number finds the record of that id too. */
+  byIda?: boolean;
   /** Display field — for lookup widgets */
   displayField?: string;
   /** Geo: the paired latitude/longitude field */

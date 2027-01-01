@@ -101,3 +101,17 @@ def test_every_model_in_the_registry_answers_and_no_json_field_is_left_out():
         stored = {f.name for f in meta.import_model()._meta.concrete_fields if isinstance(f, JSONField)}
         assert set(found['schema']) | set(found['undefined']) == stored, name
         assert set(found['schema']) == set(found['example']), name
+
+
+@pytest.mark.parametrize('model', ['order', 'setting', 'contact'])
+def test_the_record_search_finds_a_record_by_its_id_and_by_its_ida(model):
+    """The JSON page's record chooser asks by id__in for a typed number and by keyword for its words."""
+    Model = MODEL_REGISTRY[model].import_model()
+    client = _client('admin', is_staff=True)
+    record = Model(ida='ZQ-4471-x')
+    record._setting_create_authorized = True            # a setting is made only on purpose
+    record.save()
+    for params in ({'id__in': record.pk, 'limit': 1}, {'keyword': '4471'}, {'keyword': 'ZQ-4471-x'}):
+        response = client.get(f'/wcapi/{model}/', params)
+        assert response.status_code == 200, response.content
+        assert [r['id'] for r in response.json()['data']['results']] == [record.pk], params

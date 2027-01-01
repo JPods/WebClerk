@@ -47,6 +47,7 @@ import { getModelDetailPath, getModelWindowTitle, getModelWindowPreset } from ".
 import { buildColumnsFromSpecs } from "./panelColumnUtils";
 import { FaExternalLinkAlt } from "react-icons/fa";
 import { getUI } from '@/utils/contactUI';
+import { idaOf, titleOf } from '@/components/widgets/LookupWidget';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -180,10 +181,10 @@ export const RecordSearchInline: React.FC<{
               style={{ display: 'flex', gap: 8, padding: '4px 8px', width: '100%', textAlign: 'left', fontSize: baseFontSize - 2, cursor: 'pointer' }}
             >
               <span className="font-mono" style={{ width: 60, flexShrink: 0, color: 'var(--db-text-dim)' }}>
-                {r.ida || `#${r.id}`}
+                {idaOf(r)}
               </span>
               <span className="truncate" style={{ flex: 1 }}>
-                {r.name || r.attention || r.display_name || r.subject || r.title || r.description || ""}
+                {titleOf(r)}
               </span>
               {r.status && (
                 <span style={{ fontSize: 10, color: 'var(--db-text-muted)' }}><ValueLabel model={linkedModel} field="status" value={r.status} /></span>
