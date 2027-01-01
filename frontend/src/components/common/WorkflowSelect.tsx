@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router-dom';
 import { usePermissions } from '@/context/PermissionsContext';
 import { PageRoutes } from '@/routes/Routes';
 import { requestReset } from '@/api/auth';
+import { delinkLabel } from '@/utils/delinkLabel';
 import { isAccountingLogin, isAdminLogin, isOperationsLogin, type Login } from '@/utils/adminLogin';
 import OrderOpenLinesDialog, { OrderCompleteReport, type CompleteReport, type OpenLines } from './OrderOpenLinesDialog';
 import SerialIssueDialog from './SerialIssueDialog';
@@ -69,7 +70,7 @@ interface UnallocatedAsk { action: ActionDef; unallocated: Record<string, number
 /** contact~delink (Bill, 2026-12-09: "users should have to be in to contact record and execute
  *  a verb that has a confirm warning"). One entry per org the contact is linked to. */
 const delinkFrom = (role: string): ActionDef => ({
-  key: `delink_${role}`, label: `Delink from ${role}`, command: 'delink', reload: true,
+  key: `delink_${role}`, label: delinkLabel(role), command: 'delink', reload: true,
   when: (r) => !!(r?.[role] ?? r?.[`${role}_id`]),
   confirm: `Take this contact off its ${role}? The contact stays, but it no longer appears on the ${role} `
     + `and what is made for it no longer takes that ${role}. This is not undone here: to put it back, assign `

@@ -195,6 +195,8 @@ export interface FieldRowProps {
   /** What this record's own state locks, as the server lists it beside the record (`locked`).
    *  A viewable-but-not-editable field reads italic. */
   lockedFields?: string[];
+  /** What to do about a locked link, said on its lock (a contact's customer: Workflow, "Delink from customer"). */
+  lockedWhy?: string;
   help?: string;       // Shift+hover shows Alice's field help
   onChange: (field: string, value: unknown) => void;
   /** A value kept in its own record (a contact's phone, address, domain): shown read-only,
@@ -209,7 +211,7 @@ export interface FieldRowProps {
   unlockable?: boolean;
 }
 
-const FieldRow: React.FC<FieldRowProps> = ({ field, label, data, isEditing, options, fieldType, lookup, lockedFields, help, onChange, onOpen, onCreateOrg, unlockable }) => {
+const FieldRow: React.FC<FieldRowProps> = ({ field, label, data, isEditing, options, fieldType, lookup, lockedFields, lockedWhy, help, onChange, onOpen, onCreateOrg, unlockable }) => {
   const fmt = fieldFormatting(useFormatting(), field);
   const [showHelp, setShowHelp] = useState(false);
   const [copyNote, setCopyNote] = useState<string | null>(null);
@@ -464,7 +466,11 @@ const FieldRow: React.FC<FieldRowProps> = ({ field, label, data, isEditing, opti
               <span className="db-font-sm truncate" style={{ color: 'var(--db-text, #1e293b)' }}>
                 {(val as any)?.name || (val as any)?.ida || '—'}
               </span>
-              {isEditing && (
+              {isEditing && isLocked && (
+                <span className="db-font-xs px-1 text-slate-400" data-wc={`locked-${field}`}
+                  title={lockedWhy || 'Locked: a save does not change it'}>🔒{lockedWhy && ` ${lockedWhy}`}</span>
+              )}
+              {isEditing && !isLocked && (
                 <button type="button" className="db-font-xs px-1 text-slate-400 hover:text-red-500"
                   title="Unlock to change" onClick={() => setRefUnlocked(true)}>🔒</button>
               )}

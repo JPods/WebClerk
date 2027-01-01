@@ -69,6 +69,19 @@ def test_a_save_neither_clears_nor_moves_a_contacts_customer(value, status, says
     assert Contact.objects.get(pk=contact.pk).customer_id == org.pk
 
 
+def test_the_form_is_told_which_of_a_contacts_links_a_save_does_not_move():
+    """The form offered to unlock the customer and the save then refused it (live walk 2027-01-01)."""
+    org, contact = _linked()
+    admin = Contact.objects.create(email=f'admin-{uuid.uuid4().hex[:8]}@example.com', role='admin')
+    client = APIClient()
+    client.force_authenticate(user=admin)
+
+    def locked(pk):
+        return client.get(f'/wcapi/contact/{pk}/').json()['data']['locked']
+    assert locked(contact.pk) == ['customer']
+    assert locked(Contact.objects.create(name_first='Sam', name_last='Clemens').pk) == []
+
+
 def test_a_save_fills_an_empty_customer_and_leaves_a_set_one_alone():
     org = OrgBase.objects.create(company='Riverside', org_type='customer')
     contact = Contact.objects.create(name_first='Mark', name_last='Twain')

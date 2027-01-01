@@ -13,6 +13,7 @@ import ShipToSearch, { type ShipToSource } from './ShipToSearch';
 import PartyContacts, { type PartyRole } from './PartyContacts';
 import ItemImage from '@/components/common/ItemImage';
 import { leafLabel } from '@/utils/leafLabel';
+import { delinkLabel } from '@/utils/delinkLabel';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -247,6 +248,7 @@ const HeaderRenderer: React.FC<HeaderRendererProps> = ({ section, data, isEditin
                   fieldType={fieldType}
                   lookup={beh.type === 'lookup' && beh.model ? { model: beh.model, valueField: beh.value, display: beh.display, pick: beh.pick } : undefined}
                   lockedFields={lockedFields}
+                  lockedWhy={modelName === 'contact' ? `Use Workflow, "${delinkLabel(f.field)}", first` : undefined}
                   help={f.help}
                   onChange={onChange}
                   onOpen={onOpenField && opens(f.field) ? (el: HTMLElement) => onOpenField(f.field, el) : undefined}

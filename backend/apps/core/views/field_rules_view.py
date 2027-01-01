@@ -33,12 +33,18 @@ from common.api_responses import api_response
 
 def locked_fields_for(record) -> list:
     """The fields this record's own state locks. Empty when nothing is locked. A journalized Cash
-    locks all but a few of its fields, which its own rule says (CashBehaviour.AFTER_JOURNAL)."""
+    locks all but a few of its fields, which its own rule says (CashBehaviour.AFTER_JOURNAL). A
+    contact's customer, vendor, manufacturer or rep, once set, is moved only by contact~delink
+    (ContactBehaviour.before_save refuses it)."""
+    from apps.core.models import Contact
+    from apps.orgs.services.contact_linking import CONTACT_ROLES
     from apps.transactions.behaviours import CashBehaviour
     from apps.transactions.models import Cash, journal_lock
     from apps.transactions.models.base_line_model import BaseLineCore
     if record is None:
         return []
+    if isinstance(record, Contact):
+        return [role for role in CONTACT_ROLES if getattr(record, f'{role}_id')]
     if isinstance(record, BaseLineCore):
         header = record.parent
         return journal_lock.locked_on(type(record), journal_lock.LINE) if getattr(header, 'dt_journaled', 0) else []

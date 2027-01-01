@@ -24,3 +24,23 @@ describe('FieldRow unlockable stamp', () => {
     expect(container.querySelector('[data-wc-dt="dt_created"]')).toBeNull();
   });
 });
+
+// A contact's customer offered "Unlock to change", took another, and the save refused it (live walk 2027-01-01).
+describe('FieldRow on a link the record locks', () => {
+  const contact = { id: 70, customer: { id: 5490, name: 'Ironbridge' } };
+  const customer = (props: any) => render(
+    <FieldRow field="customer" label="customer" data={contact} isEditing onChange={vi.fn()} {...props} />).container;
+
+  it('offers no unlock, and says what to do instead', () => {
+    const c = customer({ lockedFields: ['customer'], lockedWhy: 'Use Workflow, "Delink from customer", first' });
+    expect(c.textContent).toContain('Ironbridge');
+    expect(c.querySelector('[title="Unlock to change"]')).toBeNull();
+    expect(c.textContent).toContain('Use Workflow, "Delink from customer", first');
+  });
+
+  it('a link that is not locked still unlocks', () => {
+    const c = customer({ lockedFields: [] });
+    fireEvent.click(c.querySelector('[title="Unlock to change"]')!);
+    expect(c.querySelector('input')).not.toBeNull();
+  });
+});
