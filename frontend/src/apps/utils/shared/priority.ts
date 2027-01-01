@@ -1,5 +1,6 @@
 /**
- * priority — what an Action's or a Project's priority number reads as, in one place: 1 is the highest, 6 the lowest.
+ * priority — what an Action's or a Project's priority number reads as, in one place: 1 is the highest, 6 the lowest
+ * (a Project's stop at 5, and its list is its own).
  * The labels are the model's own list (wc:model config.selectlists.priority); the colors, by number, are here. Kanban and
  * Gantt each had a map of their own from 1 "low" to 4 "critical", so "1 - Highest" showed as Low (live walk 2027-01-01).
  */

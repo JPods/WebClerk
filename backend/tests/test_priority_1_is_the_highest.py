@@ -65,3 +65,16 @@ def test_the_help_says_which_end_is_the_highest():
             if s.get('parent_model') in ('action', 'project') and s.get('purpose') == 'wc:model']
     assert len(told) == 2 and all(t.startswith('1 is the highest') for t in told)
     assert '1 = low, 5 = urgent' not in source and 'ordering=-priority' not in source and "ordering: '-priority'" not in source
+
+
+@pytest.mark.parametrize('path', ['settings-bundle.json', 'backend/settings-bundle.json', 'backend/init-bundle.json', 'backend/demo-bundle.json'])
+def test_a_projects_list_offers_what_its_rule_takes_and_an_actions_keeps_6(path):
+    """A project takes 1 to 5; its list offered "6 - Lowest", which every save refused (Q920: "drop 6")."""
+    from apps.transactions.models import project
+    shipped = json.loads((Path(settings.BASE_DIR).parent / path).read_text())['settings']
+    lists = {s['parent_model']: held['priority'] for s in shipped if s.get('purpose') == 'wc:model'
+             for key in ('selectlists', 'select_lists') if 'priority' in (held := (s.get('config') or {}).get(key) or {})
+             and s['parent_model'] in ('action', 'project')}
+    assert [o['value'] for o in lists['project']] == list(range(project.PRIORITY_MIN, project.PRIORITY_MAX + 1))
+    assert lists['project'][-1] == {'label': '5 - Low', 'value': 5}
+    assert [o['value'] for o in lists['action']] == [1, 2, 3, 4, 5, 6]
