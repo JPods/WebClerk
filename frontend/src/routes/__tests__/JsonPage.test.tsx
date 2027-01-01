@@ -1,5 +1,6 @@
 /** /json-tree: a tab under the WebClerk title bar for staff (Bill, 2027-01-01), the page alone for anyone else. The
  *  router, the store, the side menu and the api client are the real ones; the server's answers are stood in for. */
+import { readFileSync } from 'node:fs';
 import { StrictMode } from 'react';
 import { Provider } from 'react-redux';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -342,4 +343,38 @@ it('Back shows what the address says, within the page and from another tab', asy
   await waitFor(() => expect(manager.activePath).toBe('/json-tree?model=order&id=168'));
   expect(here()).toBe('/json-tree?model=order&id=168');
   expect(manager.windows).toHaveLength(2);
+});
+
+it('a side-menu click is one step of history: Back leaves the page at once, and Forward returns to the record', async () => {
+  await open('/dashboard');
+  await screen.findByText('the dashboard');
+  const wrote = vi.spyOn(window.history, 'pushState');
+  fireEvent.click([...document.querySelectorAll('.sidebar-item')].find((b) => b.textContent === 'JSON')!);
+  await editor();
+  expect(wrote).toHaveBeenCalledTimes(1);
+  await pick('ord');
+  await side(/^SO-168, /);
+  act(() => window.history.back());
+  await waitFor(() => expect(manager.activePath).toBe('/dashboard'));
+  expect(here()).toBe('/dashboard');
+  act(() => window.history.forward());                                    // Back wrote nothing over it
+  await waitFor(() => expect(manager.activePath).toBe('/json-tree?model=order&id=168'));
+  expect(here()).toBe('/json-tree?model=order&id=168');
+  expect(wrote).toHaveBeenCalledTimes(1);
+  wrote.mockRestore();
+});
+
+it('the heading names a document\'s company, then the person', async () => {
+  const { company } = ORDERS[12];
+  ORDERS[12].company = { id: 5, name: 'Harborview Supplies' };
+  await open('/json-tree?model=order&id=12');
+  expect(await side(/^SO-12, Harborview Supplies, Dana Conrad \(id 12\)$/)).toBeTruthy();
+  ORDERS[12].company = company;
+});
+
+it('the row of the two sides is as tall as the longer one, or their headings scroll away', () => {
+  // jsdom lays nothing out; a maximum of max-content takes only free space, so the row stayed one pane tall (G2).
+  const css = readFileSync(`${process.cwd()}/src/pages/tools/JsonTreeApplet.css`, 'utf8');
+  expect(/\.jt-compare \{[^}]*\}/.exec(css)![0]).toMatch(/grid-auto-rows: auto;/);
+  expect(/\.jt-side-label \{[^}]*\}/.exec(css)![0]).toMatch(/position: sticky; top: 0;/);
 });

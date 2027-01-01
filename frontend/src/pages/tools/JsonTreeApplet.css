@@ -137,14 +137,16 @@
 }
 
 /* A model beside a record */
-/* One scroller for both sides, so they move together; each heading stays at the top. */
+/* One scroller for both sides, so they move together; each heading stays at the top while its side is in view. So the
+   row must be as tall as the longer side: an auto row is, and it fills the pane when both are short. A row of
+   minmax(100%, max-content) grows only into free space, and a full pane has none. */
 .jt-compare {
   flex: 1;
   min-height: 0;
   overflow: auto;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: minmax(100%, max-content);
+  grid-auto-rows: auto;
 }
 .jt-side { min-width: 0; display: flex; flex-direction: column; }
 .jt-side .jt-tree-body { flex: 1 0 auto; }
