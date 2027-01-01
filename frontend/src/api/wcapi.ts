@@ -315,6 +315,43 @@ export async function getModelNames() {
   return wcapiGet<ModelNamesPayload>("_model_list/");
 }
 
+/** One model's JSON fields as their Pydantic classes describe them (GET /wcapi/_model_json/).
+ *  Definitions only: no record is read. */
+export interface ModelJson {
+  model: string;
+  label: string;
+  app: string;
+  /** Each field's defaults. */
+  example: Record<string, unknown>;
+  /** Each field's JSON Schema, as Pydantic writes it. */
+  schema: Record<string, JsonSchema>;
+  /** JSON fields no class describes, by name. */
+  undefined: string[];
+  /** How many JSON fields are left out because this login's role does not view them. */
+  withheld: number;
+  /** The fields that are not JSON, as Django declares them. */
+  columns: { name: string; type: string; description: string }[];
+}
+
+export interface JsonSchema {
+  type?: string;
+  description?: string;
+  properties?: Record<string, JsonSchema>;
+  items?: JsonSchema;
+  anyOf?: JsonSchema[];
+  $ref?: string;
+  $defs?: Record<string, JsonSchema>;
+}
+
+export async function getModelJson(model: string) {
+  return wcapiGet<ModelJson>("_model_json/", { params: { model } });
+}
+
+/** Every model this login may view, for the printed reference. */
+export async function getEveryModelJson() {
+  return (await wcapiGet<{ models: ModelJson[] }>("_model_json/")).models;
+}
+
 export async function getModelDetail(model_name: string) {
   const resolved = resolveModelName(model_name);
   return wcapiGet<ModelDetailPayload>("_model_detail/", {

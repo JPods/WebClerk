@@ -21,6 +21,9 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 
+from apps.core.permissions import IsStaffRole
+from common.api_responses import api_response
+
 logger = logging.getLogger(__name__)
 
 
@@ -37,15 +40,21 @@ class SystemDispatchView(APIView):
     #: names, labels, widgets of the envelopes) and reads no record.
     PUBLIC_ACTIONS = frozenset({'pjpv_fields'})
 
+    #: Company staff only, by role.
+    STAFF_ACTIONS = frozenset({'model_json'})
+
     def get_permissions(self):
         if self.kwargs.get('action') in self.PUBLIC_ACTIONS:
             return [AllowAny()]
+        if self.kwargs.get('action') in self.STAFF_ACTIONS:
+            return [IsAuthenticated(), IsStaffRole()]
         return super().get_permissions()
 
     # ── Action registry ────────────────────────────────────────────
     # key = URL action (wcapi/_<key>/), value = method name
     ACTIONS = {
         'pjpv_fields': '_handle_pjpv_fields',
+        'model_json': '_handle_model_json',
     }
 
     def get(self, request, action):
@@ -101,6 +110,41 @@ class SystemDispatchView(APIView):
             catalog[env_name] = _schema_to_fields(schema_cls)
 
         return Response({'envelopes': catalog})
+
+    def _handle_model_json(self, request):
+        """A model's JSON fields as their Pydantic classes describe them (field_leaves.model_json).
+        Reads the definitions, never a record.
+
+        GET /wcapi/_model_json/?model=invoice  → one model
+        GET /wcapi/_model_json/                → {models: [...]}, every model the role may view
+
+        A JSON field or column is described when the role's view list reaches it, the rule of
+        /wcapi/_model_detail/; ``withheld`` counts the JSON fields left out by it, unnamed. A JSON
+        field with no definition is named in ``undefined``.
+        """
+        from apps.core.services.door import Actor
+        from apps.core.services.field_leaves import canonical_key, model_json
+        from apps.core.services.field_projection import _reachable
+        from apps.core.services.role_filter import get_allowed_fields, models_to_view
+        actor = Actor.from_request(request)
+
+        def described(name):
+            allowed = set(get_allowed_fields(actor, name, mode='view'))
+            found = model_json(name)
+            found['withheld'] = sum(not _reachable(k, allowed) for k in found['schema'])
+            for part in ('example', 'schema'):
+                found[part] = {k: v for k, v in found[part].items() if _reachable(k, allowed)}
+            found['columns'] = [c for c in found['columns'] if _reachable(c['name'], allowed)]
+            return found
+
+        if 'model' not in request.query_params:
+            return api_response(data={'models': [described(name) for name in models_to_view(actor)]})
+        name = request.query_params['model'].strip().lower()
+        # The same answer for a model that is not there and one the role may not view.
+        if canonical_key(name) is None or not get_allowed_fields(actor, name, mode='view'):
+            return api_response(success=False, status_code=404, error={'code': 'unknown_model'},
+                                message=f'There is no model named "{name}" that your role may view.')
+        return api_response(data=described(name))
 
 
 # ── Shared helpers ─────────────────────────────────────────────────

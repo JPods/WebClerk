@@ -115,6 +115,26 @@
   margin-left: 8px;
 }
 
+/* The databrowser's model list, in this page's colors */
+.jt-model-picker {
+  --db-surface-alt: var(--jt-surface);
+  --db-border: var(--jt-border);
+  --db-input-bg: var(--jt-input-bg);
+  --db-input-border: var(--jt-border);
+  --db-row-active: var(--jt-surface-alt);
+  --db-text: var(--jt-text);
+  --db-text-dim: var(--jt-text-dim);
+  padding: 0 12px;
+  background: var(--jt-surface);
+}
+.jt-model-picker input {
+  background: var(--jt-input-bg);
+  color: var(--jt-text);
+  border: 1px solid var(--jt-border);
+  border-radius: 4px;
+  padding: 4px 8px;
+}
+
 /* Buttons */
 .jt-btn {
   padding: 5px 12px;

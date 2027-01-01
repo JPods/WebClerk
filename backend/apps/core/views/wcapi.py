@@ -1638,16 +1638,15 @@ class ModelNameListView(APIView):
     http_method_names = ["get", "options", "head"]
 
     def get(self, request, **kwargs):
-        from apps.core.constants.model_registry import MODEL_REGISTRY, SETTING_SECTIONS
+        from apps.core.constants.model_registry import MODEL_REGISTRY
         from apps.core.permissions import IsEmployee
-        from apps.core.services.role_filter import get_allowed_fields
+        from apps.core.services.role_filter import models_to_view
         from apps.core.views.view_query import views_to_offer
         actor = Actor.from_request(request)
         # Registry keys are the canonical names used in URLs and wcapi. Each model's app
         # (apps.<app>.models…) and kind: the parades group and filter by app.
         models = [{"name": k, "app": m.model.split('.')[1], "kind": m.kind, "label": m.plural}
-                  for k, m in sorted(MODEL_REGISTRY.items())
-                  if k not in SETTING_SECTIONS and get_allowed_fields(actor, k, mode="view")]
+                  for k, m in ((k, MODEL_REGISTRY[k]) for k in models_to_view(actor))]
         # The database views a list can open, for the people /wcapi/_view/ answers.
         views = views_to_offer() if IsEmployee().has_permission(request, self) else {}
         model_names = [m["name"] for m in models]

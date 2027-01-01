@@ -43,6 +43,7 @@ import { TouchBar, TOUCH_MODELS } from './TouchBar';
 import ReportUses from './ReportUses';
 import { MatchCandidatesPanel } from './MatchCandidatesPanel';
 import { GroupedDetailFields } from './GroupedDetailFields';
+import { ModelPicker } from '../../components/widgets/ModelPicker';
 import { JsonSchemaTree } from '../../components/widgets/JsonSchemaTree';
 import { themes, type ThemeKey } from './dbThemes';
 import { APP_DETAIL_ROUTES, APP_DETAIL_COMPONENTS, FORM_FOR_ANY_MODEL } from './dbRoutes';
@@ -283,7 +284,6 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
     return getUI<number>(`theme.${active}.font.size`, 14);
   });
   const [showModelPicker, setShowModelPicker] = useState(false);
-  const [modelFilterText, setModelFilterText] = useState('');
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const [saveLayoutName, setSaveLayoutName] = useState('');
   const [showLayoutDialog, setShowLayoutDialog] = useState<'list' | 'detail' | null>(null);
@@ -299,8 +299,6 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   const [mdTemplateName, setMdTemplateName] = useState('');
   const [mdTemplateRows, setMdTemplateRows] = useState<any[]>([]);
   const [mdTemplateRecord, setMdTemplateRecord] = useState<Record<string, any> | null>(null);
-  const modelInputRef = useRef<HTMLInputElement>(null);
-  const modelSelectRef = useRef<HTMLSelectElement>(null);
 
   // ── Detail component state (reported via callbacks) ──
   const [detailIsEditing, setDetailIsEditing] = useState(true); // default true for app mode
@@ -472,17 +470,6 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
     return () => window.removeEventListener('wc3-font-size-changed', handler);
   }, []);
 
-  // Model filter — begins with, not contains
-  const filteredModels = modelFilterText.trim()
-    ? db.modelNames.filter((n) => n.toLowerCase().startsWith(modelFilterText.toLowerCase()))
-    : db.modelNames;
-
-  // Track highlighted index in model picker for keyboard navigation
-  const [modelHighlight, setModelHighlight] = useState(0);
-
-  // Reset highlight when filter changes
-  React.useEffect(() => { setModelHighlight(0); }, [modelFilterText]);
-
   // inputStyle removed — use className="db-input" or "db-search" instead
 
   // Add Record — one path for the list toolbar, the detail toolbar and Cmd+N. `new` makes the
@@ -514,7 +501,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
       // Cmd+Shift+M = model picker (always)
       if (mod && e.shiftKey && e.key.toLowerCase() === 'm') {
         e.preventDefault();
-        setShowModelPicker((p) => { const next = !p; if (next) setTimeout(() => modelInputRef.current?.focus(), 50); return next; });
+        setShowModelPicker((p) => !p);
         return;
       }
       // Cmd+P = reports/print (always)
@@ -709,7 +696,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         <button data-wc="db-model-picker" className="db-btn db-model-picker-btn"
           onClick={(e) => {
             if (e.shiftKey) { e.preventDefault(); e.stopPropagation(); setShowSchemaTree(s => !s); return; }
-            setShowModelPicker((p) => { const n = !p; if (n) setTimeout(() => modelInputRef.current?.focus(), 50); return n; });
+            setShowModelPicker((p) => !p);
           }}
           onMouseDown={(e) => { if (e.shiftKey) { e.preventDefault(); } }}
           title="Cmd/Ctrl+Shift+M · Shift+click: JSON schema">{db.modelLabel}</button>
@@ -754,31 +741,8 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
 
       {/* Model picker */}
       {showModelPicker && (
-        <div className="db-model-picker-panel">
-          <div className="db-model-picker-col">
-            <input ref={modelInputRef} className="db-input" type="text" placeholder="Type to filter (begins with)..." value={modelFilterText}
-              onChange={(e) => setModelFilterText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') { setShowModelPicker(false); setModelFilterText(''); }
-                if (e.key === 'ArrowDown') { e.preventDefault(); setModelHighlight((h) => Math.min(h + 1, filteredModels.length - 1)); }
-                if (e.key === 'ArrowUp') { e.preventDefault(); setModelHighlight((h) => Math.max(h - 1, 0)); }
-                if (e.key === 'Enter' && filteredModels.length) { db.handleSelectModel(filteredModels[modelHighlight]); setShowModelPicker(false); setModelFilterText(''); }
-              }}
-              autoFocus />
-            <div className="db-model-picker-list" ref={modelSelectRef as any}>
-              {filteredModels.map((n, i) => (
-                <div key={n}
-                  className={`db-model-picker-item ${i === modelHighlight ? 'db-row--active' : n === db.selectedModel ? 'db-model-picker-item--current' : ''}`}
-                  onClick={() => { db.handleSelectModel(n); setShowModelPicker(false); setModelFilterText(''); }}
-                  onMouseEnter={() => setModelHighlight(i)}
-                  ref={i === modelHighlight ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}>
-                  {n}
-                </div>
-              ))}
-            </div>
-            <div className="db-model-count">{filteredModels.length}/{db.modelNames.length} · Cmd/Ctrl+Shift+M</div>
-          </div>
-        </div>
+        <ModelPicker names={db.modelNames} current={db.selectedModel} onPick={db.handleSelectModel}
+          onClose={() => setShowModelPicker(false)} hint="Cmd/Ctrl+Shift+M" />
       )}
 
       {/* JSON Schema Tree — shift-click model name */}

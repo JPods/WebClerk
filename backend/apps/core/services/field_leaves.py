@@ -268,6 +268,44 @@ def schema_for(model_key: str, field_name: str):
     return _import(ref) if ref and ref != LEAF else None
 
 
+#: Lists whose column defaults to null, so the column does not say it holds a list. Every other list of
+#: objects ("list of" in FIELD_SCHEMAS) has a column that defaults to one.
+LISTS = frozenset({'action.assigned_to'})
+
+
+def model_json(name: str) -> dict:
+    """One model's JSON fields as their Pydantic classes describe them, for a person to read or copy.
+
+    ``example``: each field's defaults. ``schema``: each field's own model_json_schema, a list's as
+    an array of its class. ``undefined``: the JSON fields no class describes, by name only.
+    ``columns``: the model's other fields, as Django declares them. Reads no record.
+    """
+    from django.db.models import JSONField
+    from pydantic import TypeAdapter
+
+    from apps.core.constants.model_registry import get_model_meta
+    key = canonical_key(name)
+    if key is None:
+        raise LookupError(f'not in MODEL_REGISTRY: {name}')
+    meta = get_model_meta(key)
+    example, schema, undefined, columns = {}, {}, [], []
+    for f in meta.import_model()._meta.concrete_fields:
+        if not isinstance(f, JSONField):
+            columns.append({'name': f.attname, 'type': f.get_internal_type(), 'description': str(f.help_text)})
+            continue
+        cls = schema_for(key, f.name)
+        if cls is None:
+            undefined.append(f.name)
+        elif f'{key}.{f.name}' in LISTS or isinstance(f.get_default(), list):
+            example[f.name] = []
+            schema[f.name] = TypeAdapter(list[cls]).json_schema()
+        else:
+            example[f.name] = cls().model_dump(mode='json', by_alias=True)
+            schema[f.name] = cls.model_json_schema()
+    return {'model': name, 'label': meta.singular, 'app': meta.model.split('.')[1],
+            'example': example, 'schema': schema, 'undefined': undefined, 'columns': columns}
+
+
 def canonical_key(name: str):
     """The ModelMeta.key for any name the API accepts, or None.
 
