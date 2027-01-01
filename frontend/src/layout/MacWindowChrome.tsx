@@ -18,9 +18,11 @@ type Props = {
   height?: number;
   maximized?: boolean;
   isActive?: boolean;
+  /** Its place among the windows, back to front. */
+  stack?: number;
 };
 
-export default function MacWindowChrome({ path, children, onActivate, x, y, width, height, maximized = false, isActive = false }: Props) {
+export default function MacWindowChrome({ path, children, onActivate, x, y, width, height, maximized = false, isActive = false, stack }: Props) {
   const { activateWindow, updateWindowPosition, updateWindowSize } = useWindowManager();
   const isApiLoading = useAppSelector((state) => state.loading.isApiLoading);
   const draggable = useDraggable({
@@ -71,6 +73,7 @@ export default function MacWindowChrome({ path, children, onActivate, x, y, widt
       className={`absolute flex flex-col overflow-hidden backdrop-blur-sm ${maximized ? "rounded-none border-0 shadow-none" : "rounded-2xl border shadow-xl"} ${transitionClass} will-change-transform`}
       style={{
         ...baseStyle,
+        zIndex: stack,
         backgroundColor: 'var(--wc-window-bg)',
         borderColor: maximized ? undefined : 'var(--wc-window-border)',
         color: 'var(--wc-text)',

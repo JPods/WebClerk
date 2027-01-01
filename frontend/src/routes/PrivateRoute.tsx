@@ -106,12 +106,17 @@ const AppLayout: React.FC = () => {
           className="absolute inset-0 overflow-auto"
           style={{ paddingLeft: `${sidebarWidth}px` }}
         >
-          <div className="relative h-full w-full">
+          <div className="relative isolate h-full w-full">
+            {/* Drawn in the order they were opened and stacked by number, never moved: React starts a moved page's
+                effects again (StrictMode), and the record it read again replaced what was typed (live test 2027-01-01). */}
             {windows
-              .filter((w) => !w.minimized)
-              .map((w, idx) => (
-                <div key={w.openedAt} className={w.path === activePath ? 'z-30' : 'z-10'}>
+              .map((w, idx) => ({ w, idx }))
+              .filter(({ w }) => !w.minimized)
+              .sort((a, b) => a.w.openedAt - b.w.openedAt)
+              .map(({ w, idx }) => (
+                <div key={w.openedAt}>
                   <MacWindowChrome
+                    stack={idx + 1}
                     path={w.path}
                     title={deriveTitle(w.path)}
                     x={w.x ?? idx * 24}

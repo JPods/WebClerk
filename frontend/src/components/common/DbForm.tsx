@@ -17,7 +17,7 @@ import { useModelBehaviors } from '@/hooks/useModelBehaviors';
 import { labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import { FormattingProvider } from '@/context/FormattingContext';
 import { resolveFormatting } from '@/utils/formatting';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import type { RootState } from '@/store';
@@ -25,6 +25,7 @@ import { showToast } from '@/store/slices/toastSlice';
 import { getRecord, newRecord, refusedFrom } from '@/api/wcapi';
 import { callCommand } from '@/components/common/WorkflowSelect';
 import { useWindowManager } from '@/context/WindowManagerContext';
+import { useWindowPath } from '@/context/WindowPathContext';
 import { heldNotice } from '@/hooks/useEditHold';
 import { useDetailLayout, type DetailLayout } from '@/hooks/useDetailLayout';
 import { usePermissions } from '@/context/PermissionsContext';
@@ -239,13 +240,13 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
       (toast) => dispatch(showToast(toast)));
     if (!gone) return;
     form.forgetHold();          // the hold went with the record: closing the page gives nothing back
+    leaving.current = () => undefined;          // and so did its edits
     if (onClose) { onClose(); return; }
     windowManager.closeWindow(`/${modelName}/${recordId || ''}`);
   };
-  const handleClose = () => {
-    if (inline && onCancelInline) { onCancelInline(); return; }
-    // Unsaved edits are set aside, not refused (guide, not barriers): the toast offers Undo,
-    // which reopens the record with them (readme 107, closedDrafts).
+  // Unsaved edits are set aside, not refused (guide, not barriers): the toast offers Undo,
+  // which reopens the record with them (readme 107, closedDrafts).
+  const setAside = () => {
     if (form.hasChanges && form.editData && recordId) {
       stashClosedDraft(modelName, recordId, form.editData);
       const label = `${modelName} ${data?.ida || `#${recordId}`}`;
@@ -254,7 +255,16 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
       dispatch(showToast({ message: `Edits to ${label} were not saved`, type: 'warning', duration: 8000,
                            action: { id: action, label: 'Undo' } }));
     }
-    if (onClose) { onClose(); return; }
+  };
+  // However the window closes: this form's own Close, or the x of its tab (which said nothing; live test 2027-01-01).
+  const windowPath = useWindowPath();
+  const leaving = useRef(setAside);
+  useEffect(() => { leaving.current = setAside; });
+  const { beforeClose } = windowManager;
+  useEffect(() => (windowPath ? beforeClose(windowPath, () => leaving.current()) : undefined), [windowPath, beforeClose]);
+  const handleClose = () => {
+    if (inline && onCancelInline) { onCancelInline(); return; }
+    if (onClose) { setAside(); onClose(); return; }
     windowManager.closeWindow(`/${modelName}/${recordId || ''}`);
   };
 

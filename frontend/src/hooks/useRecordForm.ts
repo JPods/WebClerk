@@ -87,6 +87,9 @@ export function saveBody(modelName: string, data: Record<string, any> | null | u
     : withoutEmpties(l), loadedById.get(l.id)));
   // A changed document date carries its unlock signal (admin or superuser; the server decides).
   const header: Record<string, any> = withDocumentDateUnlock(modelName, changedFields(data, editedHeader));
+  // The version the edits were made on. Those an Undo put back may be older than the record as read again, and the
+  // server then refuses them (412) instead of writing over the save made between.
+  if (editData.version != null) header.version = editData.version;
   // The figures the person saw: the server compares them with what it saved and says so.
   // Not on the party pick: its save reprices the lines, so the figures change by right.
   if (previewTotals) header._totals_preview = Object.fromEntries(PREVIEW_REPORT_KEYS.map((k) => [k, previewTotals[k]]));
@@ -329,7 +332,7 @@ export function useRecordForm(opts: RecordFormOptions) {
 
   useEffect(() => {
     if (autoEdit && canEdit && data && !isEditing) {
-      setEditData({ ...data });
+      setEditData((prev: any) => prev ?? { ...data });          // what an Undo just put back is kept
       setIsEditing(true);
     }
   }, [autoEdit, canEdit, data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -536,6 +539,7 @@ export function useRecordForm(opts: RecordFormOptions) {
       const record = (response as any)?.record || response;
       if (!record || record.version === heldVersion.current) return;
       const { data: was, editData: edit } = held.current;
+      if (edit && edit.version !== was?.version) return;     // edits an Undo put back, made on an older version: the save is to be refused
       setData((prev: any) => prev && movedElsewhere(prev, record));
       setEditData((prev: any) => prev && movedElsewhere(prev, record, was && edit ? Object.keys(changedFields(was, edit)) : []));
     } catch { /* the next save reports it */ }

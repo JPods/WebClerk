@@ -29,6 +29,9 @@ type WindowManagerCtx = {
   closeWindow: (path: string) => void;
   minimizeWindow: (path: string, minimized?: boolean) => void;
   activateWindow: (path: string) => void;
+  /** A page in the window asks to be told before it closes, however it is closed: it sets unsaved edits aside then.
+   *  Returns the way to stop. */
+  beforeClose: (path: string, tell: () => void) => () => void;
   updateWindowPosition: (path: string, x: number, y: number) => void;
   maximizeWindow: (path: string, maximized?: boolean) => void;
   updateWindowSize: (path: string, width: number, height: number) => void;
@@ -102,9 +105,17 @@ export const WindowManagerProvider: React.FC<{ children: React.ReactNode }> = ({
     });
   }, []);
 
+  const closing = useRef(new Map<string, Set<() => void>>());
+  const beforeClose = useCallback((path: string, tell: () => void) => {
+    const told = closing.current.get(path) ?? new Set();
+    closing.current.set(path, told.add(tell));
+    return () => { told.delete(tell); };
+  }, []);
+
   // Closing the window in front returns the address to the window now in front, so a reload
   // or anything reading the address sees that window, not the closed one (Bill, 2026-10-31).
   const closeWindow = useCallback((path: string) => {
+    closing.current.get(path)?.forEach((tell) => tell());
     const next = windows.filter((w) => w.path !== path);
     const fallback = next.length ? next[next.length - 1].path : null;
     setWindows(next);
@@ -167,8 +178,8 @@ export const WindowManagerProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const api = useMemo<WindowManagerCtx>(
-    () => ({ windows, activePath, ensureWindow, closeWindow, minimizeWindow, activateWindow, updateWindowPosition, maximizeWindow, updateWindowSize, updateWindowPath, setNavigate, skipAutoCreateForPathRef }),
-    [windows, activePath, ensureWindow, closeWindow, minimizeWindow, activateWindow, updateWindowPosition, maximizeWindow, updateWindowSize, updateWindowPath, setNavigate]
+    () => ({ windows, activePath, ensureWindow, closeWindow, minimizeWindow, activateWindow, beforeClose, updateWindowPosition, maximizeWindow, updateWindowSize, updateWindowPath, setNavigate, skipAutoCreateForPathRef }),
+    [windows, activePath, ensureWindow, closeWindow, minimizeWindow, activateWindow, beforeClose, updateWindowPosition, maximizeWindow, updateWindowSize, updateWindowPath, setNavigate]
   );
 
   return <WindowManagerContext.Provider value={api}>{children}</WindowManagerContext.Provider>;
