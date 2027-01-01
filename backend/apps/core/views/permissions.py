@@ -78,6 +78,11 @@ class UserPermissionsView(APIView):
         # Products
         "item", "category",
     ]
+
+    @staticmethod
+    def _comment_text(fields):
+        """The leaves that hold what a comment says, one a channel (comments.process.mgs)."""
+        return [f for f in fields if f.startswith('comments.') and f.endswith('.mgs')]
     
     def get(self, request, *args, **kwargs):
         user = request.user
@@ -104,6 +109,11 @@ class UserPermissionsView(APIView):
                 models_perms[model_name]["purposes"] = purposes
             if model_name in self.FIELD_MODELS:
                 models_perms[model_name].update(view_fields=view_fields, edit_fields=edit_fields)
+            else:
+                # Every model has a Comments panel, which shows the channels the role reads. Told nothing, it showed an
+                # empty frame for a log, a project, a cash (live walk 2027-01-01).
+                models_perms[model_name].update(view_fields=self._comment_text(view_fields),
+                                                edit_fields=self._comment_text(edit_fields))
 
         response_data = {
             "user_id": context.get("user_id"),

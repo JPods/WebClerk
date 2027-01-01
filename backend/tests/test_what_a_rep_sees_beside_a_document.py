@@ -134,6 +134,17 @@ def test_the_browser_is_told_whether_the_role_views_cost_and_margin(model):
     assert not figures & set(_permissions(login('rep')[1])[model]['view_fields'])
 
 
+def test_the_browser_is_told_which_comments_a_role_reads_on_every_model():
+    """A Log row's Comments panel was an empty frame: of a model whose leaves are not sent, the browser was told of no
+    channel it may show (live walk 2027-01-01). Only the comments' leaves are added: the answer stays short."""
+    models = _permissions(login('admin')[1])
+    for model in ('log', 'project', 'cash'):
+        assert 'comments.process.mgs' in models[model]['view_fields'], model
+        assert all(f.startswith('comments.') for f in models[model]['view_fields'] + models[model]['edit_fields']), model
+    rep = _permissions(login('rep')[1])
+    assert rep['cash']['view_fields'] == rep['cash']['edit_fields'] == []             # a model it does not view
+
+
 def test_employees_and_a_superuser_are_told_too():
     sales = _permissions(login('sales')[1])
     assert sales['setting']['view'] is True and 'purposes' not in sales['document']

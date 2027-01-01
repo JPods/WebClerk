@@ -9,8 +9,8 @@
 export interface ModelPermissions {
   /** Whether user can view records of this model */
   view: boolean;
-  /** The leaves the role may view; sent for the documents and records whose screens ask field by
-   *  field (backend views/permissions.py FIELD_MODELS), not for every model. */
+  /** The leaves the role may view: all of them for the documents and records whose screens ask field by
+   *  field (backend views/permissions.py FIELD_MODELS); for every other model the comments' text alone. */
   view_fields?: string[];
   /** Whether user can edit records of this model */
   edit: boolean;
