@@ -205,7 +205,7 @@ def test_it_is_served_to_a_role_that_views_cost_and_to_no_other(shipped_access):
     setting.save()
     access.clear_cache()
     record = _served(sales, invoice)
-    assert record['posted_cost'] is None and 'cost' not in record['totals']
+    assert 'posted_cost' not in record and 'cost' not in record['totals']
 
 
 def test_a_customer_is_sent_none_of_it(shipped_access):
@@ -214,4 +214,4 @@ def test_a_customer_is_sent_none_of_it(shipped_access):
     _journalize(invoice)
     _person, client = login('customer', customer_id=invoice.customer_id)
     record = (client.get(f'/wcapi/invoice/{invoice.pk}/').json().get('data') or {}).get('record') or {}
-    assert record.get('id') == invoice.pk and record['posted_cost'] is None
+    assert record.get('id') == invoice.pk and 'posted_cost' not in record

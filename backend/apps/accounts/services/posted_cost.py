@@ -132,14 +132,14 @@ def posted_cost(invoice) -> Optional[Dict[str, Any]]:
     }
 
 
-def posted_cost_for(actor, invoice) -> Optional[Dict[str, Any]]:
-    """posted_cost for a reader whose role views cost and margin on an invoice, on its lines too for those;
-    nothing for anyone else."""
+def posted_cost_for(actor, invoice) -> Dict[str, Any]:
+    """{'posted_cost': posted_cost} for a reader whose role views cost and margin on an invoice, on its lines too
+    for those. {} for anyone else: a customer's answer does not name the figure either."""
     from apps.core.services.role_filter import get_allowed_fields
     views = set(get_allowed_fields(actor, 'invoice'))
     if not {'totals.cost', 'totals.margin'} <= views:
-        return None
+        return {}
     out = posted_cost(invoice)
     if out and not {'lines.totals.cost', 'lines.totals.margin'} <= views:
         out['lines'] = None
-    return out
+    return {'posted_cost': out}
