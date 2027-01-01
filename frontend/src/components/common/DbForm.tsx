@@ -55,7 +55,7 @@ import CommunicationCard from '@/components/common/CommunicationCard';
 import PrimaryContactCard from '@/components/common/PrimaryContactCard';
 import CollapsiblePanel from '@/apps/common/components/CollapsiblePanel';
 import { isAdminLogin } from '@/utils/adminLogin';
-import { renderPanel } from './panelRegistry';
+import { linkedKinds, renderPanel } from './panelRegistry';
 import { formOfRecord } from '@/utils/formOfRecord';
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
 
@@ -120,7 +120,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
 
   const dispatch = useDispatch();
   const windowManager = useWindowManager();
-  const { hasModelAccess } = usePermissions();
+  const { hasModelAccess, getModelPermissions } = usePermissions();
   const authUser = useSelector((s: RootState) => s.auth?.user);
   const companyInfo = useSelector(selectCompanyInfo);
   const logos = useSelector(selectLogos);
@@ -202,7 +202,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
     }
   };
 
-  // ── Tabs: the layout's, plus the ones "+ link" adds; every one through the registry ──
+  // ── Tabs: the layout's, the kinds refs.links holds records of, and the ones "+ link" adds; every one through the registry ──
   // dt_created on every form, and dt_journaled where the record carries it, wherever the layout
   // does not already show them (utils/baselineDate).
   const hasJournalDate = !!form.data && 'dt_journaled' in form.data;
@@ -216,14 +216,20 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
     setActiveTab(model);
   }, []);
   const hasLinkTab = tabs.some((t) => t.content === 'link' || t.content === '_link');
-  const tabIds = [...tabs.map((t) => t.content), ...extraTabs, ...(hasLinkTab ? [] : ['_link'])];
+  const layoutTabs = tabs.map((t) => t.content);
+  // refs.links also holds groups that are no kind of record (children, parents): the server names the models.
+  const panels = sections.filter((s: any) => s.type === 'panel').map((s: any) => String(s.content));
+  const linkedTabs = linkedKinds(currentData, [...layoutTabs, ...panels]).filter((kind) => !!getModelPermissions(kind));
+  const shownTabs = [...new Set([...layoutTabs, ...linkedTabs, ...extraTabs])];
+  const tabIds = [...shownTabs, ...(hasLinkTab ? [] : ['_link'])];
+  const shownKey = [...panels, ...shownTabs].join(' ');
   const currentTab = tabIds.includes(activeTab) ? activeTab : tabIds[0] || '';
   const tabLabel = (id: string) => tabs.find((t) => t.content === id)?.label ?? (id === '_link' ? '+ link' : id);
   const panelCtx = useMemo(() => ({
     modelName, recordId, data: currentData, isEditing, hasChanges: form.hasChanges,
-    onFieldChange: form.setField, onRefresh: form.fetchData, addTab, mayChecklist: form.mayChecklist,
+    onFieldChange: form.setField, onRefresh: form.fetchData, addTab, tabs: shownKey.split(' '), mayChecklist: form.mayChecklist,
     ensureWindow: (path: string, title: string) => windowManager.ensureWindow(path, title),
-  }), [modelName, recordId, currentData, isEditing, form.hasChanges, form.setField, form.fetchData, addTab, form.mayChecklist, windowManager]);
+  }), [modelName, recordId, currentData, isEditing, form.hasChanges, form.setField, form.fetchData, addTab, shownKey, form.mayChecklist, windowManager]);
 
   const [showAddCash, setShowAddCash] = useState(false);
   // Delete from the record's own page (the toolbar has asked twice). The server decides: its refusal is shown

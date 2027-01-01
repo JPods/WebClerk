@@ -12,7 +12,7 @@ import React from 'react';
 import type { PanelSection } from '@/hooks/useDetailLayout';
 import CollapsiblePanel from '@/apps/common/components/CollapsiblePanel';
 import { LinkedRecordsPanel } from '@/apps/common/components/panels/LinkedRecordsPanel';
-import { renderPanel } from '@/components/common/panelRegistry';
+import { kindOfTab, renderPanel } from '@/components/common/panelRegistry';
 import { useWindowManager } from '@/context/WindowManagerContext';
 import { ActionTimeHeader } from '@/components/clock/ActionTime';
 
@@ -21,14 +21,6 @@ const LINKED_PANEL_MODELS = new Set([
   'contacts', 'documents', 'touches', 'actions',
   'phone', 'email', 'domain', 'address',  // contact comms
 ]);
-
-/** Map panel content name to the linked model name */
-const PANEL_TO_MODEL: Record<string, string> = {
-  contacts: 'contact',
-  documents: 'document',
-  touches: 'touch',
-  actions: 'action',
-};
 
 interface PanelSectionRendererProps {
   section: PanelSection;
@@ -49,7 +41,7 @@ const PanelSectionRenderer: React.FC<PanelSectionRendererProps> = ({
 
   // Link-type panels → LinkedRecordsPanel (db.columns header with hamburger + assign)
   if (LINKED_PANEL_MODELS.has(section.content) && data?.id) {
-    const linkedModel = PANEL_TO_MODEL[section.content] || section.content;
+    const linkedModel = kindOfTab(section.content);
     return (
       <LinkedRecordsPanel
         linkedModel={linkedModel}

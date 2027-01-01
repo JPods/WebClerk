@@ -26,6 +26,8 @@ export interface PanelContext {
   sectionConfig?: { channels?: ChannelDef[]; [key: string]: unknown };
   /** The form adds a tab for a model just linked ("+ link"). */
   addTab?: (model: string) => void;
+  /** The tabs and panels the form shows now, which "+ link" does not offer again. */
+  tabs?: string[];
   /** The server's may_checklist for this record: whether this person asks and signs off a checklist on it. */
   mayChecklist?: boolean;
 }
@@ -341,24 +343,54 @@ const registry: Record<string, PanelRenderer> = {
 
   // "+ link": every model as a button; one click lists it in refs.links and opens its tab.
   link: (ctx) => madeInWaits(ctx.modelName, ctx.data) ? waits(madeInWaits(ctx.modelName, ctx.data)!) : createElement(LinkPicker, { data: ctx.data, modelName: ctx.modelName,
-    onLinked: ctx.addTab ?? (() => ctx.onRefresh()) }),
+    tabs: ctx.tabs ?? [], onLinked: ctx.addTab ?? (() => ctx.onRefresh()) }),
 };
 
+// ── The kinds of record a record links ──
+
+/** The kind of record a layout's tab or panel lists, where its name is not the kind's own. */
+const KIND_OF_TAB: Record<string, string> = {
+  actions: 'action', documents: 'document', contacts: 'contact', touches: 'touch', purchases: 'purchase', packages: 'package',
+  serials: 'serial', xref: 'item_xref', specs: 'specification', layers: 'inventory_layer', bom: 'bill_of_material',
+  catalog_lines: 'catalog_line', qa: 'question_answer',
+};
+export const kindOfTab = (content: string): string => KIND_OF_TAB[content] ?? content;
+
+/** The record names it in a field of its own: an order's customer, a contact's rep. */
+const ownFieldOf = (data: any, kind: string): unknown => data?.[`${kind}_id`] ?? data?.[kind]?.id ?? data?.[kind];
+const hasOwnField = (data: any, kind: string): boolean => !!data && (`${kind}_id` in data || kind in data);
+
+/** The kinds refs.links holds records of that no tab or panel of the layout lists: each is a tab. A kind was a tab only while
+ *  the page that linked it stayed open; reopened, its records showed nowhere (live walk 2027-01-01). Left out: a kind whose only
+ *  record is the one a field of this record already shows, and a document's lines, which the form lists. */
+export function linkedKinds(data: any, layoutPanels: string[]): string[] {
+  const shown = new Set(layoutPanels.map(kindOfTab));
+  return Object.entries(data?.refs?.links ?? {}).filter(([kind, rows]) => Array.isArray(rows) && rows.length > 0
+    && !shown.has(kind) && !kind.endsWith('_line')
+    && !rows.every((row) => String(row?.id ?? row) === String(ownFieldOf(data, kind)))).map(([kind]) => kind);
+}
+
 /** + link — shows all available models as clickable buttons (was TabsRenderer's). */
-const LinkPicker: React.FC<{ data: any; modelName: string; onLinked: (model: string) => void }> = ({ data, modelName, onLinked }) => {
+const LinkPicker: React.FC<{ data: any; modelName: string; tabs: string[]; onLinked: (model: string) => void }> = ({ data, modelName, tabs, onLinked }) => {
   const [models, setModels] = useState<string[]>([]);
   useEffect(() => {
     import('@/api/wcapi').then(({ getModelNames }) => getModelNames()).then((res: any) => {
       setModels(Array.isArray(res?.model_names) ? res.model_names.sort() : []);
     }).catch(() => {});
   }, []);
-  const linked = new Set(Object.keys(data?.refs?.links || {}));
+  // Offered: a kind with no tab, which the record does not link yet, or whose list is empty (linked once, never filled).
+  // One with records is never offered, since choosing it writes an empty list; nor one a field of the record names.
+  const links = data?.refs?.links || {};
+  const shown = new Set(tabs.map(kindOfTab));
+  const isEmpty = (m: string) => Array.isArray(links[m]) && links[m].length === 0;
+  const offered = (m: string) => m !== modelName && !shown.has(m) && (!(m in links) || (isEmpty(m) && !hasOwnField(data, m)));
   return createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4 } },
-    models.filter((m) => m !== modelName && !linked.has(m)).map((m) => createElement('button', {
+    models.filter(offered).map((m) => createElement('button', {
       key: m,
       className: 'px-2 py-0.5 rounded db-font-xs transition-colors',
       style: { border: '1px solid var(--db-border)', color: 'var(--db-text-dim)', background: 'var(--db-surface-alt)' },
       onClick: () => {
+        if (isEmpty(m)) { onLinked(m); return; }
         import('@/api/wcapi').then(({ saveRecord }) => saveRecord(modelName, { id: data.id, [`refs.links.${m}`]: [] }))
           .then(() => onLinked(m)).catch(() => {});
       },
