@@ -272,8 +272,8 @@ def test_org_metrics_from_source_records(chart_of_accounts):
     sale(300, 100, 'web', 'Will Call')
     sale(60, 70, 'web', 'pickup')
     sale(1200, 40)
-    Touch.objects.create(org_id=c.pk, channel='visit', direction='in',
-                         dt_created=int((now - timedelta(days=5)).timestamp() * 1000))
+    visit = Touch.objects.create(org_id=c.pk, channel='visit', direction='in')
+    Touch.objects.filter(pk=visit.pk).update(dt_created=int((now - timedelta(days=5)).timestamp() * 1000))   # a save stamps today
     m = compute_org_metrics(c, now=now)
     assert m["periods"]["ytd"]["count"] == 4 and m["periods"]["ytd"]["amount"] == 1600.0
     assert m["periods"]["ytd"]["average"] == 400.0
