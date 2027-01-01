@@ -31,7 +31,7 @@ import { useDetailLayout, type DetailLayout } from '@/hooks/useDetailLayout';
 import { usePermissions } from '@/context/PermissionsContext';
 import { useRecordForm, ORGS_WITH_CONTACTS, refusalMessage, type RecordFormActions } from '@/hooks/useRecordForm';
 import type { DraftGetter } from '@/hooks/useFormDraft';
-import { stashClosedDraft } from '@/hooks/closedDrafts';
+import { reopenWithEdits } from '@/hooks/closedDrafts';
 import { registerToastAction } from '@/utils/toastActions';
 import { isAccountingLogin } from '@/utils/adminLogin';
 import { COMMUNICATION_FIELDS, communicationField } from '@/utils/communicationFields';
@@ -248,10 +248,9 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
   // which reopens the record with them (readme 107, closedDrafts).
   const setAside = () => {
     if (form.hasChanges && form.editData && recordId) {
-      stashClosedDraft(modelName, recordId, form.editData);
+      const edits = structuredClone(form.editData);
       const label = `${modelName} ${data?.ida || `#${recordId}`}`;
-      const path = `/${modelName}/${recordId}`;
-      const action = registerToastAction(() => windowManager.ensureWindow(path, label));
+      const action = registerToastAction(() => reopenWithEdits(windowManager.ensureWindow, modelName, Number(recordId), edits, label));
       dispatch(showToast({ message: `Edits to ${label} were not saved`, type: 'warning', duration: 8000,
                            action: { id: action, label: 'Undo' } }));
     }

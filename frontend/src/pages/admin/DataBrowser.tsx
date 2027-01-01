@@ -16,7 +16,7 @@ import { labelsOf, onSelection } from './onSelection';
 import { pickedOne, readPrintedList } from './printedList';
 import { useWindowInFront } from '@/context/WindowInFrontContext';
 import { useWindowManagerSafe } from '@/context/WindowManagerContext';
-import { stashClosedDraft } from '@/hooks/closedDrafts';
+import { reopenWithEdits } from '@/hooks/closedDrafts';
 import { registerToastAction } from '@/utils/toastActions';
 import { useDataBrowser, numId, toFieldNames, type FieldSpec } from '../../hooks/useDataBrowser';
 import { getDetailViewPref, isStaffUser, type DetailViewPref } from '../../layout/MacTopBar';
@@ -362,8 +362,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
     // still shows the record; gone from it, on the record's own page, as after a close.
     const undo = registerToastAction(() => {
       if (shown.current.model === model && shown.current.id === id) { setRestoring({ id: Number(id), draft, admin }); return; }
-      stashClosedDraft(model, Number(id), draft);
-      windowManager?.ensureWindow(`/${model}/${id}`, `${model} ${draft.ida || `#${id}`}`);
+      if (windowManager) reopenWithEdits(windowManager.ensureWindow, model, Number(id), draft, `${model} ${draft.ida || `#${id}`}`);
     });
     dispatch(showToast({ message: `Edits to ${model} ${draft.ida || `#${id}`} were discarded`, type: 'warning', duration: 8000,
                          action: { id: undo, label: 'Undo' } }));

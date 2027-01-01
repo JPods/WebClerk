@@ -35,7 +35,8 @@ import { partyOf } from '@/apps/transactions/components/detail/CustomerSearch';
 import { getActiveLines, getRemovedLines, isPersistedLine } from '@/apps/transactions/services/lineItemService';
 import { applyFieldUpdate, lineColumnFor } from '@/apps/transactions/utils/lineFields';
 import { computeTotals, settlementOf, type LineTotals } from '@/apps/transactions/services/totalsCompute';
-import { takeClosedDraft } from '@/hooks/closedDrafts';
+import { onReopened, recordPage, takeClosedDraft } from '@/hooks/closedDrafts';
+import { useWindowPath } from '@/context/WindowPathContext';
 import type { TransactionLine } from '@/apps/transactions/types/transactionTypes';
 
 /** Keys the screen shows but the document does not store; never sent on save. */
@@ -245,10 +246,13 @@ export function useRecordForm(opts: RecordFormOptions) {
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  // A window closed with edits set them aside (closedDrafts); Undo reopens it and takes them back.
-  const closedDraft = useRef<Record<string, any> | null | undefined>(undefined);
-  if (closedDraft.current === undefined) closedDraft.current = recordId ? takeClosedDraft(modelName, recordId) : null;
-  useFormDraft({ recordId, data, editData, setEditData, setIsEditing, draft: draft ?? closedDraft.current, onRegisterDraft });
+  // Undo after a close opens the record's own page and hands it the edits (closedDrafts). Only that page takes them, not
+  // a form beside a list.
+  const windowPath = useWindowPath();
+  const ownPage = !!recordId && windowPath?.split('?')[0] === recordPage(modelName, recordId);
+  const [reopened, setReopened] = useState(() => (ownPage ? takeClosedDraft(modelName, recordId) : null));
+  useEffect(() => (ownPage ? onReopened(modelName, recordId, setReopened) : undefined), [ownPage, modelName, recordId]);
+  useFormDraft({ recordId, data, editData, setEditData, setIsEditing, draft: draft ?? reopened, onRegisterDraft });
 
   // ── Fetch ────────────────────────────────────────────────────────
   const fetchData = useCallback(async () => {

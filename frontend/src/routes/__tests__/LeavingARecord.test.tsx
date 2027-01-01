@@ -92,6 +92,34 @@ it('the x of its tab sets the edits aside, and Undo opens the record with them',
   await waitFor(async () => expect((await field()).value).toBe('typed'));
 });
 
+// Cancelled edits came back the next time the record's page opened, Undo pressed or not (live test 2027-01-01).
+it('without Undo the edits are gone: the page opened again shows the record as stored', async () => {
+  await start();
+  await typeInto('typed');
+  close('/action/7');
+  await settle();
+  sidebar('/action/7');
+  await settle();
+  expect((await field()).value).toBe('stored');
+});
+
+it('Undo after the page was opened again puts the edits on that page, and only once', async () => {
+  await start();
+  await typeInto('typed');
+  close('/action/7');
+  await settle();
+  sidebar('/action/7');
+  await settle();
+  const undo = toast().action.id;
+  act(() => runToastAction(undo));
+  await waitFor(async () => expect((await field()).value).toBe('typed'));
+  close('/action/7');
+  await settle();
+  sidebar('/action/7');
+  await settle();
+  expect((await field()).value).toBe('stored');
+});
+
 it('the x of a tab with nothing unsaved says nothing', async () => {
   await start();
   close('/action/7');
