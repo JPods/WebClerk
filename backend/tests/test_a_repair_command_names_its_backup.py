@@ -82,6 +82,7 @@ REPAIRS = (
     'merge_campaigns',
     'move_keys_to_connections',
     'move_to_work',
+    'post_missing_cost',
     'rebuild_commitment_buckets',
     'rebuild_payable_ledgers',
     'recompute_item_margin',
