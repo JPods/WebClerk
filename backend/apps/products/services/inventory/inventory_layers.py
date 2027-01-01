@@ -378,6 +378,21 @@ def settle_last_cost(layers: list, cost: dict) -> None:
         offer_last_cost(layers[0], cost)
 
 
+def _write_item_cost(item, cost: dict) -> None:
+    """Write the item's cost as its stock moved it, and the margin that follows from it (Item.save's own formula): a
+    receipt moved the last cost and left margin_pct at the cost before it (live test 2027-01-01)."""
+    from apps.core.services import cost_log
+    from apps.products.services.price_resolver import resolve_cost
+    cost_log.about_to_write(Item, item.pk)          # a queryset update passes no signal: an agent's act reads it first
+    item.cost = cost
+    margin, column = resolve_cost(item).margin_pct, Item._meta.get_field('margin_pct')
+    if margin is not None and abs(margin) >= 10 ** (column.max_digits - column.decimal_places):
+        # An item listed at a cent and bought at 500: the goods are received all the same.
+        logger.warning('item %s: a margin of %s%% is too large to store; it is left unknown', item.pk, margin)
+        margin = None
+    Item.objects.filter(pk=item.pk).update(cost=cost, margin_pct=margin)
+
+
 def reoffer_last_cost(layer, was) -> None:
     """A receipt's cost corrected before it is journalized: where its old price is still the item's last cost, the
     corrected one is. A figure a person typed over it is left."""
@@ -387,9 +402,7 @@ def reoffer_last_cost(layer, was) -> None:
     cost = dict(item.cost) if isinstance(item.cost, dict) else {}
     if _is(cost.get('last'), Decimal(str(was or 0)).quantize(COST_DECIMALS)) and not _is(cost.get('last'), _paid(layer)):
         cost['last'] = float(_paid(layer))
-        from apps.core.services import cost_log
-        cost_log.about_to_write(Item, item.pk)
-        Item.objects.filter(pk=item.pk).update(cost=cost)
+        _write_item_cost(item, cost)
 
 
 def recalc_average_cost(item_id: int) -> Decimal:
@@ -421,10 +434,7 @@ def recalc_average_cost(item_id: int) -> Decimal:
     cost = dict(item.cost) if isinstance(item.cost, dict) else {}
     cost['avg'] = float(avg)
     settle_last_cost(receipt_layers(item_id), cost)
-    # A queryset update passes no signal: an agent's act reads the item before its average moves.
-    from apps.core.services import cost_log
-    cost_log.about_to_write(Item, item_id)
-    Item.objects.filter(pk=item_id).update(cost=cost)
+    _write_item_cost(item, cost)
 
     return avg
 
