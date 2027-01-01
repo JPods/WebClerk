@@ -1,18 +1,18 @@
 {
  "package": "new",
  "what": "What every new installation starts from. No company, person or transaction is in it.",
- "version": 49,
- "commit": "39b438f1f63bea729b47e2b756aa387e1661514e",
- "dt_packed": "2027-01-01T07:54:11Z",
+ "version": 50,
+ "commit": "33650fc8563e7629b4216c98b93beab260b0f79e",
+ "dt_packed": "2027-01-01T18:45:45Z",
  "files": {
   "init-bundle.json": {
-   "sha256": "30e5e6883d8270007bacb1dd94dc3618727df13ef77bbb311a683233e5cc808a",
-   "bytes": 3700681
+   "sha256": "953c0ecc86decafde828b31a1b99c5b9a8a04499114687319030b000799fbc46",
+   "bytes": 3693564
   }
  },
  "counts": {
   "accounts.Currency": 10,
-  "core.Report": 121,
+  "core.Report": 119,
   "core.Setting": 99
  },
  "settings": {
@@ -225,9 +225,7 @@
    "RPT-INVOICE-EMAIL",
    "RPT-INVOICE-PACKING",
    "RPT-ITEM-ADJUSTMENT-LIST",
-   "RPT-ORDER-COMMISSION-INVOICE",
    "RPT-ORDER-EMAIL",
-   "RPT-ORDER-SPLIT-VENDOR",
    "RPT-PACKAGE-SLIP",
    "RPT-PACKAGE-TAG",
    "RPT-QUOTE-EMAIL",

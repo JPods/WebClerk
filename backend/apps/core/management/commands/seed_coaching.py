@@ -706,7 +706,7 @@ Administrative actions (executable reports, etc.). A record posts to the GL thro
 ```
 
 ## Security
-Every request requires JWT auth. Role-based query scoping restricts external users to their own data. Field filtering strips unauthorized fields from responses. See readmes/wcapi-query-scoping.md.
+Every request requires JWT auth. Role-based query scoping restricts external users to their own data. Field filtering strips unauthorized fields from responses. See https://www.webclerk.com/readmes/#architecture-wcapi-query-scoping
 ''',
         'status': 'published',
         'target_model': 'system',
@@ -735,7 +735,7 @@ The company profile's unit_cost_default (last, standard, avg, landed) chooses; a
 ## Price levels
 retail, wholesale, distributor, sample — only these. Any other value is refused on save.
 
-Full readme: apps/products/readmes/pricing_operations.md
+Full readme: https://www.webclerk.com/readmes/#transactions-pricing-architecture
 ''',
         'status': 'published',
         'target_model': 'system',
@@ -770,7 +770,7 @@ Cash with no invoice number → sits as unapplied. Reduces customer balance for 
 ## AR Aging (Alice Nightly)
 Fixed buckets: Future, Current, Past 30, Past 60, Past 90+. Plus avgDaysPaid, highCredit, totalExposure.
 
-Full readme: readmes/topics/transactions/cash-application.md
+Full readme: https://www.webclerk.com/readmes/#transactions-cash-application
 ''',
         'status': 'published',
         'target_model': 'system',
@@ -823,7 +823,7 @@ WebClerk produces GL journal entries. Your accounting program consumes them.
 WebClerk does not do checkbooks, payables, or P&L — that is the accounting
 program's job. Clean boundary, clean handoff.
 
-Full readme: readmes/transactions/journal-formatter.md
+Full readme: https://www.webclerk.com/readmes/#transactions-journal-formatter
 ''',
         'status': 'published',
         'target_model': 'gl_journal',

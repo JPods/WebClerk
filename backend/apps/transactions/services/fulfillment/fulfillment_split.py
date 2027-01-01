@@ -2,7 +2,7 @@
 
 Tradeshow pattern from wc2 — a three-step process:
 
-  Step 1 — Split Order by Vendor (Report: "Split by Vendor"):
+  Step 1 — Split Order by Vendor:
     One tradeshow order → N orders, one per manufacturer/vendor.
     Lines with no vendor stay in the original order.
     Each vendor order is sent to that manufacturer to fulfill.
@@ -11,12 +11,12 @@ Tradeshow pattern from wc2 — a three-step process:
     Each vendor-specific order is fulfilled by the manufacturer,
     who ships directly to the customer.
 
-  Step 3 — Commission Invoice (Report: "Commission Invoice"):
+  Step 3 — Commission Invoice:
     After fulfillment, each vendor order → commission invoice.
     The manufacturer is the 'customer' (they owe us commission).
     Commission lines carry on_so just like real inventory.
 
-Both steps are triggered via Report records in the report selection dialog.
+No screen offers either step: their two Reports are off the menu (Bill, 2027-01-01), which ran neither.
 Most companies never use this — it's for the minority that rep other
 manufacturers' products.
 
@@ -26,11 +26,10 @@ Usage:
         create_commission_invoice,
     )
 
-    # Step 1: User selects "Split by Vendor" report on order
+    # Step 1
     result = split_order_by_vendor(order_id=123)
 
-    # Step 3: After fulfillment, user selects "Commission Invoice"
-    # report on each vendor-specific order
+    # Step 3: after fulfillment, for each vendor-specific order
     result = create_commission_invoice(order_id=456)
 
 If the manufacturer is also the vendor, their vendor_id is used.
