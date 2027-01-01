@@ -19,6 +19,8 @@ export type GroupedDetailFieldsProps = {
   detailRowSizes: Record<string, number>;
   validationErrors: Record<string, string>;
   updateField: (field: string, value: unknown) => void;
+  /** Whether a save takes the field; one it does not is shown and cannot be typed in. */
+  canSave: (field: string) => boolean;
   fontSize: number;
   theme: any;
 };
@@ -37,7 +39,7 @@ function fieldPresent(record: Record<string, unknown>, field: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, root) && resolveDotPath(record, field) !== undefined;
 }
 
-export function GroupedDetailFields({ fields, record, fieldGroups, collapsedKeys, onToggleGroup, fieldBehaviors, leafDeclarations, detailFieldSpecs, detailRowSizes, validationErrors, updateField, fontSize, theme }: GroupedDetailFieldsProps) {
+export function GroupedDetailFields({ fields, record, fieldGroups, collapsedKeys, onToggleGroup, fieldBehaviors, leafDeclarations, detailFieldSpecs, detailRowSizes, validationErrors, updateField, canSave, fontSize, theme }: GroupedDetailFieldsProps) {
   const presentFields = fields.filter((f) => fieldPresent(record, f));
   const groupTheme = { text: theme.text, textMuted: theme.textMuted, border: theme.border, surfaceAlt: theme.surfaceAlt, inputBg: theme.inputBg };
 
@@ -46,7 +48,7 @@ export function GroupedDetailFields({ fields, record, fieldGroups, collapsedKeys
       onChange={(v: unknown) => updateField(f, v)} record={record}
       fontSize={fontSize} theme={theme} rowSize={detailRowSizes[f]}
       leaf={leafDeclarations[f]}
-      error={validationErrors[f]} />
+      error={validationErrors[f]} disabled={!canSave(f)} />
   );
 
   // No groups defined — flat layout

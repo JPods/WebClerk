@@ -27,6 +27,7 @@ import {
   saveRecord,
   deleteRecord,
   refusedFrom,
+  savesField,
 } from '@/api/wcapi';
 import { readEveryPage } from '@/api/everyRecord';
 import type { PjpvFieldMeta } from '@/api/wcapi';
@@ -489,6 +490,8 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   /** null: a view, whose own query sorts by any of its columns. */
   const [sortable, setSortable] = useState<Set<string> | null>(null);
   const [filterable, setFilterable] = useState<((field: string) => boolean) | null>(null);
+  /** The model's own columns; null for a view, and until the model is read. */
+  const [ownColumn, setOwnColumn] = useState<((field: string) => boolean) | null>(null);
   const listBehaviors = useMemo(() => {
     const names = Object.keys(calculatedFields);
     if (!names.length) return fieldBehaviors;
@@ -718,6 +721,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         setAllFields(fields);
         setSortable(null);
         setFilterable(null);
+        setOwnColumn(null);
         dbLog('fetchRecords:view', { view: selectedModel, fieldCount: fields.length });
 
         const params: Record<string, string> = {
@@ -764,6 +768,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         setAllFields(fields);
         setSortable(sortableColumns(rf));
         setFilterable(() => filterableColumns(rf, md?.model?.filters_as));
+        setOwnColumn(() => (Array.isArray(rf) ? filterableColumns(rf) : null));          // without the computed names
         setCalculatedFields(Array.isArray(rf)
           ? Object.fromEntries(rf.filter((f: any) => f?.calculated).map((f: any) => [f.name, f.calculated]))
           : {});
@@ -1128,6 +1133,10 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
 
   const canFilter = useCallback((field: string) => !filterable || filterable(field), [filterable]);
 
+  /** Whether a save takes this field, so it is offered for typing. A computed name (a party's display_name) is no column:
+   *  typed, the server refused the save and every other edit with it (live test 2027-01-01). */
+  const canSave = useCallback((field: string) => savesField(selectedModel, field) && (!ownColumn || ownColumn(field)), [selectedModel, ownColumn]);
+
   const handleSort = useCallback((field: string) => {
     if (!canSort(field)) return;
     setSort((p) => {
@@ -1419,7 +1428,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     // Search
     searchTerm, setSearchTerm,
     // Sort
-    sort, handleSort, canSort, canFilter,
+    sort, handleSort, canSort, canFilter, canSave,
     // Selection
     selectedId, setSelectedId, selectedRecord, setSelectedRecord, isDirty, setIsDirty,
     selectedRowIds, setSelectedRowIds, subsetMode, setSubsetMode,

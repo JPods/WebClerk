@@ -28,7 +28,7 @@ import ReportsDialog, { type ReportRecord } from '../../components/common/Report
 import { selectCompanyInfo } from '../../store/slices/companySlice';
 import MarkdownEditor, { type FieldPath } from '../../components/common/MarkdownEditor';
 import DataGrid from '../../components/common/DataGrid';
-import { getRecord, getRecords, savesField } from '../../api/wcapi';
+import { getRecord, getRecords } from '../../api/wcapi';
 import ToolbarIcon from '../../components/common/ToolbarIcon';
 import { WorkflowSelect, callCommand, isPublisherLogin } from '../../components/common/WorkflowSelect';
 import { madeDocument, type MadeDocument } from '../../apps/transactions/utils/madeDocument';
@@ -1100,7 +1100,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
               onResizeStart={db.handleResizeStart}
               onWidthClick={db.handleWidthClick}
               editInList={editInList}
-              fieldEditable={(f) => savesField(db.selectedModel, f) && !COPIED_NAMES.has(f)}
+              fieldEditable={(f) => db.canSave(f) && !COPIED_NAMES.has(f)}
               onCellEdit={async (rid, field, value) => {
                 const { saveRecord } = await import('@/api/wcapi');
                 try {
@@ -1243,6 +1243,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                 detailRowSizes={db.detailRowSizes}
                 validationErrors={db.validationErrors}
                 updateField={db.updateField}
+                canSave={db.canSave}
                 fontSize={baseFontSize}
                 theme={tDetail}
               />
