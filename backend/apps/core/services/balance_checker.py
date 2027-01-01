@@ -935,12 +935,15 @@ def check_ended_documents(org_id=None) -> tuple[list, dict]:
 
 def check_line_costs(item_id=None) -> tuple[list, dict]:
     """Open lines stored at unit cost 0 on items whose own cost is not 0. Open: the line is not
-    complete and its document is neither complete nor canceled."""
+    complete and its document is neither complete nor canceled. A count or adjust line that found no
+    stock is not one: what it took out is valued from the layers it left, so its save gives it no cost
+    (WorkOrderLine._cost_correction)."""
     from apps.core.constants.model_registry import get_model
     from apps.core.services.save_line_processing import LINE_MODEL_MAP
     from apps.products.services.price_resolver import resolve_cost
     from apps.transactions.models.base_line_model import line_item_id
     from apps.transactions.services.close_transaction import CLOSED_STATUSES
+    from apps.transactions.services.line_door import is_correction
     findings, costs, lines_read = [], {}, 0
     for doc_key in COST_LINE_DOCUMENTS:
         name, fk = LINE_MODEL_MAP[doc_key]
@@ -953,6 +956,8 @@ def check_line_costs(item_id=None) -> tuple[list, dict]:
             unit = (line.cost if isinstance(line.cost, dict) else {}).get('unit')
             of = line.item_fk_id or line_item_id(line)
             if not of or quantity.get('is_complete') or _d(unit) != 0:
+                continue
+            if is_correction(line) and not line.found_qty:
                 continue
             if of not in costs:
                 costs[of] = _d(resolve_cost(of).unit)

@@ -168,6 +168,40 @@ def test_an_open_line_stored_at_no_cost_on_an_item_that_has_one_is_listed_for_th
     assert zero.cost == {'unit': 0} or not zero.cost.get('unit')                      # read-only: nothing rewritten
 
 
+def _advised():
+    from apps.core.services.balance_checker import check_balances
+    return [f['record_id'] for f in check_balances(scope=('inventory',))['findings'] if f['check'] == 'line_cost_zero']
+
+
+@pytest.mark.parametrize('line_type, active', [('count', 14), ('count', 15), ('adjust', -1)])
+def test_a_correction_that_found_no_stock_needs_no_cost(line_type, active, chart_of_accounts):
+    """What it took out is valued from the layers, and its save gives it no cost. Workorder 1012-wo took 1 out, posted at
+    4.50, and was advised to have a cost set on a line nobody can change (live test 2027-01-01)."""
+    from apps.accounts.models import GlJournal
+    from apps.accounts.services.journalize import journalize_workorder
+    from tests.test_stock_count_workorder import _count, _count_wo
+    from tests.test_stock_layers_follow_sales import _stocked
+    item, _ = _stocked()                                        # 15 on hand, the oldest at 1.00
+    wo = _count_wo(status='released')
+    line = _count(wo, item, active, line_type=line_type, cost=0, reason='One is broken')
+    line.refresh_from_db()
+    assert not line.cost.get('unit') and _advised() == []
+    journalize_workorder(wo.pk)
+    posted = sorted(float(r.debit or 0) for r in GlJournal.objects.filter(source_model='workorder', source_id=wo.pk))
+    assert posted == ([] if active == 15 else [0, 1]) and _advised() == []
+
+
+def test_a_correction_that_found_stock_at_no_cost_is_still_listed():
+    from apps.transactions.models import WorkOrderLine
+    from tests.test_stock_count_workorder import _count, _count_wo
+    from tests.test_stock_layers_follow_sales import _stocked
+    item, _ = _stocked()
+    found = [_count(_count_wo(status='released'), item, 18), _count(_count_wo(status='released'), item, 2, line_type='adjust', reason='Found')]
+    assert _advised() == []                                 # each came in at a cost
+    WorkOrderLine.objects.filter(pk__in=[l.pk for l in found]).update(cost={'unit': 0})
+    assert sorted(_advised()) == sorted(l.pk for l in found)
+
+
 def test_lines_at_no_cost_are_data_to_fix_and_no_imbalance():
     from apps.core.services.balance_checker import check_balances
     from apps.products.models import Item

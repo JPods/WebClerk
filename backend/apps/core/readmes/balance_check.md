@@ -76,6 +76,7 @@ difference from the general ledger and leaves its cause in place.
 
 ### Costs on open lines
 - **No open line is at cost 0 while its item has a cost.** Advice. A line at 0 receives or builds at nothing.
+  A count or adjust line that found no stock is not listed: what it took out is valued from the layers.
 
 ### Recorded changes waiting
 - **Every recorded stock or cash change has been applied.** A change is listed once it has waited ten minutes.
