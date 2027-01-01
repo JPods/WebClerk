@@ -1,4 +1,4 @@
-"""core 0136 takes "6 - Lowest" off an installed project's priority list, and nothing else (Q920: "drop 6")."""
+"""core 0137 takes "6 - Lowest" off an installed project's priority list, and nothing else (Q920: "drop 6")."""
 import copy
 from importlib import import_module
 
@@ -26,7 +26,7 @@ def _config(pk):
 
 
 def _run():
-    import_module('apps.core.migrations.0136_a_projects_priority_list_ends_at_5').drop_six(apps, None)
+    import_module('apps.core.migrations.0137_a_projects_priority_list_ends_at_5').drop_six(apps, None)
 
 
 def test_only_the_projects_six_goes_and_a_second_run_changes_nothing():

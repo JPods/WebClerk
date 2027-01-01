@@ -40,6 +40,6 @@ def drop_six(apps, schema_editor):
 
 class Migration(migrations.Migration):
 
-    dependencies = [('core', '0135_the_touch_list_shows_who_and_when')]
+    dependencies = [('core', '0136_two_order_reports_leave_the_menu')]
 
     operations = [migrations.RunPython(drop_six, migrations.RunPython.noop)]
