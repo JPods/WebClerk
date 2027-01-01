@@ -56343,14 +56343,6 @@
               "value": "review"
             },
             {
-              "label": "Complete",
-              "value": "complete"
-            },
-            {
-              "label": "Canceled",
-              "value": "canceled"
-            },
-            {
               "label": "blocked",
               "value": "blocked"
             },
@@ -56369,10 +56361,6 @@
             {
               "label": "draft",
               "value": "draft"
-            },
-            {
-              "label": "On-hold",
-              "value": "on-hold"
             },
             {
               "label": "delete",
@@ -79639,10 +79627,6 @@
               "value": "complete"
             },
             {
-              "label": "Complete",
-              "value": "complete"
-            },
-            {
               "label": "received",
               "value": "received"
             },
@@ -85620,10 +85604,6 @@
             {
               "label": "review",
               "value": "review"
-            },
-            {
-              "label": "Complete",
-              "value": "complete"
             },
             {
               "label": "Canceled",

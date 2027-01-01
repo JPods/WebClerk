@@ -68,3 +68,16 @@ def test_canceled_is_a_listed_status_on_an_installation_from_the_package(kind):
         assert select_lists.label(kind, 'status', 'canceled') == 'canceled'
     finally:
         definition.clear()
+
+
+@pytest.mark.parametrize('name', PACKAGES)
+def test_no_shipped_list_offers_a_value_twice(name):
+    """A project, a touch and a workorder offered Complete and complete, both stored as complete (live test 2026-12-31)."""
+    twice = {}
+    for model, setting in _definitions(name).items():
+        for field, options in (setting['config'].get('selectlists') or {}).items():
+            values = [str(o.get('value') if isinstance(o, dict) else o).lower() for o in options or []]
+            repeated = sorted({v for v in values if values.count(v) > 1})
+            if repeated:
+                twice[f'{model}.{field}'] = repeated
+    assert twice == {}
