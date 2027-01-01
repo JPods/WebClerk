@@ -72,6 +72,7 @@ REPAIRS = (
     'center_demo_dates',
     'close_agent_confirmations',
     'collapse_listed_values',
+    'conform_action_priority',
     'conform_envelopes',
     'conform_org_financial',
     'conform_roster',
