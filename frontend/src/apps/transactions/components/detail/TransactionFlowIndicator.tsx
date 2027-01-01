@@ -8,7 +8,7 @@
 import ValueLabel from '@/components/common/ValueLabel';
 import { useEffect, useState, useCallback } from 'react';
 import { useWindowManager } from '@/context/WindowManagerContext';
-import { getRecord, refusedFrom } from '@/api/wcapi';
+import { getRecord, RecordNotFound, refusedFrom } from '@/api/wcapi';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -126,7 +126,8 @@ export default function TransactionFlowIndicator({ modelName, record, onNavigate
           else break;
         } else break;
       } catch (err) {
-        chain.push({ model, id, isCurrent: false, error: refusedFrom(err, 'not read').message });
+        // Deleted, or not this login's to see: the trail ends there, as in the Related panel. There is nothing to open.
+        if (!(err instanceof RecordNotFound)) chain.push({ model, id, isCurrent: false, error: refusedFrom(err, 'not read').message });
         break;
       }
     }
@@ -148,7 +149,7 @@ export default function TransactionFlowIndicator({ modelName, record, onNavigate
             isCurrent: false,
           });
         } catch (err) {
-          chain.push({ model: child.type, id: child.id, isCurrent: false, error: refusedFrom(err, 'not read').message });
+          if (!(err instanceof RecordNotFound)) chain.push({ model: child.type, id: child.id, isCurrent: false, error: refusedFrom(err, 'not read').message });
         }
       }
     }
