@@ -11,7 +11,7 @@ vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({
 import CommentsPanel from './CommentsPanel';
 
 const said = (mgs: string) => [{ user: 'Pat', mgs, time: 'now' }];
-const panel = (onSave?: any) => render(<CommentsPanel entityType="order" entityId={3} isEditing onChange={() => {}} onSave={onSave}
+const panel = (onChange: any = () => {}) => render(<CommentsPanel entityType="order" entityId={3} isEditing onChange={onChange}
   comments={{ process: said('from process'), public: said('from public') }} />);
 
 beforeEach(() => { may.view = []; may.edit = []; });
@@ -39,10 +39,10 @@ it('a role that edits one channel writes in that one only', () => {
 
 it('sends a new comment as its text alone, for the server to say who and when', () => {
   may.view = may.edit = ['comments.public', 'comments.process'];
-  const onSave = vi.fn(async () => {});
-  panel(onSave);
+  const onChange = vi.fn();
+  panel(onChange);
   fireEvent.click(screen.getByTitle('Add public comment'));
-  const [[sent]] = onSave.mock.calls as any;
+  const [[sent]] = onChange.mock.calls as any;
   expect(sent.public).toEqual([...said('from public'), { mgs: '' }]);
   expect(sent.process).toEqual(said('from process'));
 });

@@ -16,9 +16,10 @@
  * The panel sends a new comment as its text, {mgs}: who wrote it and when are the server's to write
  * (backend comment_stamp.py), and it refuses a comment that brings its own.
  * Entry label: "datetime — username"
- * Text is directly editable inline. No send button.
+ * Text is directly editable inline. No send button: a comment is part of the record's edit, stored by the record's Save
+ * and dropped by its Discard, like every other field.
  */
-import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import { PanelFrame } from "@/apps/common/components/CollapsiblePanel";
 import {
   FaTrash,
@@ -62,7 +63,6 @@ interface CommentsPanelProps
   /** Channel definitions from the layout Setting JSON */
   channels?: ChannelDef[];
   onChange?: (comments: EntityComments) => void;
-  onSave?: (comments: EntityComments) => Promise<void>;
   message?: string;
 }
 
@@ -262,21 +262,13 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
   isEditing: isEditingProp = false,
   channels: channelsProp,
   onChange,
-  onSave,
   readOnly = false,
   className = "",
   title = "Comments",
   defaultCollapsed = false,
   message,
 }) => {
-  const [isSaving, setIsSaving] = useState(false);
   const { canViewField, canEditField } = usePermissions();
-  const headerActions = useMemo(() => isSaving ? (
-    <span className="flex items-center gap-1 db-font-xs db-text-accent">
-      <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-blue-500" />
-      Saving...
-    </span>
-  ) : null, [isSaving]);
 
   // Channels from Setting JSON, or default; of them, those the server says this role reads
   const channels: ChannelDef[] = ((Array.isArray(channelsProp) && channelsProp.length > 0)
@@ -294,37 +286,23 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
 
   if (channels.length === 0) return null;
 
-  // ---------------------------------------------------------------------------
-  // Persist
-  // ---------------------------------------------------------------------------
-
-  const persistComments = async (newComments: Record<string, CommentMessage[]>) => {
-    if (onChange) onChange(newComments as EntityComments);
-    if (onSave) {
-      setIsSaving(true);
-      try {
-        await onSave(newComments as EntityComments);
-      } catch (error) {
-        console.error("[CommentsPanel] Auto-save failed:", error);
-      } finally {
-        setIsSaving(false);
-      }
-    }
-  };
+  // Every change goes to the form's edit, and nowhere else: a save of its own here stored a comment at each letter typed,
+  // half of it before the person was done, where Cancel could not take it back (live test 2027-01-01).
+  const change = (newComments: Record<string, CommentMessage[]>) => onChange?.(newComments as EntityComments);
 
   const handleAdd = (key: string) => {
     const current = comments[key] || [];
-    persistComments({ ...comments, [key]: [...current, { mgs: '' }] });
+    change({ ...comments, [key]: [...current, { mgs: '' }] });
   };
 
   const handleEdit = (key: string, index: number, msg: CommentMessage) => {
     const current = comments[key] || [];
-    persistComments({ ...comments, [key]: current.map((m, i) => (i === index ? msg : m)) });
+    change({ ...comments, [key]: current.map((m, i) => (i === index ? msg : m)) });
   };
 
   const handleDelete = (key: string, index: number) => {
     const current = comments[key] || [];
-    persistComments({ ...comments, [key]: current.filter((_, i) => i !== index) });
+    change({ ...comments, [key]: current.filter((_, i) => i !== index) });
   };
 
   const totalCount = channels.reduce(
@@ -333,8 +311,7 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
 
   return (
     <div className={className}>
-      <PanelFrame label={title} defaultCollapsed={defaultCollapsed} badge={totalCount || undefined}
-        headerActions={headerActions}>
+      <PanelFrame label={title} defaultCollapsed={defaultCollapsed} badge={totalCount || undefined}>
         <div className="space-y-1">
           {message && (
             <div className="mb-2 px-2 py-1 bg-yellow-100 text-yellow-800 rounded db-font-xs text-center">

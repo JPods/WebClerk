@@ -89,10 +89,6 @@ const registry: Record<string, PanelRenderer> = {
     isEditing: ctx.isEditing,
     channels: ctx.sectionConfig?.channels,
     onChange: (comments: any) => ctx.onFieldChange('comments', comments),
-    onSave: async (comments: any) => {
-      const { saveRecord } = await import('@/api/wcapi');
-      await saveRecord(ctx.modelName, { id: ctx.data.id, comments: { mode: 'update', value: comments } });
-    },
   })),
 
   comments: (ctx) => wrap(createElement(CommentsPanel, {
@@ -102,10 +98,6 @@ const registry: Record<string, PanelRenderer> = {
     isEditing: ctx.isEditing,
     channels: ctx.sectionConfig?.channels,
     onChange: (comments: any) => ctx.onFieldChange('comments', comments),
-    onSave: async (comments: any) => {
-      const { saveRecord } = await import('@/api/wcapi');
-      await saveRecord(ctx.modelName, { id: ctx.data.id, comments: { mode: 'update', value: comments } });
-    },
   })),
 
   // === Contact panels ===
