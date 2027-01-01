@@ -20,6 +20,7 @@ import { DISPLAY_ONLY_KEYS } from '@/hooks/useRecordForm';
 afterEach(() => { cleanup(); role.sees = true; });
 const totals = { amount: 13.52, total: 14.06, cost: 18, margin: -4.48, margin_pc: -33.14 } as any;
 const posted = { cost: 9.54, margin: 3.98, margin_pc: 29.44, complete: true, lines: { 7: { cost: 9.54, margin: 3.98 } } };
+const unknown = { cost: null, margin: null, margin_pc: null, complete: true, lines: null };
 const lines = [{ id: 7, quantity: { active: 2 }, totals: { amount: 13.52, cost: 18 } }];
 const financials = (p?: any) => render(<FinancialsPanel modelName="invoice" totals={totals} posted={p} />).container.textContent ?? '';
 const panel = (p?: any, selected: number[] = []) =>
@@ -38,6 +39,12 @@ describe('Financials', () => {
   });
   it('says when the entry holds no cost at all', () => {
     expect(financials({ ...posted, cost: 0, margin: 13.52, margin_pc: 100 })).toContain('$0.00none posted');
+  });
+  it('leaves cost and margin blank, never 100%, when the lines had a cost and none of it is posted', () => {
+    const said = financials(unknown);
+    expect(said).toContain('Total Costnone posted');
+    expect(said).toContain('Margin $Margin %--');
+    expect(said).not.toMatch(/100|18\.00|0\.00%/);
   });
   it('shows the lines\' cost before it is journalized, as before', () => {
     const said = financials(null);
@@ -62,6 +69,12 @@ describe('the lines\' margin view', () => {
     const c = panel({ ...posted, lines: null });
     expect(c.querySelector('[data-col=cost]')?.textContent).toBe('');
     expect(c.textContent).toContain('cost, posted$9.54');
+  });
+  it.each([[[]], [[7]]])('is blank when the lines had a cost and none of it is posted (selected: %j)', (selected) => {
+    const c = panel(unknown, selected as number[]);
+    expect(c.querySelector('[data-col=cost]')?.textContent).toBe('');
+    expect(c.querySelector('[data-col=margin]')?.textContent).toBe('—');
+    expect(c.textContent).toMatch(/cost, none postedmarginmargin %$/);
   });
   it('shows the lines\' cost before it is journalized', () => {
     expect(panel(null).querySelector('[data-col=cost]')?.textContent).toBe('$18.00');

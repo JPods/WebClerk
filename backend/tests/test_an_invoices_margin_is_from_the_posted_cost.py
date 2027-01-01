@@ -87,7 +87,7 @@ def test_a_credit_memos_cost_and_margin_are_negative():
     assert (out['cost'], out['margin'], out['margin_pc']) == (-9.54, -3.98, 0.0)     # the engine gives a credit no percent
 
 
-@pytest.mark.parametrize('invoice_first, before', [(True, 9.0), (False, 0.0)])
+@pytest.mark.parametrize('invoice_first, before', [(True, 9.0), (False, None)])
 def test_shipped_before_received_the_receipt_posts_the_rest_of_the_cost(invoice_first, before):
     """3 shipped short at 3.00, received at 4.00. Until the receipt is journalized part of the cost is not posted."""
     item = _item('3.00')
@@ -115,6 +115,69 @@ def test_an_entry_the_stock_does_not_explain_is_given_whole_and_by_no_line():
     InventoryMovement.objects.filter(parent_model='invoiceline', parent_id=lines[0].pk).delete()
     out = posted_cost(invoice)
     assert out['cost'] == 9.54 and out['lines'] is None
+
+
+NOT_KNOWN = {'cost': None, 'margin': None, 'margin_pc': None, 'complete': True, 'lines': None}
+
+
+@pytest.mark.parametrize('qty', [2, -1])
+def test_a_sale_from_before_movements_were_kept_posts_no_cost_and_its_margin_is_not_known(qty):
+    """wc_demo's 1020, 1023, 1035, 1049, 1051, 1052 (a credit) and 1053-inv: saved before 2026-09-26, so no stock
+    movement names their lines, and journalized after. Journalizing finds no cost, and posts the revenue."""
+    from apps.products.models.inventory_layer import InventoryMovement
+    item, _ = _stocked(layers=((10, '4.77'),))
+    invoice, (line,) = _sold(item, qty)
+    InventoryMovement.objects.filter(parent_model='invoiceline', parent_id=line.pk).delete()
+    _journalize(invoice)
+    assert _net(COGS, ('invoice', invoice.pk)) == 0
+    assert posted_cost(invoice) == NOT_KNOWN
+
+
+def test_such_a_sale_posted_by_its_lines_cost_then_unjournalized_and_posted_again_is_not_known():
+    from apps.accounts.models import GlJournal
+    from apps.products.models.inventory_layer import InventoryMovement
+    item, _ = _stocked(layers=((10, '9.00'),))
+    invoice, (line,) = _sold(item, 2)
+    _journalize(invoice)
+    InventoryMovement.objects.filter(parent_model='invoiceline', parent_id=line.pk).delete()
+    assert posted_cost(invoice)['cost'] == 18.0                                      # its entry stands
+    _run('unjournalize', 'invoice', invoice.pk, {'reason': 'test'})
+    invoice.refresh_from_db()
+    _journalize(invoice)
+    assert GlJournal.objects.filter(source_model='invoice_reversal', source_id=invoice.pk, account=COGS).exists()
+    assert posted_cost(invoice) == NOT_KNOWN
+
+
+@pytest.mark.parametrize('cost, expected', [(9.0, None), (0.0, 0.0)])
+def test_an_item_that_holds_no_stock_posts_no_cost(cost, expected):
+    """A service with a cost on its line: not known. One that costs nothing: zero, and 100% is right."""
+    item, _ = _stocked()
+    item.flags = {**(item.flags or {}), 'not_tracked': True}
+    item.save()
+    invoice, _lines = _sold(item, 2, cost=cost)
+    assert invoice.totals['cost'] == cost * 2
+    _journalize(invoice)
+    out = posted_cost(invoice)
+    assert out['cost'] == expected and out['margin_pc'] == (None if expected is None else 100.0)
+
+
+def test_zero_is_kept_where_the_stock_cost_nothing():
+    item, _ = _stocked(layers=((10, '0'),))
+    invoice, _lines = _sold(item, 2)
+    _journalize(invoice)
+    out = posted_cost(invoice)
+    assert (out['cost'], out['margin_pc'], out['complete']) == (0.0, 100.0, True)
+
+
+def test_zero_is_kept_where_a_return_cancels_the_cost_of_a_sale():
+    item, _ = _stocked(layers=((10, '4.00'),))
+    invoice, (sale, _back) = _sold(item, 2, -2)
+    sale.price = {**sale.price, 'unit': 8.0}              # sold for more than is given back: there is revenue to post
+    sale.save()
+    invoice.refresh_from_db()
+    _journalize(invoice)
+    out = posted_cost(invoice)
+    assert out['cost'] == 0.0 and out['margin'] == 2.48
 
 
 def _served(client, invoice):

@@ -69,9 +69,9 @@ const MarginPanel: React.FC<MarginPanelProps> = ({ lines, selectedIds, isSellSid
   const totalPrice = sumGiven(activeRows.map((r) => r.price));
   // The whole invoice's posted cost is the server's, also when the ledger does not tell it by line.
   const whole = selectedIds.size > 0 ? null : posted;
-  const totalCost = whole ? whole.cost : sumGiven(activeRows.map((r) => r.cost));
-  const totalMargin = whole ? whole.margin : lessGiven(totalPrice, totalCost);
-  const marginPct = whole ? whole.margin_pc
+  const totalCost = whole ? given(whole.cost) : sumGiven(activeRows.map((r) => r.cost));
+  const totalMargin = whole ? given(whole.margin) : lessGiven(totalPrice, totalCost);
+  const marginPct = whole ? given(whole.margin_pc)
     : totalPrice === undefined || totalMargin === undefined ? undefined
     : totalPrice > 0 ? (totalMargin / totalPrice) * 100 : 0;
   const selectionNote = selectedIds.size > 0

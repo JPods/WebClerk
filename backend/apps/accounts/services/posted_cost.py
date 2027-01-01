@@ -14,6 +14,11 @@ The cost is the ledger's rows, never worked out again from the stock:
 The rows name no line. What each line took (journalize.cost_parts, which the entry was made from) says how the
 entry divides, and is served only when it adds up to the entry. An entry made before layers followed sales was
 made from the lines' own cost, and divides by that; one that matches neither has no cost by line.
+
+Where the lines hold a cost and the ledger holds none for it, the cost is not known, and is served as None with its
+margin: an item that holds no stock, a shortage filled by a receipt not journalized yet, or a sale saved before
+stock movements were kept (2026-09-26). Zero is served where it is so: the lines cost nothing, the goods came
+from stock that cost nothing, or a sale and its return cancel.
 """
 from __future__ import annotations
 
@@ -84,22 +89,37 @@ def _filled_later(lines, accounts) -> tuple:
     return cost, not waits
 
 
+def _unknown(lines, rows, complete: bool) -> bool:
+    """True when a line holds a cost and nothing in the ledger, or in the stock it was posted from, answers for it.
+    ``rows``: the invoice's own rows on its cost accounts."""
+    from apps.accounts.services.journalize import cost_parts
+    undone = set(rows.exclude(reversal_of=None).values_list('reversal_of', flat=True))
+    if rows.filter(reversal_of=None).exclude(pk__in=undone).exists():
+        return False
+    costed = {line.pk for line in lines if _dec((line.totals or {}).get('cost'))}
+    return bool(costed) and (not complete or bool(costed - {line_id for line_id, _item, _cost in cost_parts(lines, posted=True)[1]}))
+
+
 def _margin(amount: Decimal, cost: Decimal) -> Dict[str, float]:
     return {'cost': float(cost), 'margin': float(amount - cost)}
 
 
 def posted_cost(invoice) -> Optional[Dict[str, Any]]:
     """{cost, margin, margin_pc, complete, lines: {line id: {cost, margin}} or None}; None when the ledger holds no
-    standing entry of this invoice."""
+    standing entry of this invoice. cost, margin and margin_pc are None when the ledger holds no cost for lines
+    that have one (_unknown)."""
     from apps.accounts.services.journalize import _posted_and_not_reversed
     GlJournal = dj_apps.get_model('accounts', 'GlJournal')
     if not invoice.dt_journaled or not _posted_and_not_reversed(GlJournal, invoice.pk, 'invoice'):
         return None
     lines = list(invoice.lines.select_related('item_fk').order_by('pk'))
     accounts = _cost_accounts(lines)
-    entry = _net(GlJournal.objects.filter(source_id=invoice.pk, source_model__in=('invoice', 'invoice_reversal'),
-                                          account__in=accounts)).quantize(CENT)
+    rows = GlJournal.objects.filter(source_id=invoice.pk, source_model__in=('invoice', 'invoice_reversal'),
+                                    account__in=accounts)
+    entry = _net(rows).quantize(CENT)
     later, complete = _filled_later(lines, accounts)
+    if not later and _unknown(lines, rows, complete):
+        return {'cost': None, 'margin': None, 'margin_pc': None, 'complete': complete, 'lines': None}
     cost = entry + sum(later.values(), Decimal('0'))
     amount = _dec((invoice.totals or {}).get('amount'))
     divided = _by_line(lines, entry)
