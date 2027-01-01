@@ -71,3 +71,31 @@ describe('documents a status keeps out of the GL', () => {
     expect(heldLine([{ status: 'void', count: 1, message: '' }])).toBe('1 not posted because of its status (1 void)');
   });
 });
+
+describe('the choice of model', () => {
+  const offers = (journalizes: string[]) => manageAction.mockImplementation(async (_: string, params: any) => {
+    const model = params.report_key.replace('journalize_', '');
+    return report({ model, journalizes, held: [], rows: model === 'invoice' ? [row(1, '1-inv', '', '')] : [row(9, '9-cash', '', '')] });
+  });
+
+  it('offers what the server says this person journalizes, and opens it with nothing of the other left', async () => {
+    offers(['invoice', 'cash', 'receipt', 'workorder']);
+    open();
+    await screen.findByText('1-inv');
+    const choice = screen.getByLabelText('What to journalize') as HTMLSelectElement;
+    expect([...choice.options].map((o) => o.value)).toEqual(['invoice', 'cash', 'receipt', 'workorder']);
+    fireEvent.click(screen.getByText('Tick all ready'));
+    fireEvent.change(choice, { target: { value: 'cash' } });
+    expect(screen.queryByText('1-inv')).toBeNull();
+    expect(await screen.findByText('9-cash')).toBeTruthy();
+    expect(screen.getByText('Journalize cashs')).toBeTruthy();
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('is not there for a person who journalizes nothing', async () => {
+    offers([]);
+    open();
+    await screen.findByText('1-inv');
+    expect(screen.queryByLabelText('What to journalize')).toBeNull();
+  });
+});

@@ -116,7 +116,7 @@ const ROUTE_MAP: Record<string, string> = {
   orgs: "/orgs",
   sync: "/operations?tab=sync",
   support: "/operations?tab=support",
-  accounting: "/operations?tab=accounting",
+  accounting: "/journalize/invoice",
   operations: "/operations",
   administration: "/administration",
   alice: "/alice-dashboard",

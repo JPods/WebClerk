@@ -14,7 +14,7 @@ vi.mock('../context/SidebarContext', () => ({
   useSidebar: () => ({ isExpanded: true, isMobileOpen: false, isHovered: false, isVisible: true, setIsHovered: vi.fn(), toggleVisibility: vi.fn() }),
 }));
 vi.mock('@/utils/contactUI', () => ({
-  getUI: (key: string) => (key === 'navbar.dashboards' ? ['adjust', 'journalize'] : ['order']),
+  getUI: (key: string) => (key === 'navbar.dashboards' ? ['adjust', 'journalize', 'accounting'] : ['order']),
   setUI: vi.fn(),
 }));
 vi.mock('../store/hooks', () => ({ useAppSelector: (pick: (s: unknown) => unknown) => pick({ auth: { user: { id: 1, role: 'warehouse' } } }) }));
@@ -48,6 +48,12 @@ it('still opens any other entry as a window', () => {
   render(<AppSidebar />);
   fireEvent.click(screen.getByText('Journalize'));
   expect(windows.ensureWindow).toHaveBeenCalledWith('/journalize/invoice', 'Journalize');
+});
+
+it('opens Journalize from Accounting, for whoever is shown either', () => {
+  render(<AppSidebar />);
+  fireEvent.click(screen.getByText('Accounting'));
+  expect(windows.ensureWindow).toHaveBeenCalledWith('/journalize/invoice', 'Accounting');
 });
 
 it('offers Inventory Adjustment in the menu picker', () => {

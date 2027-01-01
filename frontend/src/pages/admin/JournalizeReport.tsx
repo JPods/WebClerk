@@ -44,6 +44,8 @@ export interface ReportRow {
 /** The documents one status keeps out of the GL: how many, and the server's sentence about them. */
 export interface Held { status: string; count: number; message: string }
 interface Report {
+  /** The models this person's role journalizes, from each one's command: the choice at the top. */
+  journalizes?: PostingModel[];
   may_post?: boolean;      // the server's answer for this person, from the journalize command's own role list
   model: string; rows: ReportRow[]; ready: number; waiting: number; total: number; limit: number;
   begin?: number | null; end?: number | null;
@@ -102,8 +104,13 @@ const EntryLines: React.FC<{ preview: Preview }> = ({ preview }) => (
   </div>
 );
 
+/** Each model's page starts afresh: no row, tick or answer of one is on the screen under another's name. */
 const JournalizeReport: React.FC = () => {
   const { model = '' } = useParams<{ model: string }>();
+  return <ModelReport key={model} model={model} />;
+};
+
+const ModelReport: React.FC<{ model: string }> = ({ model }) => {
   const navigate = useNavigate();
   const known = (POSTING_MODELS as readonly string[]).includes(model);
   const [report, setReport] = useState<Report | null>(null);
@@ -115,10 +122,7 @@ const JournalizeReport: React.FC = () => {
   const [unallocTicked, setUnallocTicked] = useState<Set<number>>(new Set());
   const [begin, setBegin] = useState('');
   const [end, setEnd] = useState('');
-  // The status whose documents are listed, '' = what may post. It belongs to one model's page.
-  const [heldAsked, setHeldAsked] = useState({ model: '', status: '' });
-  const heldShown = heldAsked.model === model ? heldAsked.status : '';
-  const setHeldShown = (status: string) => setHeldAsked({ model, status });
+  const [heldShown, setHeldShown] = useState('');        // the status whose documents are listed, '' = what may post
 
   const load = useCallback(async () => {
     if (!known) return;
@@ -171,6 +175,11 @@ const JournalizeReport: React.FC = () => {
     <div style={{ padding: '8px 12px', color: 'var(--db-text, #212529)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
         <h2 style={{ fontSize: 15, margin: 0 }}>Journalize {model}s</h2>
+        {!!report?.journalizes?.length && (
+          <select value={model} onChange={(e) => navigate(`/journalize/${e.target.value}`)} aria-label="What to journalize" data-wc="journalize-model">
+            {report.journalizes.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        )}
         <span style={{ fontSize: 11, opacity: 0.75 }}>
           {report ? `${report.total} ${heldShown ? `held as ${heldShown}` : 'unposted'}${begin || end ? ` from ${begin || 'the start'} to ${end || 'today'}` : ''} · ${report.ready} ready · ${report.waiting} waiting${report.total > report.limit ? ` · showing the oldest ${report.limit}` : ''}` : 'Loading…'}
         </span>

@@ -101,3 +101,21 @@ def test_a_page_is_told_who_may_post_from_the_same_list(released):
         assert preview(actor)['may_post'] is may, role
     assert result(run(login('accounting')[1], 'invoice', invoice.pk, 'journal_preview'))['may_post'] is True
     assert executor('invoice')({}, Actor.system('test'))['may_post'] is True
+
+
+def test_the_page_offers_the_models_a_role_journalizes(released):
+    """All four to those who keep the books, none to anyone else, who still opens the page and reads it. One whose
+    records the role does not read is not offered."""
+    from apps.accounts.services.journalize_report import POSTING_MODELS, executor
+    from apps.core.models import Setting
+    from apps.core.services import access
+    from apps.core.services.door import Actor
+    offered = lambda role: executor('invoice')({}, Actor(user=login(role)[0], kind='user'))['journalizes']  # noqa: E731
+    assert offered('accounting') == offered('admin') == list(POSTING_MODELS)
+    for role in ('sales', 'support', 'production', 'warehouse'):
+        assert offered(role) == [], role
+    cash = Setting.objects.get(purpose='wc:model', parent_model='cash')
+    cash.config['access']['roles']['accounting']['view'] = []
+    Setting.objects.filter(pk=cash.pk).update(config=cash.config)
+    access.clear_cache()
+    assert offered('accounting') == ['invoice', 'receipt', 'workorder']

@@ -149,6 +149,14 @@ def _held_asked(model_key: str, status) -> str:
     return status
 
 
+def journalizes(actor) -> List[str]:
+    """The models this actor's role journalizes, by each command's own role list, and reads: what the
+    Journalize page offers to choose from."""
+    from apps.core.services.role_filter import get_allowed_fields
+    from apps.core.services.verbs import open_to
+    return [m for m in POSTING_MODELS if open_to(actor, 'journalize', m) and get_allowed_fields(actor, m, mode='view')]
+
+
 def executor(model_key: str):
     """The report registry's executor for this model's report."""
     def run(params: Dict[str, Any], actor) -> Dict[str, Any]:
@@ -160,7 +168,8 @@ def executor(model_key: str):
         among = _seen(actor, model_key, ROW_READS)
         out = unposted(model_key, int(params.get('limit') or 200), bound('begin'), bound('end'), among=among,
                        held=_held_asked(model_key, params.get('held')))
-        return {**out, 'may_post': open_to(actor, 'journalize', model_key)}      # whether the page offers Post
+        return {**out, 'may_post': open_to(actor, 'journalize', model_key),      # whether the page offers Post
+                'journalizes': journalizes(actor)}                               # and the models it offers
     return run
 
 
