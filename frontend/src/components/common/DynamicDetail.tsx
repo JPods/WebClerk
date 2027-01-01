@@ -24,7 +24,7 @@
  */
 import { fieldBehaviorsOf, labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
-import { getRecord, saveRecord } from "../../api/wcapi";
+import { getRecord, refusedFrom, saveRecord } from "../../api/wcapi";
 import { getWidget, WIDGETS } from "../widgets";
 import { showToast } from "../../store/slices/toastSlice";
 import { useDispatch } from "react-redux";
@@ -583,6 +583,9 @@ function DynamicDetail({
   // Extract form values when data or field registry changes
   const sentRef = useRef<Record<string, any> | null>(null);
   const [savedAt, setSavedAt] = useState(0);
+  // The values an automatic save was refused with, and what the server said. They are not sent again by
+  // themselves: only a change to a value, or Save, sends again.
+  const [refused, setRefused] = useState<{ values: string; why: string } | null>(null);
   useEffect(() => {
     if (!data) return;
     const sent = sentRef.current;
@@ -599,6 +602,7 @@ function DynamicDetail({
 
   // Save handler — uses generic saveRecord for all models
   const handleSave = useCallback(async (quiet?: boolean) => {
+    if (quiet && refused?.values === JSON.stringify(values)) return;
     setSaving(true);
     try {
       // Only what the person changed: the path carries the model and id, and an untouched
@@ -648,24 +652,27 @@ function DynamicDetail({
           setSavedAt(Date.now());
         } else dispatch(showToast({ message: "Saved", type: "success" }));
       }
+      setRefused(null);
       if (!quiet) setEditing(false);
       onSaved?.();
     } catch (e: any) {
-      dispatch(showToast({ message: e.message || "Save failed", type: "error" }));
+      const why = refusedFrom(e, "Save failed").message;
+      setRefused({ values: JSON.stringify(values), why });
+      dispatch(showToast({ message: why, type: "error" }));
     } finally {
       setSaving(false);
     }
-  }, [modelName, recordId, values, fieldRegistry, data, extractValue, dispatch, onSaved]);
+  }, [modelName, recordId, values, fieldRegistry, data, extractValue, dispatch, onSaved, refused]);
 
   // Auto-save: a change made by choosing saves at once; text being typed waits until the
   // field is left (the blur handler on the form), so a save never lands mid-word.
   const formRef = useRef<HTMLDivElement>(null);
   const autoTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const queueAutoSave = useCallback((delay = 300) => {
-    if (!autoSave) return;
+    if (!autoSave || saving) return;          // one at a time: its answer decides, below, whether anything is left to send
     clearTimeout(autoTimer.current);
     autoTimer.current = setTimeout(() => { void handleSave(true); }, delay);
-  }, [autoSave, handleSave]);
+  }, [autoSave, saving, handleSave]);
   useEffect(() => {
     if (!autoSave || !editing || saving || !data) return;
     const dirty = Object.entries(fieldRegistry).some(([key, cfg]) => cfg.type !== "readonly"
@@ -786,7 +793,7 @@ function DynamicDetail({
       className="space-y-1.5" style={{ fontSize: fontSize === 0 ? 'inherit' : `calc(var(--db-font-size, 13px) + ${fontSize}px)` }}>
       {autoSave && (
         <div className="db-font-xs db-text-dim" data-wc="autosave-state" aria-live="polite">
-          {saving ? 'saving…' : savedAt ? `saved ${new Date(savedAt).toLocaleTimeString()}` : 'changes save as you make them'}
+          {saving ? 'saving…' : refused?.values === JSON.stringify(values) ? `not saved: ${refused.why}` : savedAt ? `saved ${new Date(savedAt).toLocaleTimeString()}` : 'changes save as you make them'}
         </div>
       )}
       {/* Toolbar — hidden when parent controls it via actionsRef */}
