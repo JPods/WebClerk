@@ -20,10 +20,14 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from django.db import models
+from django.db.models import F, Func, Value
 
 from apps.core.services.record_keywords import strip_alphanum
 
 logger = logging.getLogger(__name__)
+
+#: What stands between two words, in what is typed (lowercased) and in what is stored alike.
+WORD_BREAK = '[^a-z0-9]+'
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,15 +133,20 @@ def _build_fts_query(
     # Build SearchVector from all eligible text fields
     # 'simple', not 'english': a fragment is the start of a word as typed ("bil" finds "Bill"),
     # and stemming would cut the stored word shorter than the fragment ("running" -> "run").
-    vector = SearchVector(fts_fields[0], config='simple')
+    # The stored text is cut into words where the typed text is (WORD_BREAK): PostgreSQL's own parser reads the
+    # hyphen of "CJ-1045-c" as a minus sign and keeps the word -1045, which 1045 never finds.
+    def words_of(field_name):
+        return SearchVector(Func(F(field_name), Value(WORD_BREAK), Value(' '), Value('gi'), function='regexp_replace',
+                                 output_field=models.TextField()), config='simple')
+    vector = words_of(fts_fields[0])
     for field_name in fts_fields[1:]:
-        vector = vector + SearchVector(field_name, config='simple')
+        vector = vector + words_of(field_name)
 
     # Build combined query from all fragments: each word of a fragment is a prefix (word:*).
     # plainto_tsquery matched whole words only, so "zz" never found "zzcurrent-month".
     combined_sq = None
     for frag in fragments:
-        words = re.findall(r'[a-z0-9]+', frag.value)
+        words = [w for w in re.split(WORD_BREAK, frag.value) if w]
         if not words:
             return _build_simple_query(qs, fragments, search_fields, has_refs)
         sq = SearchQuery(' & '.join(f'{w}:*' for w in words), config='simple', search_type='raw')
