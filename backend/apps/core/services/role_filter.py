@@ -361,14 +361,6 @@ def get_allowed_fields(
     return _resolve_field_tokens(config.get("view" if mode == "view" else "edit", []), actor)
 
 
-def models_to_view(actor) -> list[str]:
-    """The registry's names of the models the caller's role may view, A to Z. A role with no view on a
-    model is not told the model exists (w1 review, check 6)."""
-    from apps.core.constants.model_registry import MODEL_REGISTRY, SETTING_SECTIONS
-    return [k for k in sorted(MODEL_REGISTRY)
-            if k not in SETTING_SECTIONS and get_allowed_fields(actor, k, mode="view")]
-
-
 def _superuser_edit_fields(model_name: str, leaves) -> list:
     """Superusers change every field of every record but uuid and id (Bill, 2026-09-29).
 

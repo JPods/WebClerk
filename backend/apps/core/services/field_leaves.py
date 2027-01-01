@@ -302,8 +302,8 @@ def model_json(name: str) -> dict:
         else:
             example[f.name] = cls().model_dump(mode='json', by_alias=True)
             schema[f.name] = cls.model_json_schema()
-    return {'model': name, 'label': meta.singular, 'app': meta.model.split('.')[1],
-            'example': example, 'schema': schema, 'undefined': undefined, 'columns': columns}
+    return {'model': name, 'label': meta.singular, 'example': example, 'schema': schema,
+            'undefined': undefined, 'columns': columns}
 
 
 def canonical_key(name: str):

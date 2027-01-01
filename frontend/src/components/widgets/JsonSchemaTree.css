@@ -1,5 +1,5 @@
-/* JsonSchemaTree and its printed page (/json-schema) */
-.jst--inline { padding: 12px; }
+/* JsonSchemaTree: the databrowser's schema popup */
+.jst { padding: 12px; }
 .jst-title { font-size: 15px; font-weight: 700; }
 .jst-note { margin: 2px 0 12px; font-size: 11px; color: #64748b; }
 .jst-error { padding: 12px; font-size: 13px; color: #dc2626; }
@@ -36,24 +36,4 @@
 .jst-says { margin-left: 4px; font-size: 11px; color: #94a3b8; }
 .jst-path { margin-left: auto; font-size: 10px; color: #94a3b8; }
 
-.jst-page { max-width: 900px; margin: 0 auto; padding: 24px 32px; font-family: system-ui, sans-serif; }
-.jst-page-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-.jst-page-head h1 { margin: 0; font-size: 20px; font-weight: 700; }
-.jst-page-head button {
-  padding: 6px 16px;
-  border: 1px solid #e2e8f0;
-  border-radius: 4px;
-  background: #f8fafc;
-  color: #1e293b;
-  font-size: 13px;
-  cursor: pointer;
-}
-.jst-page-rule { margin-bottom: 24px; font-size: 13px; line-height: 1.6; color: #475569; }
-.jst-page-rule a { color: #2563eb; }
-.jst-page-app { margin-bottom: 8px; font-size: 16px; font-weight: 700; }
-.jst-page-model { margin-bottom: 24px; }
-
-@media print {
-  .jst-page-head button { display: none; }
-  .jst-page section + section { page-break-before: always; }
-}
+.jst-link { font-size: 11px; color: #2563eb; }

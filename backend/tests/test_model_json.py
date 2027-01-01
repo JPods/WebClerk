@@ -1,5 +1,5 @@
 """GET /wcapi/_model_json/: a model's JSON fields as their Pydantic classes describe them, for the
-JSON editor's model list and the JSON schema reference. Staff only; it reads no record."""
+JSON page's model view and the databrowser's schema popup. Staff only; it reads no record."""
 import pytest
 from django.db.models import JSONField
 from rest_framework.test import APIClient
@@ -54,14 +54,12 @@ def test_an_unknown_model_is_named_in_the_refusal(name):
 
 
 def test_a_model_the_role_may_not_view_is_answered_as_unknown():
-    from apps.core.services.door import Actor
-    from apps.core.services.role_filter import models_to_view
-    contact = Contact.objects.create(email='rep@json.test', role='rep')
-    hidden = sorted(set(models_to_view(Actor(user=Contact(role='admin', id=0)))) - set(models_to_view(Actor(user=contact))))
+    def listed(client):
+        return set(client.get('/wcapi/_model_list/').json()['data']['model_names'])
+    rep = _client('rep')
+    hidden = sorted(listed(_client('admin')) - listed(rep))
     assert hidden, 'the test needs a model a rep may not view'
-    client = APIClient()
-    client.force_authenticate(contact)
-    response = client.get(URL, {'model': hidden[0]})
+    response = rep.get(URL, {'model': hidden[0]})
     assert response.status_code == 404
     assert response.json()['error']['code'] == 'unknown_model'
 
@@ -103,9 +101,3 @@ def test_every_model_in_the_registry_answers_and_no_json_field_is_left_out():
         stored = {f.name for f in meta.import_model()._meta.concrete_fields if isinstance(f, JSONField)}
         assert set(found['schema']) | set(found['undefined']) == stored, name
         assert set(found['schema']) == set(found['example']), name
-
-
-def test_with_no_model_every_model_of_the_list_is_described():
-    client = _client('admin')
-    listed = client.get('/wcapi/_model_list/').json()['data']['model_names']
-    assert [m['model'] for m in _data(client)['models']] == listed

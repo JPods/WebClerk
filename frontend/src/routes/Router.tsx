@@ -32,7 +32,6 @@ const KanbanBoardPage = React.lazy(() => import("../apps/utils/kanban/KanbanBoar
 const UnifiedGanttPage = React.lazy(() => import("../apps/utils/gantt/UnifiedGanttPage"));
 const WeekSheetPage = React.lazy(() => import("../pages/timesheet/WeekSheetPage"));
 const ClockPage = React.lazy(() => import("../components/clock/ClockPage"));
-const JsonSchemaReference = React.lazy(() => import("../pages/tools/JsonSchemaReference"));
 const WorkOrderWindow = React.lazy(() => import("../apps/transactions/pages/WorkOrderWindow"));
 const ApplyCash = React.lazy(() => import("../apps/transactions/pages/ApplyCash"));
 const PackingPage = React.lazy(() => import("../apps/transactions/packing/PackingPage"));
@@ -117,7 +116,6 @@ const Router: React.FC = () => {
         <Route path="/accept" element={<AcceptInvitation />} />
         <Route path="/reset-password" element={<ForgotPassword />} />
         <Route path="/cart" element={<S><ShoppingCart items={[]} onUpdateQuantity={() => {}} onRemoveItem={() => {}} onCheckout={() => {}} onContinueShopping={() => {}} /></S>} />
-        <Route path="/json-schema" element={<S><JsonSchemaReference /></S>} />
         <Route path="/setup" element={<S><Onboarding /></S>} />
 
         {/* Customer and vendor console — its own page, outside the staff app */}

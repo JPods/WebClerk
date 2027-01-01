@@ -3,7 +3,7 @@
 import { StrictMode } from 'react';
 import { Provider } from 'react-redux';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('@/layout/Backdrop', () => ({ default: () => null }));
 vi.mock('react-router-dom', () => import('react-router'));        // one router, as the browser has
@@ -24,15 +24,27 @@ import { AppWrapper } from '@/components/common/PageMeta';
 import Router from '../Router';
 
 const person = (id: number, role = 'admin', is_portal = false) => ({ id, email: `${id}@x.test`, name_first: `n${id}`, role, roles: [role], is_staff: !is_portal, is_portal });
-const MODEL = { model: 'invoice', label: 'Invoice', app: 'transactions', example: { totals: { total: 0 } }, undefined: [], withheld: 0, columns: [{ name: 'status', type: 'CharField', description: '' }],
-  schema: { totals: { type: 'object', properties: { total: { type: 'number' } } } } };
-const asked: string[] = [];
+const definition = (model: string) => ({ model, label: model, example: { totals: { total: 0, tax: 0 }, refs: { links: {} } }, undefined: ['events'], withheld: 0, columns: [],
+  schema: { totals: { type: 'object', properties: { total: { type: 'number', description: `what the ${model} comes to` }, tax: { type: 'number' } } },
+    refs: { type: 'object', properties: { links: { type: 'object' } } } } });
+/** As Postgres hands JSON back: its own key order, and a key no definition names. */
+const ORDERS: Record<string, any> = {
+  168: { id: 168, ida: 'SO-168', status: 'open', events: [], refs: { links: {} }, totals: { tax: 7, old: 'left over', total: 107 } },
+  12: { id: 12, ida: 'SO-12', status: 'open', events: [], refs: { links: {} }, totals: { tax: 1, total: 11 } },
+};
+const asked: { method: string; url: string; params: any }[] = [];
+let refusal: { status: number; message: string } | null;
 const server = async (config: any) => {
   const url = String(config.url);
-  asked.push(url);
-  const data = url.includes('_model_list') ? { model_names: ['invoice'] }
-    : url.includes('_model_json') ? (config.params?.model ? MODEL : { models: [MODEL] }) : { results: [] };
-  return { status: 200, statusText: '', data: { data }, headers: {}, config };
+  asked.push({ method: String(config.method).toLowerCase(), url, params: config.params });
+  const answer = (data: unknown) => ({ status: 200, statusText: '', data: { data }, headers: {}, config });
+  if (url.includes('_model_list')) return answer({ model_names: ['contact', 'order', 'order_line', 'term'] });
+  if (url.includes('_model_json')) return answer(definition(config.params.model));
+  const one = /\/wcapi\/order\/(\d+)\/$/.exec(url);
+  if (one && refusal) throw Object.assign(new Error('refused'), { isAxiosError: true, config, response: { status: refusal.status, data: { message: refusal.message }, headers: {}, config } });
+  if (one) return answer({ record: ORDERS[one[1]], may_edit: true });
+  if (url.endsWith('/wcapi/order/')) return answer({ results: config.params.keyword ? [ORDERS[12]] : [ORDERS[168]] });
+  return answer({ results: [] });
 };
 apiClient.defaults.adapter = server;
 authClient.defaults.adapter = server;
@@ -46,7 +58,7 @@ const signedOut = () => act(() => { store.dispatch(clearUser()); store.dispatch(
 const editor = () => screen.findByPlaceholderText(/Paste JSON here/) as Promise<HTMLTextAreaElement>;
 const titleBar = () => document.querySelector('[data-wc="mac-top-bar"]');
 
-beforeEach(() => { act(() => { store.dispatch(clearUser()); store.dispatch(setLoading(true)); }); asked.length = 0; });
+beforeEach(() => { act(() => { store.dispatch(clearUser()); store.dispatch(setLoading(true)); }); asked.length = 0; refusal = null; });
 afterEach(cleanup);
 
 it('staff get it under the title bar, with the side menu, one tab, and the floating buttons', async () => {
@@ -123,13 +135,121 @@ it.each([['staff', person(5)], ['a customer', person(8, 'customer', true)]])('wh
   expect(titleBar()).toBeNull();
 });
 
-it('/json-schema: a visitor is told it is for staff and asks nothing; staff get every model', async () => {
+// ── A model beside a record (Bill, 2027-01-01) ──
+const side = (name: RegExp) => screen.findByRole('region', { name });
+const keys = (el: HTMLElement) => [...el.querySelectorAll('.jt-tree-body span')].map((n) => n.textContent!).filter((t) => /^(totals|total|tax|old|refs|links|events)$/.test(t));
+const pick = async (name: string) => {
+  fireEvent.click(await screen.findByText(/^Model(\.\.\.|:)/));
+  const box = await screen.findByLabelText('Model');
+  fireEvent.change(box, { target: { value: name } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+};
+const here = () => window.location.pathname + window.location.search;
+const open = async (path: string) => { signedIn(person(5)); at(path); render(<App />); };
+
+it('choosing a model shows its definition on the left and its newest record on the right, keys in the same order', async () => {
+  await open('/json-tree');
+  await editor();
+  await pick('ord');
+  const right = await side(/^Record SO-168 \(id 168\)/);
+  const left = await side(/^order — example/);
+  expect(keys(left)).toEqual(['totals', 'total', 'tax', 'refs', 'links']);
+  expect(keys(right)).toEqual(['totals', 'total', 'tax', 'old', 'refs', 'links', 'events']);
+  expect(right.textContent).toContain('107');
+  expect(right.textContent).toContain('Not in the definition: totals.old');
+  expect(left.textContent).toContain('No definition: events');
+  expect(asked.find((a) => a.url.endsWith('/wcapi/order/'))!.params).toMatchObject({ ordering: '-id', limit: 1 });
+  expect(asked.filter((a) => a.url.endsWith('/order/168/'))).toHaveLength(1);
+  expect(here()).toBe('/json-tree?model=order&id=168');
+  expect(manager.windows.map((w) => w.path)).toEqual(['/json-tree?model=order&id=168']);
+  fireEvent.click(screen.getByText('Schema'));
+  expect((await side(/^order — schema/)).textContent).toContain('what the order comes to');
+});
+
+it('the list filters by what a name begins with', async () => {
+  await open('/json-tree');
+  fireEvent.click(await screen.findByText('Model...'));
+  fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'order' } });
+  expect([...document.querySelectorAll('.db-model-picker-item')].map((n) => n.textContent)).toEqual(['order', 'order_line']);
+});
+
+it('the address restores the model and the record; another is chosen by search, and nothing can be added', async () => {
+  await open('/json-tree?model=order&id=12');
+  await side(/^Record SO-12 \(id 12\)/);
+  expect(asked.some((a) => a.url.endsWith('/wcapi/order/'))).toBe(false);
+  cleanup();
+  await open('/json-tree?model=order&id=168');
+  await side(/^Record SO-168/);
+  fireEvent.change(screen.getByPlaceholderText('search order...'), { target: { value: 'SO-12' } });
+  await side(/^Record SO-168/);                                          // still shown while the other is looked for
+  const option = await screen.findByText('SO-12', { selector: '.db-lookup-name' });
+  expect(screen.queryByText(/^\+ Add/)).toBeNull();
+  fireEvent.click(option);
+  await side(/^Record SO-12 \(id 12\)/);
+  expect(here()).toBe('/json-tree?model=order&id=12');
+});
+
+it('a refused record says why on the right, and the definition stays on the left', async () => {
+  refusal = { status: 403, message: 'Your role does not view order records.' };
+  await open('/json-tree?model=order&id=168');
+  expect((await screen.findByRole('alert')).textContent).toContain('Your role does not view order records.');
+  expect(keys(await side(/^order — example/))).toContain('totals');
+});
+
+it('a model with no records says so', async () => {
+  await open('/json-tree?model=term');
+  expect(await screen.findByText('There are no term records.')).toBeTruthy();
+  expect(keys(await side(/^term — example/))).toContain('totals');
+});
+
+it('both sides are read only: no editing, no editor buttons, and only reads are sent', async () => {
+  await open('/json-tree?model=order&id=168');
+  const right = await side(/^Record SO-168/);
+  await side(/^order — example/);
+  for (const name of ['Format', 'Minify', 'Validate', 'Clear', 'Sample', 'Save', '+', '✕']) expect(screen.queryByRole('button', { name })).toBeNull();
+  expect(screen.queryByText(/Drop a .json file/)).toBeNull();
+  fireEvent.click(within(right).getByTitle('107'));
+  fireEvent.mouseEnter(within(right).getByTitle('107').parentElement!);
+  expect(right.querySelector('input, textarea, [title="Remove"], [title="Add key"]')).toBeNull();
+  const write = vi.fn(); Object.assign(navigator, { clipboard: { writeText: write } });
+  fireEvent.click(within(right).getByText('Copy'));
+  expect(JSON.parse(write.mock.calls[0][0]).totals.total).toBe(107);
+  expect(asked.filter((a) => a.url.includes('/order')).map((a) => a.method)).toEqual(['get']);
+});
+
+it('going back to no model shows the text that was typed', async () => {
+  await open('/json-tree');
+  fireEvent.change(await editor(), { target: { value: '{"half typed": ' } });
+  await pick('ord');
+  await side(/^Record SO-168/);
+  fireEvent.click(screen.getByText('No model'));
+  expect((await editor()).value).toBe('{"half typed": ');
+  expect(here()).toBe('/json-tree');
+});
+
+it('a record\'s values are gone when the session ends, and were never kept in the browser', async () => {
+  const kept = vi.spyOn(Storage.prototype, 'setItem');
+  await open('/json-tree?model=order&id=168');
+  await side(/^Record SO-168/);
+  act(() => resetClientState());
+  await editor();
+  expect(document.body.textContent).not.toContain('107');
+  expect(document.body.textContent).not.toContain('SO-168');
+  const stored = [...kept.mock.calls, ...vi.mocked(window.localStorage.setItem).mock.calls].map((c) => String(c[1])).join(' ');
+  expect(stored).not.toContain('SO-168');
+  kept.mockRestore();
+});
+
+it('a visitor with a link to a record gets the editor and asks for nothing', async () => {
+  signedOut(); at('/json-tree?model=order&id=168');
+  render(<App />);
+  await editor();
+  expect(screen.queryByText('No model')).toBeNull();
+  expect(asked).toEqual([]);
+});
+
+it('/json-schema is gone: a visitor is asked to sign in, as at any address', async () => {
   signedOut(); at('/json-schema');
   render(<App />);
-  expect(await screen.findByText(/for company staff/)).toBeTruthy();
-  expect(asked).toEqual([]);
-  signedIn(person(5));
-  expect(await screen.findByText('Invoice')).toBeTruthy();
-  expect(screen.getByTitle('Click to copy: totals.total')).toBeTruthy();
-  expect(asked.filter((u) => u.includes('_model_json'))).toHaveLength(1);
+  await waitFor(() => expect(window.location.pathname).toBe('/login'));
 });

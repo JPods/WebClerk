@@ -115,8 +115,7 @@ class SystemDispatchView(APIView):
         """A model's JSON fields as their Pydantic classes describe them (field_leaves.model_json).
         Reads the definitions, never a record.
 
-        GET /wcapi/_model_json/?model=invoice  → one model
-        GET /wcapi/_model_json/                → {models: [...]}, every model the role may view
+        GET /wcapi/_model_json/?model=invoice
 
         A JSON field or column is described when the role's view list reaches it, the rule of
         /wcapi/_model_detail/; ``withheld`` counts the JSON fields left out by it, unnamed. A JSON
@@ -125,26 +124,21 @@ class SystemDispatchView(APIView):
         from apps.core.services.door import Actor
         from apps.core.services.field_leaves import canonical_key, model_json
         from apps.core.services.field_projection import _reachable
-        from apps.core.services.role_filter import get_allowed_fields, models_to_view
-        actor = Actor.from_request(request)
-
-        def described(name):
-            allowed = set(get_allowed_fields(actor, name, mode='view'))
-            found = model_json(name)
-            found['withheld'] = sum(not _reachable(k, allowed) for k in found['schema'])
-            for part in ('example', 'schema'):
-                found[part] = {k: v for k, v in found[part].items() if _reachable(k, allowed)}
-            found['columns'] = [c for c in found['columns'] if _reachable(c['name'], allowed)]
-            return found
-
-        if 'model' not in request.query_params:
-            return api_response(data={'models': [described(name) for name in models_to_view(actor)]})
-        name = request.query_params['model'].strip().lower()
+        from apps.core.services.role_filter import get_allowed_fields
+        name = request.query_params.get('model', '').strip().lower()
+        allowed = set()
+        if canonical_key(name) is not None:
+            allowed = set(get_allowed_fields(Actor.from_request(request), name, mode='view'))
         # The same answer for a model that is not there and one the role may not view.
-        if canonical_key(name) is None or not get_allowed_fields(actor, name, mode='view'):
+        if not allowed:
             return api_response(success=False, status_code=404, error={'code': 'unknown_model'},
                                 message=f'There is no model named "{name}" that your role may view.')
-        return api_response(data=described(name))
+        found = model_json(name)
+        found['withheld'] = sum(not _reachable(k, allowed) for k in found['schema'])
+        for part in ('example', 'schema'):
+            found[part] = {k: v for k, v in found[part].items() if _reachable(k, allowed)}
+        found['columns'] = [c for c in found['columns'] if _reachable(c['name'], allowed)]
+        return api_response(data=found)
 
 
 # ── Shared helpers ─────────────────────────────────────────────────

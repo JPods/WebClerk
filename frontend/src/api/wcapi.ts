@@ -320,7 +320,6 @@ export async function getModelNames() {
 export interface ModelJson {
   model: string;
   label: string;
-  app: string;
   /** Each field's defaults. */
   example: Record<string, unknown>;
   /** Each field's JSON Schema, as Pydantic writes it. */
@@ -345,11 +344,6 @@ export interface JsonSchema {
 
 export async function getModelJson(model: string) {
   return wcapiGet<ModelJson>("_model_json/", { params: { model } });
-}
-
-/** Every model this login may view, for the printed reference. */
-export async function getEveryModelJson() {
-  return (await wcapiGet<{ models: ModelJson[] }>("_model_json/")).models;
 }
 
 export async function getModelDetail(model_name: string) {

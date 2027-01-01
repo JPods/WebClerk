@@ -5,21 +5,22 @@
  * No login required. What is typed or loaded here never leaves the browser.
  * Side-by-side: code editor (left) + tree view (right).
  *
- * For staff (routes/openPages) it is a tab of the app, and a Model list shows any model's JSON as its Pydantic
- * classes describe it: an Example of defaults to copy, or the Schema. Definitions only; no record is read or saved.
+ * For staff (routes/openPages) it is a tab of the app, and a Model list turns it to a model's JSON definition beside
+ * a record's values (JsonModelView), read only. The address holds the model and the record; the editor keeps its text
+ * meanwhile, and nothing on the page is written to a record.
  */
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { useDispatch } from 'react-redux';
-import { getModelJson, getModelNames, refusedFrom, type ModelJson } from '@/api/wcapi';
+import { useNavigate } from 'react-router-dom';
+import { getModelNames, refusedFrom } from '@/api/wcapi';
 import { JsonTree } from '@/components/widgets/JsonTreeWidget';
 import { ModelPicker } from '@/components/widgets/ModelPicker';
 import { useWindowManagerSafe } from '@/context/WindowManagerContext';
+import { useWindowInFront } from '@/context/WindowInFrontContext';
 import { useWindowPath } from '@/context/WindowPathContext';
 import { inStaffApp } from '@/routes/openPages';
 import { useAppSelector } from '@/store/hooks';
-import { showToast } from '@/store/slices/toastSlice';
 import { getUI } from '@/utils/contactUI';
-import { registerToastAction } from '@/utils/toastActions';
+import { JsonModelView } from './JsonModelView';
 import './JsonTreeApplet.css';
 
 // ── Stats ────────────────────────────────────────────────────────────
@@ -54,11 +55,9 @@ const SAMPLE = {
 };
 
 const SAMPLE_TEXT = JSON.stringify(SAMPLE, null, 2);
-type ModelView = 'example' | 'schema';
 
 export default function JsonTreeApplet() {
   const staff = useAppSelector((s) => inStaffApp(s.auth));
-  const dispatch = useDispatch();
   const [code, setCode] = useState(SAMPLE_TEXT);
   const [data, setData] = useState<any>(SAMPLE);
   const [error, setError] = useState('');
@@ -100,65 +99,42 @@ export default function JsonTreeApplet() {
     return () => window.removeEventListener('wc3-zone-theme-changed', follow);
   }, [staff]);
 
-  // ── A model's JSON (staff) ──
+  // ── A model and its record (staff): the window's address says which ──
+  const windowPath = useWindowPath();
+  const inFront = useWindowInFront();
+  const windowManager = useWindowManagerSafe();
+  const navigate = useNavigate();
+  const chosen = new URLSearchParams(windowPath?.split('?')[1]);
+  const model = staff ? chosen.get('model') : null;
+  const id = chosen.get('id');
   const [picking, setPicking] = useState(false);
   const [modelNames, setModelNames] = useState<string[] | null>(null);
-  const [model, setModel] = useState<ModelJson | null>(null);
-  const [view, setView] = useState<ModelView>('example');
-  const [modelError, setModelError] = useState('');
-  const provided = useRef(SAMPLE_TEXT);                     // the text this page last put in; anything else is the person's
-  const latest = useRef({ code, filePath, model, view });
-  useEffect(() => { latest.current = { code, filePath, model, view }; });
-  const asked = useRef('');                                 // the model last chosen: an answer for an earlier one is dropped
-  useEffect(() => () => { asked.current = ''; }, []);
+  const [listError, setListError] = useState('');
+
+  /** This window's address becomes `next`. Two windows cannot hold one address: false when another has it. */
+  const address = (next: string): boolean => {
+    if (!windowPath || !windowManager || next === windowPath) return true;
+    if (windowManager.windows.some((w) => w.path === next)) return false;
+    windowManager.updateWindowPath(windowPath, next, 'JSON');
+    if (inFront) navigate(next, { replace: true });
+    return true;
+  };
+  const show = (next: string) => { if (!address(next)) windowManager?.ensureWindow(next, 'JSON'); };
+  const recordAddress = (record: number) => `/json-tree?model=${encodeURIComponent(model!)}&id=${record}`;
 
   const openPicker = async () => {
     setPicking((p) => !p);
     if (modelNames) return;
     try {
       setModelNames((await getModelNames()).model_names);
-      setModelError('');
+      setListError('');
     } catch (e) {
       setPicking(false);
-      setModelError(`The model list did not load: ${refusedFrom(e).message}`);
-    }
-  };
-
-  /** Puts the model's JSON in both panes. Text of the person's own is offered back by an Undo. */
-  const showModel = (found: ModelJson, as: ModelView) => {
-    const before = { ...latest.current, provided: provided.current };
-    const text = JSON.stringify(found[as], null, 2);
-    provided.current = text;
-    parseCode(text);
-    setFilePath(as === 'example' ? `${found.model}.json` : `${found.model}.schema.json`);
-    setModel(found);
-    setView(as);
-    if (!before.code.trim() || before.code === before.provided) return;
-    const undo = registerToastAction(() => {
-      provided.current = before.provided;
-      parseCode(before.code);
-      setFilePath(before.filePath);
-      setModel(before.model);
-      setView(before.view);
-    });
-    dispatch(showToast({ message: `${found.model} replaced what was in the editor`, type: 'warning', duration: 8000,
-                         action: { id: undo, label: 'Undo' } }));
-  };
-
-  const chooseModel = async (name: string) => {
-    asked.current = name;
-    setModelError('');
-    try {
-      const found = await getModelJson(name);
-      if (asked.current === name) showModel(found, latest.current.view);
-    } catch (e) {
-      if (asked.current === name) setModelError(`${name} did not load: ${refusedFrom(e).message}`);
+      setListError(`The model list did not load: ${refusedFrom(e).message}`);
     }
   };
 
   // Load from URL param or localStorage (Matrix Builder sends data via ?json=... or localStorage)
-  const windowPath = useWindowPath();
-  const updateWindowPath = useWindowManagerSafe()?.updateWindowPath;
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const jsonParam = params.get('json');
@@ -171,8 +147,8 @@ export default function JsonTreeApplet() {
       if (stored) { parseCode(stored); localStorage.removeItem('matrix-builder-bundle'); setFilePath('matrix-builder-bundle.json'); }
       window.history.replaceState({}, '', window.location.pathname);
     }
-    // The app's tab drops the query too, so JSON in the side menu comes back to this tab.
-    if (windowPath?.includes('?')) updateWindowPath?.(windowPath, windowPath.split('?')[0], 'JSON');
+    // The app's tab drops what was handed over too, so JSON in the side menu comes back to this tab.
+    if (jsonParam || fromParam) address('/json-tree');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Actions
@@ -180,8 +156,8 @@ export default function JsonTreeApplet() {
   const doMinify = () => { try { setCode(JSON.stringify(JSON.parse(code))); setError(''); } catch (e: any) { setError(e.message); } };
   const doValidate = () => { try { JSON.parse(code); setError(''); alert('Valid JSON'); } catch (e: any) { setError(e.message); } };
   const doCopy = () => { navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1500); };
-  const doClear = () => { setCode(''); setData({}); setError(''); setFilePath(''); setModel(null); };
-  const doSample = () => { provided.current = SAMPLE_TEXT; setCode(SAMPLE_TEXT); setData(SAMPLE); setError(''); setFilePath('sample.json'); setModel(null); };
+  const doClear = () => { setCode(''); setData({}); setError(''); setFilePath(''); };
+  const doSample = () => { setCode(SAMPLE_TEXT); setData(SAMPLE); setError(''); setFilePath('sample.json'); };
 
   // Save as .json file
   const doSave = () => {
@@ -214,7 +190,7 @@ export default function JsonTreeApplet() {
   // File drop + file input
   const loadFile = (file: File) => {
     const reader = new FileReader();
-    reader.onload = () => { parseCode(reader.result as string); setFilePath(file.name); setModel(null); };
+    reader.onload = () => { parseCode(reader.result as string); setFilePath(file.name); };
     reader.readAsText(file);
   };
   const onDrop = (e: React.DragEvent) => {
@@ -231,13 +207,29 @@ export default function JsonTreeApplet() {
 
   const stats = error ? null : jsonStats(data);
   const themeAttr = dark ? 'dark' : 'light';
+  const modelButton = staff && (
+    <>
+      <button className="jt-btn" onClick={openPicker} aria-expanded={picking} title="Show a model's JSON definition beside a record's values">
+        Model{model ? `: ${model}` : '...'}
+      </button>
+      {listError && <span className="jt-toolbar-error" role="alert">{listError}</span>}
+    </>
+  );
+  const modelList = staff && picking && modelNames && (
+    <div className="jt-model-picker">
+      <ModelPicker names={modelNames} current={model ?? undefined} onClose={() => setPicking(false)}
+        onPick={(name) => show(`/json-tree?model=${encodeURIComponent(name)}`)} />
+    </div>
+  );
 
   return (
     <div className="jt-root" data-jt-theme={themeAttr}>
       {/* Header */}
       <header className="jt-header">
         <h1><span>JSON</span> Tree</h1>
-        {filePath ? (
+        {model ? (
+          <span className="jt-header-sub">A model's definition beside a record's values — read only</span>
+        ) : filePath ? (
           <span className="jt-header-file">{filePath}</span>
         ) : (
           <span className="jt-header-sub">{staff
@@ -245,7 +237,7 @@ export default function JsonTreeApplet() {
             : 'Paste, explore, edit, format — free, no login, what you type stays in your browser'}</span>
         )}
         <span className="jt-header-right">
-          {stats && (
+          {!model && stats && (
             <span className="jt-stats">
               {stats.keys} keys · depth {stats.depth} · {stats.arrays} arrays · {stats.size}
             </span>
@@ -256,7 +248,14 @@ export default function JsonTreeApplet() {
         </span>
       </header>
 
+      {model && (
+        <JsonModelView model={model} id={id} modelButton={modelButton} modelList={modelList}
+          onFound={(record) => address(recordAddress(record))} onPick={(record) => show(recordAddress(record))}
+          onLeave={() => show('/json-tree')} />
+      )}
+
       {/* Toolbar */}
+      {!model && <>
       <div className="jt-toolbar">
         <button className="jt-btn jt-btn--primary" onClick={doFormat}>Format</button>
         <button className="jt-btn" onClick={doMinify}>Minify</button>
@@ -268,35 +267,11 @@ export default function JsonTreeApplet() {
         <button className="jt-btn" onClick={doSample}>Sample</button>
         <span className="jt-toolbar-divider" />
         <button className="jt-btn" onClick={doSave} title="Save as .json file">Save</button>
-        {staff && (
-          <>
-            <span className="jt-toolbar-divider" />
-            <button className="jt-btn" onClick={openPicker} aria-expanded={picking} title="Show a model's JSON fields as WebClerk defines them">
-              Model{model ? `: ${model.model}` : '...'}
-            </button>
-            {model && (['example', 'schema'] as const).map((v) => (
-              <button key={v} className={`jt-btn ${view === v ? 'jt-btn--primary' : ''}`} aria-pressed={view === v}
-                title={v === 'example' ? 'A blank record of defaults, to copy and edit' : 'The types and descriptions'}
-                onClick={() => showModel(model, v)}>
-                {v === 'example' ? 'Example' : 'Schema'}
-              </button>
-            ))}
-            {model && model.undefined.length > 0 && (
-              <span className="jt-toolbar-msg">No definition: {model.undefined.join(', ')}</span>
-            )}
-            {model && model.withheld > 0 && (
-              <span className="jt-toolbar-msg">Left out, your role does not view them: {model.withheld}</span>
-            )}
-            {modelError && <span className="jt-toolbar-error" role="alert">{modelError}</span>}
-          </>
-        )}
+        {staff && <span className="jt-toolbar-divider" />}
+        {modelButton}
         {error && <span className="jt-toolbar-error">{error}</span>}
       </div>
-      {staff && picking && modelNames && (
-        <div className="jt-model-picker">
-          <ModelPicker names={modelNames} current={model?.model} onPick={chooseModel} onClose={() => setPicking(false)} />
-        </div>
-      )}
+      {modelList}
 
       {/* Drop zone */}
       <input ref={fileInputRef} type="file" accept=".json,.txt" style={{ display: 'none' }} onChange={onFileInput} />
@@ -353,12 +328,15 @@ export default function JsonTreeApplet() {
         </div>
       </div>
 
+      </>}
+
       {/* Footer */}
       <div className="jt-footer">
         <span>webclerk.com/json-tree — free, open source, bottom-up</span>
         <span>
-          All processing happens in your browser. What you type or load here is not sent to any server.
-          {staff && ' Choosing a model reads its definition from WebClerk; nothing in the editor goes with the request.'}
+          {model
+            ? 'The definition and the record are read from WebClerk. Nothing on this page is saved to it.'
+            : 'All processing happens in your browser. What you type or load here is not sent to any server.'}
         </span>
       </div>
     </div>

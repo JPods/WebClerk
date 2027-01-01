@@ -7,7 +7,7 @@ vi.mock('@/api/wcapi', async (real) => ({ ...(await real<object>()), ...api }));
 import { JsonSchemaTree, shapeOf } from './JsonSchemaTree';
 
 const FOUND = {
-  model: 'order', label: 'Order', app: 'transactions', example: {}, undefined: ['events'], withheld: 2,
+  model: 'order', label: 'Order', example: {}, undefined: ['events'], withheld: 2,
   columns: [{ name: 'status', type: 'CharField', description: 'Where it stands' }],
   schema: { refs: { type: 'object', properties: { links: { $ref: '#/$defs/Links' } },
     $defs: { Links: { type: 'object', description: 'Who it is for', properties: {

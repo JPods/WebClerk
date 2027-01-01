@@ -42,6 +42,8 @@ export interface WidgetProps {
   valueField?: 'id' | 'ida';
   /** 'list': the model's records are picked from a select, never searched (terms). */
   pick?: 'list' | 'search';
+  /** Lookup: false where nothing may be made from it; no "+ Add" is offered. */
+  mayAdd?: boolean;
   /** Display field — for lookup widgets */
   displayField?: string;
   /** Geo: the paired latitude/longitude field */

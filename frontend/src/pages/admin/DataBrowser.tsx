@@ -751,7 +751,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
             <span style={{ fontSize: 13, fontWeight: 600 }}>JSON Envelope Schema — {db.modelLabel}</span>
             <div style={{ display: 'flex', gap: 8 }}>
-              <a href="/json-schema" target="_blank" rel="noopener" style={{ fontSize: 11, color: '#2563eb', textDecoration: 'none' }}>Print Reference ↗</a>
+              <a href={`/json-tree?model=${encodeURIComponent(db.selectedModel)}`} target="_blank" rel="noopener" className="jst-link" title="This model's definition beside a record's values">Beside a record ↗</a>
               <button className="db-btn" onClick={() => setShowSchemaTree(false)} style={{ fontSize: 11 }}>✕ Close</button>
             </div>
           </div>

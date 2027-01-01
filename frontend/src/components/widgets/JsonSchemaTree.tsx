@@ -1,12 +1,12 @@
 /**
  * JsonSchemaTree — a model's fields, and its JSON fields leaf by leaf, with click-to-copy dot-paths.
- *   1. Inline popup (shift-click model name in DataBrowser)
- *   2. Printable reference (/json-schema)
+ * The databrowser shows it on a shift-click of the model name.
  *
  * The shapes are the server's: its Pydantic classes, as Pydantic writes them (GET /wcapi/_model_json/).
  */
-import React, { useEffect, useState } from 'react';
-import { getModelJson, refusedFrom, type JsonSchema, type ModelJson } from '@/api/wcapi';
+import React, { useState } from 'react';
+import type { JsonSchema } from '@/api/wcapi';
+import { useModelJson } from '@/hooks/useModelJson';
 import './JsonSchemaTree.css';
 
 type Defs = Record<string, JsonSchema>;
@@ -73,21 +73,22 @@ const SchemaNode: React.FC<{ name: string; path: string; node: JsonSchema; defs:
     );
   };
 
-/** One model's tree, from its definition. */
-export const ModelJsonTree: React.FC<{ found: ModelJson; printMode?: boolean }> = ({ found, printMode = false }) => {
+/** One model's tree, read from the server by its name. */
+export const JsonSchemaTree: React.FC<{ modelName: string }> = ({ modelName }) => {
+  const { found, error } = useModelJson(modelName);
   const [copied, setCopied] = useState('');
   const copy = (path: string) => {
     navigator.clipboard?.writeText(path);
     setCopied(path);
     setTimeout(() => setCopied(''), 1500);
   };
+  if (error) return <div className="jst-error" role="alert">{modelName} did not load: {error}</div>;
+  if (!found) return <div className="jst-note">Loading {modelName}...</div>;
   return (
-    <div className={printMode ? 'jst' : 'jst jst--inline'}>
+    <div className="jst">
       <div className="jst-title">{found.label}</div>
-      <div className="jst-note">
-        {printMode ? 'Field paths — use these in field references.' : 'Click a leaf to copy its path.'}
-      </div>
-      {copied && !printMode && <div className="jst-copied">Copied: {copied}</div>}
+      <div className="jst-note">Click a leaf to copy its path.</div>
+      {copied && <div className="jst-copied">Copied: {copied}</div>}
       <Branch name="columns" startOpen>
         {() => found.columns.map((c) => <Leaf key={c.name} name={c.name} path={c.name} type={c.type} description={c.description} onCopy={copy} />)}
       </Branch>
@@ -100,20 +101,4 @@ export const ModelJsonTree: React.FC<{ found: ModelJson; printMode?: boolean }> 
       ))}
     </div>
   );
-};
-
-/** One model's tree, read from the server by its name. */
-export const JsonSchemaTree: React.FC<{ modelName: string }> = ({ modelName }) => {
-  const [answer, setAnswer] = useState<{ of: string; found?: ModelJson; error?: string } | null>(null);
-  useEffect(() => {
-    let current = true;
-    getModelJson(modelName).then(
-      (found) => { if (current) setAnswer({ of: modelName, found }); },
-      (e) => { if (current) setAnswer({ of: modelName, error: refusedFrom(e).message }); });
-    return () => { current = false; };
-  }, [modelName]);
-
-  if (answer?.of !== modelName) return <div className="jst-note">Loading {modelName}...</div>;
-  if (!answer.found) return <div className="jst-error" role="alert">{modelName} did not load: {answer.error}</div>;
-  return <ModelJsonTree found={answer.found} />;
 };

@@ -8,7 +8,7 @@
  */
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import type { WidgetProps } from "./types";
-import { getRecord, getRecords } from "@/api/wcapi";
+import { getRecord, getRecords, refusedFrom } from "@/api/wcapi";
 import { makeIn } from "@/services/madeIn";
 import { ORGS, useAddOrg } from "@/hooks/useAddOrg";
 import { useMayView } from "@/context/PermissionsContext";
@@ -26,7 +26,7 @@ export const nameOf = (rec: any, display?: string): string =>
   || asText(rec?.display_name) || asText(rec?.attention) || asText(rec?.name) || asText(rec?.company)
   || asText(rec?.email) || asText(rec?.ida) || (rec?.id ? `#${rec.id}` : "");   // a document is its ida; its company snapshot comes after
 
-export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, disabled, model = "", valueField = "id", displayField, pick, className, mode }) => {
+export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, disabled, model = "", valueField = "id", displayField, pick, mayAdd = true, className, mode }) => {
   const shown = (rec: any) => nameOf(rec, displayField);
   const [query, setQuery] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -34,6 +34,7 @@ export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, 
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [addError, setAddError] = useState("");
+  const [searchError, setSearchError] = useState("");
   const addOrg = useAddOrg();
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -65,9 +66,9 @@ export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, 
 
   const doSearch = useCallback((q: string) => {
     if (q.length < 2) { setResults([]); return; }
-    setLoading(true);
+    setLoading(true); setSearchError("");
     getRecords(model, { keyword: q, limit: 10 }).then((res: any) => { setResults(res?.results || []); setOpen(true); })
-      .catch(() => setResults([])).finally(() => setLoading(false));
+      .catch((err) => { setResults([]); setSearchError(refusedFrom(err).message); setOpen(true); }).finally(() => setLoading(false));
   }, [model]);
 
   const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -125,8 +126,8 @@ export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, 
               {r.email && <span className="db-lookup-hint">{r.email}</span>}
             </div>
           ))}
-          {results.length === 0 && <div className="db-lookup-empty">No matches</div>}
-          <div className="db-lookup-add" onClick={handleAddNew}>+ Add "{query}"</div>
+          {results.length === 0 && <div className="db-lookup-empty">{searchError ? `The search failed: ${searchError}` : "No matches"}</div>}
+          {mayAdd && <div className="db-lookup-add" onClick={handleAddNew}>+ Add "{query}"</div>}
           {addError && <div className="db-lookup-empty" data-wc="lookup-add-refused">Could not add: {addError}</div>}
         </div>
       )}

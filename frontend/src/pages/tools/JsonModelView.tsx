@@ -1,0 +1,159 @@
+/**
+ * JsonModelView — a model's JSON definition on the left, a record's values on the right, in the same order (Bill,
+ * 2027-01-01: "choose a model and display it in the left-side and a record value on the right side. No saving.").
+ *
+ * Read only. The record comes through the ordinary GET, so the login's role decides what it holds; its values live in
+ * this component alone and go with it.
+ */
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { getRecord, getRecords, refusedFrom, type JsonSchema, type ModelJson } from '@/api/wcapi';
+import { shapeOf } from '@/components/widgets/JsonSchemaTree';
+import { JsonTree } from '@/components/widgets/JsonTreeWidget';
+import { LookupWidget, nameOf } from '@/components/widgets/LookupWidget';
+import { useModelJson } from '@/hooks/useModelJson';
+import '@/components/fields/fields.css';
+
+type Values = Record<string, unknown>;
+
+/** The record's JSON fields with their keys in the definition's order, at every level; then what the definition does
+ *  not name, whose paths are `extra`. */
+export function inDefinedOrder(record: Values, found: ModelJson): { values: Values; extra: string[] } {
+  const extra = new Set<string>();
+  const order = (value: unknown, node: JsonSchema, defs: Record<string, JsonSchema>, path: string): unknown => {
+    const shape = shapeOf(node, defs);
+    const named = Object.keys(shape.children);
+    const one = (v: unknown): unknown => {
+      if (Array.isArray(v)) return v.map(one);
+      if (!named.length || v === null || typeof v !== 'object') return v;
+      const own = v as Values;
+      const unnamed = Object.keys(own).filter((k) => !(k in shape.children));
+      unnamed.forEach((k) => extra.add(`${path}.${k}`));
+      return Object.fromEntries([
+        ...named.filter((k) => k in own).map((k) => [k, order(own[k], shape.children[k], shape.defs, `${path}.${k}`)]),
+        ...unnamed.map((k) => [k, own[k]]),
+      ]);
+    };
+    return one(value);
+  };
+  const values = Object.fromEntries([
+    ...Object.entries(found.schema).filter(([k]) => k in record).map(([k, node]) => [k, order(record[k], node, node.$defs || {}, k)]),
+    ...found.undefined.filter((k) => k in record).map((k) => [k, record[k]]),
+  ]);
+  return { values, extra: [...extra] };
+}
+
+const THEME = {
+  text: 'var(--jt-text)', textMuted: 'var(--jt-text-muted)', border: 'var(--jt-border)',
+  surfaceAlt: 'var(--jt-surface-alt)', inputBg: 'var(--jt-input-bg)',
+};
+
+/** One side: its name, a Copy of all of it, and the tree, which only opens and closes. */
+function Side({ title, note, data, children }: { title: string; note?: string; data?: Values; children?: ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    navigator.clipboard.writeText(JSON.stringify(data, null, 2));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <section className="jt-side" aria-label={title}>
+      <div className="jt-pane-label jt-side-label">
+        <span>{title}</span>
+        {data && <button className="jt-btn" onClick={copy}>{copied ? 'Copied!' : 'Copy'}</button>}
+      </div>
+      {note && <div className="jt-side-note">{note}</div>}
+      <div className="jt-tree-body">
+        {data ? <JsonTree data={data} readOnly defaultExpanded maxDepth={40} maxHeight="none" theme={THEME} /> : children}
+      </div>
+    </section>
+  );
+}
+
+interface Props {
+  model: string;
+  /** The record the address names; null for the newest. */
+  id: string | null;
+  modelButton: ReactNode;
+  modelList: ReactNode;
+  /** The newest record, shown because the address named none. */
+  onFound: (id: number) => void;
+  onPick: (id: number) => void;
+  onLeave: () => void;
+}
+
+interface Read { of: string; record?: Values; none?: boolean; error?: string }
+
+export function JsonModelView({ model, id, modelButton, modelList, onFound, onPick, onLeave }: Props) {
+  const { found, error } = useModelJson(model);
+  const [view, setView] = useState<'example' | 'schema'>('example');
+  const [read, setRead] = useState<Read>({ of: '' });
+  const shown = useRef('');                         // the newest record, already read when the address takes its id
+  const tell = useRef(onFound);
+  useEffect(() => { tell.current = onFound; });
+
+  useEffect(() => {
+    if (id && shown.current === `${model}/${id}`) return;
+    let current = true;
+    const answer = (said: Omit<Read, 'of'>) => { if (current) setRead({ of: model, ...said }); };
+    const readIt = async () => {
+      if (id && !/^\d+$/.test(id)) { answer({ error: `"${id}" is not a record's id.` }); return; }
+      try {
+        const wanted = id ?? ((await getRecords(model, { ordering: '-id', limit: 1 })) as { results?: { id: number }[] }).results?.[0]?.id;
+        if (wanted === undefined) { answer({ none: true }); return; }
+        const { record } = await getRecord(model, Number(wanted)) as { record: Values };
+        if (!current) return;
+        shown.current = `${model}/${wanted}`;
+        answer({ record });
+        if (!id) tell.current(Number(wanted));
+      } catch (e) {
+        answer({ error: refusedFrom(e).message });
+      }
+    };
+    shown.current = '';
+    setRead({ of: '' });
+    void readIt();
+    return () => { current = false; };
+  }, [model, id]);
+
+  const { record, none, error: refused } = read.of === model ? read : {} as Read;
+  const ordered = record && found ? inDefinedOrder(record, found) : null;
+  const left = [
+    found?.undefined.length && `No definition: ${found.undefined.join(', ')}`,
+    found?.withheld && `Left out, your role does not view them: ${found.withheld}`,
+  ].filter(Boolean).join(' · ');
+
+  return (
+    <>
+      <div className="jt-toolbar">
+        {modelButton}
+        <div className="jt-record-lookup">
+          <LookupWidget key={model} name="record" model={model} value={record ?? null} mayAdd={false} className="jt-record-input"
+            onChange={(picked) => { if (picked) onPick(Number(picked)); }} />
+        </div>
+        <span className="jt-toolbar-divider" />
+        {(['example', 'schema'] as const).map((v) => (
+          <button key={v} className={`jt-btn ${view === v ? 'jt-btn--primary' : ''}`} aria-pressed={view === v}
+            title={v === 'example' ? 'A blank record of defaults' : 'The types and descriptions'} onClick={() => setView(v)}>
+            {v === 'example' ? 'Example' : 'Schema'}
+          </button>
+        ))}
+        <span className="jt-toolbar-divider" />
+        <button className="jt-btn" onClick={onLeave} title="Back to the editor, with what was in it">No model</button>
+      </div>
+      {modelList}
+      <div className="jt-split">
+        <Side key={`${model}/${view}`} title={`${model} — ${view}`} note={left || undefined} data={found?.[view]}>
+          {error ? <div className="jt-tree-empty" role="alert">{model} did not load: {error}</div> : <div className="jt-tree-empty">Loading...</div>}
+        </Side>
+        <Side key={`record/${model}/${record?.id}`} data={ordered?.values}
+          title={record ? `Record ${nameOf(record)} (id ${record.id})` : 'Record'}
+          note={ordered?.extra.length ? `Not in the definition: ${ordered.extra.join(', ')}` : undefined}>
+          {refused ? <div className="jt-tree-empty" role="alert">The record did not load: {refused}</div>
+            : none ? <div className="jt-tree-empty">There are no {model} records.</div>
+            : record && error ? <div className="jt-tree-empty">Its values are shown in the definition's order, which did not load.</div>
+            : <div className="jt-tree-empty">Loading...</div>}
+        </Side>
+      </div>
+    </>
+  );
+}
