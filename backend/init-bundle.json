@@ -44971,12 +44971,12 @@
                           "label": ".on_hand"
                         },
                         {
-                          "field": "quantity.on_order",
-                          "label": ".on_order"
+                          "field": "quantity.on_po",
+                          "label": ".on_po"
                         },
                         {
-                          "field": "quantity.committed",
-                          "label": ".committed"
+                          "field": "quantity.on_so",
+                          "label": ".on_so"
                         },
                         {
                           "field": "margin_pct",

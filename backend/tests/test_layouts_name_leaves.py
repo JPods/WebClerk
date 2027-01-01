@@ -120,3 +120,19 @@ def test_a_packaged_layout_labels_a_field_with_its_own_name(name):
     layouts = [s['config'].get('layout') for s in json.loads((BACKEND / name).read_text())['settings']
                if s.get('purpose') == 'wc:model']
     assert len(layouts) > 50 and _synonyms(layouts, []) == []
+
+
+@pytest.mark.parametrize('name', ('layouts.json', *BUNDLES))
+def test_the_item_form_names_the_stock_figures_the_system_writes(name):
+    """Its boxes .on_order and .committed were always empty: no code writes those names. What is on purchase orders and
+    on sales orders is quantity.on_po and quantity.on_so (live test 2027-01-01)."""
+    import json
+    from tests.shipped_reports import BACKEND
+    from apps.products.models.item import QUANTITY_CANONICAL_KEYS
+    layout = designed()['item']
+    if name != 'layouts.json':
+        layout = next(s['config']['layout'] for s in json.loads((BACKEND / name).read_text())['settings']
+                      if s.get('purpose') == 'wc:model' and s['parent_model'] == 'item')
+    figures = [f.split('.', 1)[1] for f in _fields(layout['form'], set()) if f.startswith('quantity.')]
+    assert {'on_hand', 'on_po', 'on_so'} <= set(figures)
+    assert set(figures) <= QUANTITY_CANONICAL_KEYS

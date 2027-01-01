@@ -42,7 +42,7 @@ interface ItemDetail {
   status?: string;
   price?: { retail?: number | string; wholesale?: number | string };
   cost?: { standard?: number | string; last?: number | string };
-  quantity?: { on_hand?: number | string; on_order?: number | string; committed?: number | string };
+  quantity?: { on_hand?: number | string; on_po?: number | string; on_so?: number | string };
   margin_pct?: number | string;
   /** Supplier documents: links to the supplier's files, never copies (Bill, 2026-11-29). */
   metadata?: { documents?: SupplierDocument[] };
@@ -269,8 +269,8 @@ const ItemCard: React.FC<ItemCardProps> = ({ ida, anchorRect, onClose }) => {
           <div style={{ padding: '8px 12px' }}>
             <div style={{ fontWeight: 600, fontSize: 10, textTransform: 'uppercase', color: 'var(--wc-text-muted, #6c757d)', marginBottom: 4 }}>inventory</div>
             <Row label=".on_hand" value={fmtQty(item.quantity?.on_hand)} mono />
-            <Row label=".on_order" value={fmtQty(item.quantity?.on_order)} mono />
-            <Row label=".committed" value={fmtQty(item.quantity?.committed)} mono />
+            <Row label=".on_po" value={fmtQty(item.quantity?.on_po)} mono />
+            <Row label=".on_so" value={fmtQty(item.quantity?.on_so)} mono />
           </div>
         </div>
       )}
