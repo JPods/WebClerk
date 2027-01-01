@@ -23,7 +23,6 @@ import { useDataBrowser, numId, toFieldNames, type FieldSpec } from '../../hooks
 import { getDetailViewPref, isStaffUser, type DetailViewPref } from '../../layout/MacTopBar';
 import JsonEnvelopePanel from '../../components/common/JsonEnvelopePanel';
 import FieldOrderDialog from '../../components/common/FieldOrderDialog';
-import RelatedDialog from '../../components/common/RelatedDialog';
 import ReportsDialog, { type ReportRecord } from '../../components/common/ReportsDialog';
 import { selectCompanyInfo } from '../../store/slices/companySlice';
 import MarkdownEditor, { type FieldPath } from '../../components/common/MarkdownEditor';
@@ -288,7 +287,6 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   const [saveLayoutName, setSaveLayoutName] = useState('');
   const [showLayoutDialog, setShowLayoutDialog] = useState<'list' | 'detail' | null>(null);
   const [pairedViewName, setPairedViewName] = useState<string | null>(null);
-  const [showRelatedDialog, setShowRelatedDialog] = useState<'list' | 'detail' | null>(null);
   const [showReportsDialog, setShowReportsDialog] = useState<'list' | 'detail' | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [showDedup, setShowDedup] = useState(false);
@@ -895,7 +893,6 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
             <option value="__save_new__">Save As New...</option>
             <option value="__reset__">Reset to Default</option>
           </select>
-          <Btn small variant="ghost" onClick={() => setShowRelatedDialog('list')}>Related</Btn>
           <span className="db-separator">|</span>
           <Btn small variant="ghost" onClick={() => setShowReassignDialog(true)}>
             Reassign{db.selectedRowIds.size > 0 ? ` (${db.selectedRowIds.size})` : ''}
@@ -1269,16 +1266,6 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
           );
         })()}
       </div>
-
-      {/* Related dialog */}
-      <RelatedDialog
-        open={showRelatedDialog !== null}
-        model={db.selectedModel}
-        selectedRecord={showRelatedDialog === 'detail' ? db.selectedRecord : null}
-        selectedRowIds={db.selectedRowIds}
-        fontSize={baseFontSize}
-        onClose={() => setShowRelatedDialog(null)}
-      />
 
       {/* Reports dialog */}
       <ReportsDialog

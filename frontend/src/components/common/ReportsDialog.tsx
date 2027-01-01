@@ -78,6 +78,10 @@ interface Props {
   canCreateReports?: boolean;
 }
 
+/** A screen Report that holds a form's rows and names no screen. */
+const isFormLayout = (r: ReportRecord) =>
+  r.output_type === 'screen' && Array.isArray(r.config?.rows) && !r.config?.screen_url;
+
 // ---------------------------------------------------------------------------
 // Output type display
 // ---------------------------------------------------------------------------
@@ -280,8 +284,10 @@ const ReportsDialog: React.FC<Props> = ({
   // was never a route, and the fallback below would run them as print reports.
   // An export that acts on the selected records by an action of its own (Inventory Adjustment List, Q847) does
   // exist and is offered: hidden with the rest, it could not be run where several items are chosen.
-  const filteredReports = reports.filter((r) => (r.output_type || '').toLowerCase() !== 'export'
-    || actsOnSelection(r.config?.action));
+  // A record form's layout (Invoice Form, Order Form, ...) is no report and has no screen to open: the form is the
+  // record's own page. The record stays, for the forms and cards that read their layout from it.
+  const filteredReports = reports.filter((r) => ((r.output_type || '').toLowerCase() !== 'export'
+    || actsOnSelection(r.config?.action)) && !isFormLayout(r));
 
   // Scroll selected row into view
   useEffect(() => {

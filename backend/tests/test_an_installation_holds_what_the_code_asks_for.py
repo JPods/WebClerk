@@ -27,7 +27,7 @@ MAY_BE_ABSENT = {
     'wc:list_column_config': OLD_NAME, 'wc:schema_map': OLD_NAME,
     'wc:keywords': OLD_NAME,
     'wc:hook_points': 'no hook is allowed until the installation names its points',
-    'wc:model_related': 'the dialog shows no related screens',
+    'wc:model_related': 'in the list of what a rep reads only; no screen asks for it',
     'wc:page_help': 'the help dialog shows the help of the field',
     'wc:qa_counters': MADE_WHEN_USED, 'wc:qa_questions': 'in the list of purposes only', 'wc:test_parade': MADE_WHEN_USED,
     'athena-manifest': 'made by athena_sign; the check is skipped without it',

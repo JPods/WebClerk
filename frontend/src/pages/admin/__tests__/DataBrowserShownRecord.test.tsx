@@ -14,7 +14,6 @@ vi.mock('@/hooks/useReportShortcuts', () => ({ useReportShortcuts: () => {} }));
 vi.mock('@/api/wcapi', async (original) => ({ ...(await original() as object), getRecords: async () => ({ results: [] }), deleteRecord: h.deleteRecord }));
 vi.mock('@/components/common/DataGrid', () => ({ default: () => null }));
 vi.mock('@/components/common/FieldOrderDialog', () => ({ default: () => null }));
-vi.mock('@/components/common/RelatedDialog', () => ({ default: () => null }));
 vi.mock('@/components/common/ReportsDialog', () => ({ default: (p: any) => { h.reports = p; return null; } }));
 vi.mock('../TouchBar', () => ({ TouchBar: () => null, TOUCH_MODELS: new Set() }));
 vi.mock('../MatchCandidatesPanel', () => ({ MatchCandidatesPanel: () => null }));
@@ -259,4 +258,12 @@ it.each([[true, [[['invoice', [169]]], 1]], [false, [[], 0]]])('emailing the ope
   await waitFor(() => expect(h.saved).toEqual(['edits of invoice 169']));
   await new Promise((r) => setTimeout(r, 0));
   expect(h.email.mock.calls).toEqual(sent);
+});
+
+it('offers no Related button: a record shows its related records as panels', async () => {
+  h.db = list('invoice', 212);
+  render(<DataBrowser />);
+  await screen.findByText('form of invoice 212');
+  expect(screen.getByText('Reassign')).toBeTruthy();
+  expect(screen.queryByText('Related')).toBeNull();
 });
