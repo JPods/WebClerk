@@ -278,6 +278,26 @@ describe('useRecordForm', () => {
     expect(api.saveRecord).toHaveBeenLastCalledWith('contact', { id: 26, version: 1, name_first: 'Cy', attention: 'Cy' });
   });
 
+  // Workflow beside a list, and To Invoice anywhere, worked from the stored figures (live test 2027-01-01).
+  it('saveEdits, as a command asks for it: saves what is typed, stays open, and says when nothing is left unsaved', async () => {
+    const lines = [{ id: 1, line_number: 1, quantity: { active: 2, staged: 2, remaining: 2 } }];
+    api.getRecord.mockResolvedValue({ record: { id: 157, version: 1, status: 'planned', totals: {}, lines }, may_edit: true });
+    let actions: any = {};
+    const register = (a: any) => { actions = a; };
+    const { result } = renderHook(() => useRecordForm({ modelName: 'order', recordId: 157, layout: orderLayout, autoEdit: true, onRegisterActions: register }));
+    await waitFor(() => expect(result.current.isEditing).toBe(true));
+    await act(async () => { expect(await actions.saveEdits()).toBe(true); });
+    expect(api.saveTransactionWithLines).not.toHaveBeenCalled();             // nothing typed, nothing sent
+    act(() => { expect(actions.enter('lines[0].quantity.active', 10)).toBeNull(); });
+    api.saveTransactionWithLines.mockRejectedValueOnce({ response: { data: { message: 'Not enough credit' } } });
+    await act(async () => { expect(await actions.saveEdits()).toBe(false); });
+    expect(toasts[toasts.length - 1]?.message).toBe('Save failed: Not enough credit');
+    expect(result.current.editData.lines[0].quantity.active).toBe(10);       // still on the screen
+    await act(async () => { expect(await actions.saveEdits()).toBe(true); });
+    expect(api.saveTransactionWithLines.mock.calls[1][1].lines[0]).toMatchObject({ id: 1, quantity: { active: 10 } });
+    expect(result.current.isEditing).toBe(true);
+  });
+
   it('puts the lines back on Discard: a changed one, a removed one and a new one', async () => {
     const lines = [1, 2].map((id) => ({ id, line_number: id, quantity: { active: 1, staged: 1, remaining: 1 } }));
     api.getRecord.mockResolvedValue({ record: { id: 27, version: 1, status: 'planned', totals: {}, lines }, may_edit: true });

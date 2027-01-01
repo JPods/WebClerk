@@ -97,7 +97,7 @@ describe('the list pane says what the server refused', () => {
     api.saveRecord.mockRejectedValue(refusal);
     const hook = await browserWithRow5();
     act(() => { hook.result.current.updateField('status', 'void'); });
-    await act(async () => { await hook.result.current.handleSaveRecord(); });
+    await act(async () => { expect(await hook.result.current.handleSaveRecord()).toBe(false); });
     expect(api.saveRecord).toHaveBeenCalledTimes(1);
     expect(toasts()).toEqual([{ message: `Save failed: ${SENTENCE}`, type: 'error' }]);
     expect(hook.result.current.isDirty).toBe(true);

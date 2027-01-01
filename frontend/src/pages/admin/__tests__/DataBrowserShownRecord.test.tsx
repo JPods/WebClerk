@@ -4,9 +4,9 @@ import { useEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const h = vi.hoisted(() => ({ db: {} as any, saved: [] as string[], discarded: [] as string[], deleteRecord: vi.fn(), deletes: (() => true) as (model: string) => boolean, reports: {} as any, made: {} as any }));
+const h = vi.hoisted(() => ({ db: {} as any, saved: [] as string[], discarded: [] as string[], deleteRecord: vi.fn(), deletes: (() => true) as (model: string) => boolean, reports: {} as any, made: {} as any, workflow: {} as any, taken: true, staff: false, refreshed: [] as string[], email: vi.fn() }));
 vi.mock('react-redux', async (original) => ({ ...(await original() as object), useDispatch: () => vi.fn() }));
-vi.mock('@/store/hooks', () => ({ useAppSelector: (f: any) => f({ auth: { isAuthenticated: true, user: { id: 1, role: 'admin' } }, company: {} }) }));
+vi.mock('@/store/hooks', () => ({ useAppSelector: (f: any) => f({ auth: { isAuthenticated: true, user: { id: 1, role: 'admin', is_staff: h.staff } }, company: {} }) }));
 vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({ hasModelAccess: (model: string, operation: string) => operation !== 'delete' || h.deletes(model) }) }));
 vi.mock('@/hooks/useDataBrowser', async (original) => ({ ...(await original() as object), useDataBrowser: () => h.db }));
 vi.mock('@/hooks/useReportShortcuts', () => ({ useReportShortcuts: () => {} }));
@@ -18,11 +18,13 @@ vi.mock('@/components/common/ReportsDialog', () => ({ default: (p: any) => { h.r
 vi.mock('../TouchBar', () => ({ TouchBar: () => null, TOUCH_MODELS: new Set() }));
 vi.mock('../MatchCandidatesPanel', () => ({ MatchCandidatesPanel: () => null }));
 vi.mock('@/components/common/WorkflowSelect', () => ({ callCommand: vi.fn(), isPublisherLogin: () => false,
-  WorkflowSelect: (p: any) => <button onClick={() => p.onComplete(h.made)}>workflow of {p.modelName} {p.record?.id}</button> }));
+  WorkflowSelect: (p: any) => { h.workflow = p; return <button onClick={() => p.onComplete(h.made)}>workflow of {p.modelName} {p.record?.id}</button>; } }));
+vi.mock('../emailDocuments', async (original) => ({ ...(await original() as object), emailDocuments: h.email }));
 vi.mock('../dbRoutes', () => {
   const Form = ({ modelName, recordId, onRegisterActions }: any) => {
     useEffect(() => {
-      onRegisterActions({ save: () => h.saved.push(`${modelName} ${recordId}`), cancel: () => h.discarded.push(`${modelName} ${recordId}`), mayEdit: true, ida: `${recordId}-ida` });
+      onRegisterActions({ save: () => h.saved.push(`${modelName} ${recordId}`), saveEdits: async () => { h.saved.push(`edits of ${modelName} ${recordId}`); return h.taken; },
+        refresh: () => h.refreshed.push(`${modelName} ${recordId}`), cancel: () => h.discarded.push(`${modelName} ${recordId}`), mayEdit: true, ida: `${recordId}-ida` });
       return () => onRegisterActions({});
     }, [modelName, recordId]); // eslint-disable-line react-hooks/exhaustive-deps
     return <p>form of {modelName} {recordId}</p>;
@@ -36,11 +38,11 @@ const list = (model: string, id: number) => ({
   selectedModel: model, modelLabel: model, modelNames: [model], selectedId: id, selectedRecord: { id, ida: `${id}-ida` }, records: [{ id }], displayRecords: [{ id }],
   selectedRowIds: new Set(), savedViews: [], listFieldSpecs: [], detailFieldSpecs: [], visibleListFields: [], visibleDetailFields: [], allFields: [],
   fieldBehaviors: {}, fieldGroups: [], specWidths: {}, colWidths: {}, totalRecords: 1, totalPages: 1, page: 0, subsetMode: 'all', searchTerm: '',
-  handleDeleteRecord: vi.fn(), discardRecordEdits: vi.fn(), fetchRecords: vi.fn(), setIsDirty: vi.fn(), setSelectedId: vi.fn(), setSelectedRecord: vi.fn(), setSelectedRowIds: vi.fn(),
+  handleDeleteRecord: vi.fn(), handleSaveRecord: vi.fn(async () => h.taken), discardRecordEdits: vi.fn(), fetchRecords: vi.fn(), setIsDirty: vi.fn(), setSelectedId: vi.fn(), setSelectedRecord: vi.fn(), setSelectedRowIds: vi.fn(),
 });
 const asked: string[] = [];
 beforeEach(() => {
-  h.deletes = () => true; asked.length = 0; h.saved.length = 0; h.discarded.length = 0; h.deleteRecord.mockReset().mockResolvedValue({});
+  h.deletes = () => true; asked.length = 0; h.saved.length = 0; h.discarded.length = 0; h.refreshed.length = 0; h.taken = true; h.staff = false; h.email.mockReset().mockResolvedValue({ sent: [{ id: 7 }], refused: [], stopped: '' }); h.deleteRecord.mockReset().mockResolvedValue({});
   vi.stubGlobal('confirm', (words: string) => { asked.push(words); return true; });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -118,4 +120,40 @@ it('Cmd+Z in the page in front leaves the edits of a list behind it', async () =
   await screen.findByText('form of customer 5611');
   fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
   expect(h.discarded).toEqual([]);
+});
+
+// Beside a list nothing typed was saved before a command, whichever it was (live test 2027-01-01).
+it.each([true, false])('Workflow beside a list saves the edits of the form shown first, and is told when they are refused (taken: %s)', async (taken) => {
+  h.db = list('order', 157); h.taken = taken;
+  render(<DataBrowser />);
+  await screen.findByText('form of order 157');
+  expect(await h.workflow.onSaveFirst()).toBe(taken);
+  expect(h.saved).toEqual(['edits of order 157']);
+  h.workflow.onRefresh();                    // and a command that rewrote the record has the form read it again
+  expect(h.refreshed).toEqual(['order 157']);
+});
+
+it('in the staff field grid, whose edits are in the list\'s record, Workflow saves those first', async () => {
+  window.history.pushState({}, '', '/db?view=detail');
+  h.db = { ...list('order', 157), isDirty: true, currentCollapsed: [], detailRowSizes: {}, validationErrors: {} };
+  h.taken = false; h.staff = true;
+  render(<DataBrowser />);
+  await screen.findByText('workflow of order 157');
+  expect(screen.queryByText('form of order 157')).toBeNull();
+  expect(await h.workflow.onSaveFirst()).toBe(false);
+  expect(h.db.handleSaveRecord).toHaveBeenCalledTimes(1);
+  window.history.pushState({}, '', '/');
+});
+
+it.each([[true, [[['invoice', [169]]], 1]], [false, [[], 0]]])('emailing the open record saves its edits first (taken: %s)', async (taken, [sent]) => {
+  h.db = list('invoice', 169); h.taken = taken;
+  vi.stubGlobal('alert', () => undefined);
+  render(<DataBrowser />);
+  await screen.findByText('form of invoice 169');
+  fireEvent.click(screen.getByTitle('Report / Print'));
+  await waitFor(() => expect(h.reports.context).toBe('detail'));
+  h.reports.onExecuteReport({ name: 'Email Invoice to Customer', config: { action: 'email_documents' } });
+  await waitFor(() => expect(h.saved).toEqual(['edits of invoice 169']));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(h.email.mock.calls).toEqual(sent);
 });

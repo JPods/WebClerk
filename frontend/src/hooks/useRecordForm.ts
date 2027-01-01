@@ -109,6 +109,10 @@ export interface SaveOptions {
 export interface RecordFormActions {
   /** True when the server took the edit. */
   save?: (opts?: SaveOptions) => Promise<boolean>;
+  /** Saves what is typed and not saved, before a command works from the stored record; true when nothing is left unsaved. */
+  saveEdits?: () => Promise<boolean>;
+  /** Reads the record again, after a command that rewrote it. */
+  refresh?: () => void;
   /** Put a value in a field, named by its path (`terms`, `lines[0].quantity.active`), as the
    *  form itself does; the person sees it, unsaved. Returns why it could not, or null. */
   enter?: (path: string, value: unknown) => string | null;
@@ -455,6 +459,14 @@ export function useRecordForm(opts: RecordFormOptions) {
     }
   }, [editData, data, saveBlocked, modelName, dispatch, fetchData, onAfterSave, preview]);
 
+  // A command works from the stored record, so what is typed is saved before it, and it does not run when that save is
+  // not taken. To Invoice and To Receipt made the document from the stored figures (live test 2027-01-01).
+  const saveEdits = useCallback(async (): Promise<boolean> => {
+    if (!hasChanges) return true;
+    if (saveBlocked) dispatch(showToast({ message: `Not saved: ${saveBlocked}`, type: 'error' }));
+    return save({ keepEditing: true });
+  }, [hasChanges, save, saveBlocked, dispatch]);
+
   // A pick is saved by itself, so a refused one is put back as the record has it; other unsaved edits stay. Left on
   // the form, it showed the new customer's number over the old one's name, and every later save sent it and was
   // refused again (live test 2026-12-31).
@@ -552,16 +564,16 @@ export function useRecordForm(opts: RecordFormOptions) {
   // Registered while mounted, forgotten on unmount: an earlier record's save must not stay in
   // the host's ref after the pane moves on (the inventory of 2026-11-05 found it could).
   useEffect(() => {
-    onRegisterActions?.({ save, cancel, addNew, enter, ...(data ? { mayEdit, ida: data.ida } : {}) });
+    onRegisterActions?.({ save, saveEdits, refresh: fetchData, cancel, addNew, enter, ...(data ? { mayEdit, ida: data.ida } : {}) });
     return () => { onRegisterActions?.({}); };
-  }, [onRegisterActions, save, cancel, addNew, enter, data, mayEdit]);
+  }, [onRegisterActions, save, saveEdits, fetchData, cancel, addNew, enter, data, mayEdit]);
   useEffect(() => { onEditStateChange?.(isEditing); }, [isEditing, onEditStateChange]);
 
   return {
     data, editData, currentData, isEditing, loading, saving, saveBlocked, hasChanges,
     editTier, canEdit, mayEdit, mayChecklist, locked, howReversed, notFoundWhy, isPendMode: editTier === 'pend', hold: hold.heldBy as HeldBy | null, forgetHold: hold.forget,
     withLines, preview, previewError,
-    fetchData, startEdit, cancel, setField, setLines, pickPartyFrom, save, addNew, setData, setEditData,
+    fetchData, startEdit, cancel, setField, setLines, pickPartyFrom, save, saveEdits, addNew, setData, setEditData,
     comm: { card: commCard, spec: commCard && communicationField(modelName, commCard.field),
             open: openCommunication, close: closeCommunication, refresh: refreshCommunications },
   };

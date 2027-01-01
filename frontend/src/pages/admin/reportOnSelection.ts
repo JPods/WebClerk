@@ -21,13 +21,16 @@ interface SelectionReport { name?: string; config?: Record<string, any> | null }
 
 export const actsOnSelection = (action: unknown): boolean => action === EMAIL_DOCUMENTS || action === ADJUSTMENT_LIST;
 
-/** Runs the report on these records. Null when the person answered no to its question.
- *  `ask`: the question for an open record, in the report's own words (Report.config.confirm). */
-export async function runOnSelection(report: SelectionReport, model: string, ids: number[], ask?: string): Promise<SelectionAnswer | null> {
+/** Runs the report on these records. Null when the person answered no to its question, or when `saveFirst` is refused.
+ *  `ask`: the question for an open record, in the report's own words (Report.config.confirm).
+ *  `saveFirst`: saves what is typed on the open record, so what is sent is what is on the screen. */
+export async function runOnSelection(report: SelectionReport, model: string, ids: number[], ask?: string,
+                                     saveFirst?: () => Promise<boolean>): Promise<SelectionAnswer | null> {
   const action = report.config?.action;
   if (action === EMAIL_DOCUMENTS) {
     if (!ids.length) return { message: `${report.name}: select the ${model}s to email first`, type: 'info', ran: false };
     if (!confirm(ask || question(model, ids.length))) return null;
+    if (saveFirst && !(await saveFirst())) return null;
     const answer = await emailDocuments(model, ids);
     return { message: answerText(model, answer), type: answer.refused.length || answer.stopped ? 'error' : 'success', ran: true };
   }
@@ -35,6 +38,7 @@ export async function runOnSelection(report: SelectionReport, model: string, ids
     if (!ids.length) return { message: `${report.name}: select the items to list first`, type: 'info', ran: false };
     const withBom = askWithBom();
     if (withBom === null) return null;
+    if (saveFirst && !(await saveFirst())) return null;
     try {
       return { message: await downloadAdjustmentList(ids, withBom), type: 'success', ran: true };
     } catch (e: any) {

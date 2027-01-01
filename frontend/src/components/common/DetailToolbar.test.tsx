@@ -72,6 +72,18 @@ describe('DetailToolbar: a report that acts on a selection is run on the open re
     ask.mockRestore();
   });
 
+  it.each([true, false])('saves what is typed before it emails, and emails nothing when that is refused (taken: %s)', async (taken) => {
+    vi.mocked(manageAction).mockReset().mockResolvedValue({ sent: [{ id: 5, ida: '1005' }], refused: [] } as any);
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const saveFirst = vi.fn(async () => { expect(manageAction).not.toHaveBeenCalled(); return taken; });
+    render(<DetailToolbar modelName="invoice" data={{ id: 5 }} isEditing onWorkflowSaveFirst={saveFirst} />);
+    fireEvent.click(screen.getByText('email'));
+    await waitFor(() => expect(saveFirst).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(manageAction).toHaveBeenCalledTimes(taken ? 1 : 0);
+    ask.mockRestore();
+  });
+
   it('sends nothing when the person answers no', async () => {
     vi.mocked(manageAction).mockReset();
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);

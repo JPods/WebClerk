@@ -29,8 +29,6 @@ interface ActionDef {
   params?: (record: any) => Record<string, unknown>;
   /** A command on this record: POST /wcapi/<model>/<id>/<command>/ with params as the body. */
   command?: string;
-  /** Unsaved edits are saved first; the command runs only when that save is taken. */
-  saveFirst?: boolean;
   /** The command rewrites this record: reload it afterwards. */
   reload?: boolean;
   /** Shown only when this holds for the record and the person signed in. */
@@ -71,7 +69,7 @@ interface UnallocatedAsk { action: ActionDef; unallocated: Record<string, number
 /** contact~delink (Bill, 2026-12-09: "users should have to be in to contact record and execute
  *  a verb that has a confirm warning"). One entry per org the contact is linked to. */
 const delinkFrom = (role: string): ActionDef => ({
-  key: `delink_${role}`, label: `Delink from ${role}`, command: 'delink', reload: true, saveFirst: true,
+  key: `delink_${role}`, label: `Delink from ${role}`, command: 'delink', reload: true,
   when: (r) => !!(r?.[role] ?? r?.[`${role}_id`]),
   confirm: `Take this contact off its ${role}? The contact stays, but it no longer appears on the ${role} `
     + `and what is made for it no longer takes that ${role}. This is not undone here: to put it back, assign `
@@ -88,7 +86,7 @@ const isOpenCorrection = (r: any): boolean => r?.category === 'correction' && r?
 export const inviteOffered = (r: any, user?: Login | null): boolean =>
   !!r?.email && isAdminLogin(user);
 const invitation: ActionDef[] = [
-  { key: 'invite', label: 'Invite to sign in', command: 'invite', saveFirst: true, reload: true, when: inviteOffered,
+  { key: 'invite', label: 'Invite to sign in', command: 'invite', reload: true, when: inviteOffered,
     confirm: 'Send this contact a one-time link to choose a password? They then sign in with the role on this '
       + 'record. If they were invited before and have not used the link, this sends a new one and the '
       + 'earlier link stops working.',
@@ -112,7 +110,7 @@ const ofAccounting = (_r: any, user?: Login | null): boolean => isAccountingLogi
  *  Lock: whoever may change the document, as the server gates it. Unlock: an admin or superuser. Each asks why;
  *  the server requires the reason and keeps it on the record. */
 const lockAndUnlock = (model: string): ActionDef[] => [
-  { key: 'lock', label: 'Lock', command: 'lock', saveFirst: true, reload: true, needs: [model, 'edit'], edits: true,
+  { key: 'lock', label: 'Lock', command: 'lock', reload: true, needs: [model, 'edit'], edits: true,
     when: (r) => r?.status !== 'locked',
     ask: { field: 'reason', words: `Why is this ${model} locked? While it is locked only comments and payments go through, `
       + 'until an admin or superuser unlocks it.' },
@@ -174,7 +172,7 @@ export function cloneDone(r: any): string {
  *  no screen offered it (walk-through defect 22, 2026-12-30). Accounting and an admin, as the server gates it as
  *  shipped (Q566); not on a journalized document, whose commission is posted. */
 const populateCommission = (model: string): ActionDef => ({
-  key: 'populate_commission', label: 'Populate Commission', command: 'populate_commission', saveFirst: true, reload: true,
+  key: 'populate_commission', label: 'Populate Commission', command: 'populate_commission', reload: true,
   when: (r, user) => !r?.dt_journaled && isAccountingLogin(user),
   confirm: `Set the commission of this ${model} from its rep? Each line takes the rep in rep_id (or the customer's) `
     + "at the rep's rate. A rate typed on a line by hand is kept.",
@@ -217,9 +215,9 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
       confirm: 'Post this order to an invoice?',
       params: () => ({}) },
     // The packing screen: packages, cartons, weights; To Invoice with a weigh-and-count check in front (Bill, 2026-12-26, Q611).
-    { key: 'pack', label: 'Pack', saveFirst: true, needs: ['invoice', 'create'], edits: true, when: (r) => !r?.dt_journaled, opens: (r) => `${PageRoutes.packing}?order=${r.id}` },
+    { key: 'pack', label: 'Pack', needs: ['invoice', 'create'], edits: true, when: (r) => !r?.dt_journaled, opens: (r) => `${PageRoutes.packing}?order=${r.id}` },
     // Hours meant for this order or its customer, applied to it (Q534); To Invoice then bills them.
-    { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', saveFirst: true, reload: true,
+    { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', reload: true,
       needs: ['time_entry', 'edit'], edits: true, when: (r) => !r?.dt_journaled },
     { key: 'to_purchase', label: 'To Purchase', command: 'to_purchase', needs: ['purchase', 'create'], edits: true,
       confirm: 'Post this order to a purchase order?',
@@ -240,16 +238,16 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'journalize', label: 'Journalize', command: 'journalize', reload: true,
       confirm: 'Post this invoice to the GL (revenue, tax, COGS) and accrue its commission? This locks the invoice.',
       params: () => ({}) },
-    { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', saveFirst: true, reload: true,
+    { key: 'add_time', label: 'Add Time', command: 'add_time', dialog: 'invoice_time', reload: true,
       when: (r) => !r?.dt_journaled },
-    { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', saveFirst: true, reload: true, when: ofAccounting,
+    { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', reload: true, when: ofAccounting,
       done: () => 'Unapplied' },
     // Its packages, on its order's packing screen: where a tracking number is corrected.
-    { key: 'packages', label: 'Packages', saveFirst: true, when: (r) => r?.parent_model === 'order' && !!r?.parent_id,
+    { key: 'packages', label: 'Packages', when: (r) => r?.parent_model === 'order' && !!r?.parent_id,
       opens: (r) => `${PageRoutes.packing}?order=${r.parent_id}` },
     // invoice~credit_memo (Bill, 2026-12-30, Q897: "yes on the invoice"): the memo keeps this invoice's prices and
     // discounts and negates its quantities. Not offered on a credit memo, which the server refuses to credit or to clone.
-    { key: 'credit_memo', label: 'Credit Memo', command: 'credit_memo', needs: ['invoice', 'create'], saveFirst: true,
+    { key: 'credit_memo', label: 'Credit Memo', command: 'credit_memo', needs: ['invoice', 'create'],
       when: (r) => !isCreditMemo(r),
       confirm: 'Make a credit memo for this invoice? It is a new invoice at status planned with the same lines at negative '
         + 'quantities, at the prices and discounts this invoice charged. Check its quantities, then release and journalize it.',
@@ -285,7 +283,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'journalize', label: 'Journalize', command: 'journalize', reload: true,
       confirm: 'Post what this receipt received (inventory) and what it owes the vendor (payable)? This locks the receipt.',
       params: () => ({}) },
-    { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', saveFirst: true, reload: true, when: ofAccounting,
+    { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', reload: true, when: ofAccounting,
       done: () => 'Unapplied' },
     ...lockAndUnlock('receipt'),
     unjournalize('receipt'),
@@ -294,15 +292,15 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'journalize', label: 'Journalize', command: 'journalize', reload: true,
       confirm: 'Post this cash to the GL? This locks the cash.', when: ofAccounting,
       params: () => ({}) },
-    { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', saveFirst: true, reload: true, when: ofAccounting,
+    { key: 'unapply', label: 'Unapply', command: 'unapply', dialog: 'unapply', reload: true, when: ofAccounting,
       done: () => 'Unapplied' },
     // A completed card payment, whole or in part (the server's own condition; Q819).
-    { key: 'refund', label: 'Refund card', command: 'refund', dialog: 'refund', saveFirst: true, reload: true,
+    { key: 'refund', label: 'Refund card', command: 'refund', dialog: 'refund', reload: true,
       when: (r, user) => isAccountingLogin(user) && !!r?.gateway_transaction_id && ['complete', 'partially-refunded'].includes(r?.status),
       done: (result) => result?.message || 'Refunded',
       isWarning: (result) => !!result?.message },
     // A refund the card processor gave no clear answer to: no other is sent until a person says (Q789).
-    { key: 'settle_refund', label: 'Settle refund', command: 'settle_refund', dialog: 'settle_refund', saveFirst: true, reload: true,
+    { key: 'settle_refund', label: 'Settle refund', command: 'settle_refund', dialog: 'settle_refund', reload: true,
       when: (r, user) => isAccountingLogin(user) && r?.status === 'refund-unknown',
       done: (result) => result?.message || 'Settled' },
     // A card charge the same, and one a crash left at processing: the invoice takes no other card payment until then.
@@ -313,7 +311,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
   ],
   // A balanced manual entry, started from an account of the chart, and its exact opposite (Q788).
   gl_account: [
-    { key: 'journal_entry', label: 'Journal entry', command: 'journal_entry', dialog: 'journal_entry', saveFirst: true, when: ofAccounting,
+    { key: 'journal_entry', label: 'Journal entry', command: 'journal_entry', dialog: 'journal_entry', when: ofAccounting,
       done: (result) => `Posted ${result?.entry}` },
   ],
   gl_journal: [
@@ -356,7 +354,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
   item: [
     // An item starts unpublished, at security_level 0, seen by production and an admin; this releases it to
     // everyone whose role reads items (item~publish; Bill, 2026-12-30, Q892: "yes"). The form shows the level read only.
-    { key: 'publish', label: 'Publish', command: 'publish', saveFirst: true, reload: true,
+    { key: 'publish', label: 'Publish', command: 'publish', reload: true,
       when: (r, user) => Number(r?.security_level) === 0 && isPublisherLogin(user),
       confirm: 'Publish this item? Until now only production and an admin see it. Published, everyone whose role '
         + 'reads items sees it, and it can be sold and bought.',
@@ -366,7 +364,7 @@ export const ACTION_CONFIGS: Record<string, ActionDef[]> = {
     { key: 'get_item_inventory_summary', label: 'Inventory Summary',
       params: (r) => ({ item_id: r.id }) },
     // Found stock with no cost comes in at 0 on live data and the admins are told (Bill, 2026-12-28, Q797).
-    { key: 'value_found', label: 'Value Found Stock', command: 'value_found', reload: true, saveFirst: true,
+    { key: 'value_found', label: 'Value Found Stock', command: 'value_found', reload: true,
       when: (_r, user) => !!user?.is_superuser || ['admin', 'accounting'].includes(user?.role ?? ''),
       ask: { field: 'unit_cost', words: 'Unit cost of the found stock of this item that is in at 0. The stock and the '
         + 'sales already made from it take this cost, and entries already posted are reversed and posted again.' } },
@@ -390,7 +388,8 @@ interface WorkflowSelectProps {
   modelName: string;
   record?: any;
   onComplete?: (result?: any) => void;
-  /** Saves unsaved edits; true when taken. Absent: nothing to save. */
+  /** Saves unsaved edits; true when nothing is left unsaved. Every command here works from the stored record, so
+   *  every one saves first, and none runs when that save is refused. Absent: a host with no edits of its own. */
   onSaveFirst?: () => Promise<boolean>;
   /** Reloads the record after a command that rewrote it. */
   onRefresh?: () => void;
@@ -492,7 +491,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     if (!action) return;
 
     if (action.dialog) {
-      if (action.saveFirst && onSaveFirst && !(await onSaveFirst())) return;
+      if (onSaveFirst && !(await onSaveFirst())) return;
       setDialogFor(action);
       return;
     }
@@ -504,7 +503,7 @@ const WorkflowSelect: React.FC<WorkflowSelectProps> = ({ modelName, record, onCo
     if (action.ask && !typed) return;
     const answered = action.yesNo
       ? { [action.yesNo.field]: action.yesNo.when(record) && confirm(action.yesNo.words) } : {};
-    if (action.saveFirst && onSaveFirst && !(await onSaveFirst())) return;
+    if (onSaveFirst && !(await onSaveFirst())) return;
     if (action.opens) { navigate(action.opens(record)); return; }
     await run(action, { ...(action.ask ? { [action.ask.field]: typed } : {}), ...answered });
   }, [actions, record, dispatch, run, onSaveFirst, navigate]);

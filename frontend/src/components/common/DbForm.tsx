@@ -276,7 +276,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
     if (!confirm("Spread this receipt's freight, duty, handling and vat over its lines by each one's method? Every line's landed is overwritten.")) return;
     setSpreading(true);
     try {
-      if (isEditing && form.hasChanges && !(await form.save({ keepEditing: true }))) return;
+      if (!(await form.saveEdits())) return;
       const result = await callCommand('receipt', data.id, 'spread', {});
       sessionStorage.setItem(spreadKey, spreadSeen);
       setSpreadDone((done) => ({ ...done, [spreadKey]: spreadSeen }));
@@ -290,10 +290,16 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
     } finally {
       setSpreading(false);
     }
-  }, [data?.id, spreading, isEditing, form, dispatch, spreadKey, spreadSeen]);
+  }, [data?.id, spreading, form, dispatch, spreadKey, spreadSeen]);
+
+  // Cash is entered against the stored balance, and the record is read again after it: what is typed is saved first.
+  const enterCash = async () => { if (await form.saveEdits()) setShowAddCash(true); };
 
   // ── Loading states ──
-  if (layoutLoading || form.loading) {
+  // Read again (after a save, or a command), the record on screen keeps its toolbar: a dialog or a question that
+  // Workflow opens after saving was lost with it. The content below it waits for the new reading.
+  const rereading = form.loading && !!layout && Number(data?.id) === Number(recordId);
+  if (layoutLoading || (form.loading && !rereading)) {
     return <div className="flex items-center justify-center py-20 text-slate-400">Loading {modelName}...</div>;
   }
   if (!layout && layoutError) {
@@ -387,7 +393,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
           onDelete={recordId ? handleDelete : undefined}
           onToggleDesign={formName ? undefined : toggleDesign}
           onWorkflowComplete={onWorkflowComplete}
-          onWorkflowSaveFirst={isEditing && form.hasChanges ? () => form.save({ keepEditing: true }) : undefined}
+          onWorkflowSaveFirst={form.saveEdits}
           onWorkflowRefresh={form.fetchData}
           // Money with some left: apply it across the customer's open invoices (one check, many), or
           // cash paid out to them across their credit memos
@@ -396,6 +402,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
         />
       )}
 
+      {rereading ? <div className="flex items-center justify-center py-20 text-slate-400">Loading {modelName}...</div> : <>
       {designMode && activeLayout && (
         <div className="px-4 pt-3">
           <DesignMode layout={activeLayout} modelName={modelName}
@@ -454,7 +461,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
                     spreadOff={spreadOff}
                     modelName={modelName}
                     lineContacts={(activeLayout?.features ?? layout?.features)?.line_contacts === true}
-                    onEnterCash={isCashIn ? () => setShowAddCash(true) : undefined}
+                    onEnterCash={isCashIn ? enterCash : undefined}
                   />
                   {/* The documents around this one, under its lines (Bill, 2026-10-25) */}
                   <RelatedTransactionsPanel modelName={modelName} record={data} onNavigate={onNavigate as any} />
@@ -535,6 +542,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
           onDone={form.fetchData}
         />
       )}
+      </>}
     </div>
     </FormattingProvider>
   );

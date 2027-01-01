@@ -334,7 +334,12 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   }, [restoring, db.selectedRecord]);
   const detailSaveRef = useRef<(() => void) | null>(null);
   const detailCancelRef = useRef<(() => void) | null>(null);
+  const detailSaveEditsRef = useRef<(() => Promise<boolean>) | null>(null);
+  const detailRefreshRef = useRef<(() => void) | null>(null);
   const detailDeleteRef = useRef<(() => void) | null>(null);
+  // What is typed in the pane is saved before a command or an email works from the stored record, as on the record's own
+  // page; true when nothing is left unsaved. Workflow beside a list saved nothing first (live test 2027-01-01).
+  const saveEdits = async () => (detailSaveEditsRef.current ? detailSaveEditsRef.current() : !db.isDirty || db.handleSaveRecord());
   // Discard, the button and Cmd+Z: the form drops its own edits; the field grid's are in the list's record. Selecting
   // the same record again, as both did, changed nothing (live test 2027-01-01).
   const inFront = useWindowInFront();
@@ -637,7 +642,9 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
       const ids = showReportsDialog === 'detail' ? (shownId ? [shownId] : [])
         : db.subsetMode === 'omit' ? [] : Array.from(db.selectedRowIds);
       setShowReportsDialog(null);
-      const said = await runOnSelection(report, showReportsDialog === 'detail' ? shownModel : db.selectedModel, ids);
+      const model = showReportsDialog === 'detail' ? shownModel : db.selectedModel;
+      const openIsSent = model === shownModel && ids.some((id) => id === shownId);
+      const said = await runOnSelection(report, model, ids, undefined, openIsSent ? saveEdits : undefined);
       if (!said) return;
       if (config.action === EMAIL_DOCUMENTS && said.ran) {
         alert(said.message);                 // one line for each document: read, then closed
@@ -940,6 +947,8 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
               <WorkflowSelect modelName={shownModel}
                               record={made ? { id: made.id } : db.selectedRecord}
                               mayEdit={detailMayEdit}
+                              onSaveFirst={saveEdits}
+                              onRefresh={() => detailRefreshRef.current?.()}
                               onComplete={(result: any) => {
                                 const target = madeDocument(result);
                                 if (target) setConverted(target);
@@ -1158,9 +1167,11 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                   onRegisterDraft={registerDraft}
                   draft={restoring && !restoring.admin && restoring.id === detailId ? restoring.draft : null}
                   onCancelInline={() => { db.setSelectedId(null); }}
-                  onRegisterActions={(actions: { save?: () => void; cancel?: () => void; addNew?: () => void; delete?: () => void; mayEdit?: boolean; ida?: string }) => {
+                  onRegisterActions={(actions: { save?: () => void; saveEdits?: () => Promise<boolean>; refresh?: () => void; cancel?: () => void; addNew?: () => void; delete?: () => void; mayEdit?: boolean; ida?: string }) => {
                     detailSaveRef.current = actions.save || null;
                     detailCancelRef.current = actions.cancel || null;
+                    detailSaveEditsRef.current = actions.saveEdits || null;
+                    detailRefreshRef.current = actions.refresh || null;
                     detailDeleteRef.current = actions.delete || null;
                     setDetailMayEdit(actions.mayEdit);
                     setDetailIda(actions.ida);

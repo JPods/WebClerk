@@ -58,7 +58,8 @@ export interface DetailToolbarProps {
   onDelete?: () => void;
   onToggleDesign?: () => void;
   onWorkflowComplete?: (result?: any) => void;
-  /** A workflow command that must follow a save (a receipt's spread) saves through this; true when taken. */
+  /** A workflow command, or a report that emails the record, saves what is typed through this first; true when
+   *  nothing is left unsaved. */
   onWorkflowSaveFirst?: () => Promise<boolean>;
   /** Reloads the record after a workflow command that rewrote it. */
   onWorkflowRefresh?: () => void;
@@ -130,7 +131,7 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
 
       // A report that acts on a selection: this record is the selection, run as a list runs it.
       if (actsOnSelection(config.action)) {
-        const said = await runOnSelection(report, modelName, [Number(rec.id)], confirmMsg);
+        const said = await runOnSelection(report, modelName, [Number(rec.id)], confirmMsg, onWorkflowSaveFirst);
         if (!said) return;
         dispatch(showToast({ message: said.message, type: said.type }));
         if (said.ran) {
@@ -140,6 +141,7 @@ const DetailToolbar: React.FC<DetailToolbarProps> = ({
         return;
       }
       if (confirmMsg && !confirm(confirmMsg)) return;
+      if (onWorkflowSaveFirst && !(await onWorkflowSaveFirst())) return;
 
       // Build params from record fields
       const paramsMap = (config.params_from_record || {}) as Record<string, string>;

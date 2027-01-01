@@ -1316,13 +1316,14 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
 
   // Save record — validate first, accumulate all errors
-  const handleSaveRecord = useCallback(async () => {
-    if (!selectedModel || !selectedRecord) return;
+  /** The field grid's Save; true when the server took it. */
+  const handleSaveRecord = useCallback(async (): Promise<boolean> => {
+    if (!selectedModel || !selectedRecord) return false;
     // Client-side validation (accumulates all errors, does not stop at first)
     const { validateRecord, hasErrors } = await import('@/utils/validateRecord');
     const errors = validateRecord(selectedRecord, fieldBehaviors, visibleDetailFields);
     setValidationErrors(errors);
-    if (hasErrors(errors)) return;
+    if (hasErrors(errors)) return false;
     try {
       await saveRecord(selectedModel, changedFields(loadedRecordRef.current, selectedRecord));
       setIsDirty(false); setValidationErrors({}); fetchRecords();
@@ -1332,11 +1333,13 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
         loadedRecordRef.current = toRec(d?.record);
         setSelectedRecord(loadedRecordRef.current);
       }
+      return true;
     } catch (e) {
       // The server's own sentence, as the form's save shows a refusal. The edit stays on screen, unsaved.
       const msg = refusalMessage(e);
       dbLog.error('handleSaveRecord:failed', { model: selectedModel, error: msg });
       dispatch(showToast({ message: `Save failed: ${msg}`, type: 'error' }));
+      return false;
     }
   }, [selectedModel, selectedRecord, fieldBehaviors, visibleDetailFields, fetchRecords, dispatch]);
 
