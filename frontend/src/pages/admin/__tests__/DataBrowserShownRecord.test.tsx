@@ -2,10 +2,11 @@
  *  new order while the toolbar named the quote and Delete asked to delete the quote (live test 2026-12-31). */
 import { useEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const h = vi.hoisted(() => ({ db: {} as any, saved: [] as string[], discarded: [] as string[], deleteRecord: vi.fn(), deletes: (() => true) as (model: string) => boolean, reports: {} as any, made: {} as any, workflow: {} as any, taken: true, staff: false, refreshed: [] as string[], email: vi.fn() }));
-vi.mock('react-redux', async (original) => ({ ...(await original() as object), useDispatch: () => vi.fn() }));
+const h = vi.hoisted(() => ({ db: {} as any, saved: [] as string[], discarded: [] as string[], deleteRecord: vi.fn(), deletes: (() => true) as (model: string) => boolean, reports: {} as any, made: {} as any, workflow: {} as any, taken: true, staff: false, refreshed: [] as string[], email: vi.fn(), dispatch: vi.fn(), draft: null as any, ensureWindow: vi.fn() }));
+vi.mock('react-redux', async (original) => ({ ...(await original() as object), useDispatch: () => h.dispatch }));
+vi.mock('@/context/WindowManagerContext', async (original) => ({ ...(await original() as object), useWindowManagerSafe: () => ({ ensureWindow: h.ensureWindow, updateWindowPath: vi.fn() }) }));
 vi.mock('@/store/hooks', () => ({ useAppSelector: (f: any) => f({ auth: { isAuthenticated: true, user: { id: 1, role: 'admin', is_staff: h.staff } }, company: {} }) }));
 vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({ hasModelAccess: (model: string, operation: string) => operation !== 'delete' || h.deletes(model) }) }));
 vi.mock('@/hooks/useDataBrowser', async (original) => ({ ...(await original() as object), useDataBrowser: () => h.db }));
@@ -21,18 +22,21 @@ vi.mock('@/components/common/WorkflowSelect', () => ({ callCommand: vi.fn(), isP
   WorkflowSelect: (p: any) => { h.workflow = p; return <button onClick={() => p.onComplete(h.made)}>workflow of {p.modelName} {p.record?.id}</button>; } }));
 vi.mock('../emailDocuments', async (original) => ({ ...(await original() as object), emailDocuments: h.email }));
 vi.mock('../dbRoutes', () => {
-  const Form = ({ modelName, recordId, onRegisterActions }: any) => {
+  const Form = ({ modelName, recordId, onRegisterActions, onRegisterDraft, draft }: any) => {
+    useEffect(() => { onRegisterDraft?.(() => h.draft); }, [onRegisterDraft]);
     useEffect(() => {
       onRegisterActions({ save: () => h.saved.push(`${modelName} ${recordId}`), saveEdits: async () => { h.saved.push(`edits of ${modelName} ${recordId}`); return h.taken; },
         refresh: () => h.refreshed.push(`${modelName} ${recordId}`), cancel: () => h.discarded.push(`${modelName} ${recordId}`), mayEdit: true, ida: `${recordId}-ida` });
       return () => onRegisterActions({});
     }, [modelName, recordId]); // eslint-disable-line react-hooks/exhaustive-deps
-    return <p>form of {modelName} {recordId}</p>;
+    return <><p>form of {modelName} {recordId}</p>{draft && <p>put back: {draft.company}</p>}</>;
   };
   return { APP_DETAIL_ROUTES: {}, FORM_FOR_ANY_MODEL: Form, APP_DETAIL_COMPONENTS: {} };
 });
 import DataBrowser from '../DataBrowser';
 import { WindowInFront } from '@/context/WindowInFrontContext';
+import { takeClosedDraft } from '@/hooks/closedDrafts';
+import { runToastAction } from '@/utils/toastActions';
 
 const list = (model: string, id: number) => ({
   selectedModel: model, modelLabel: model, modelNames: [model], selectedId: id, selectedRecord: { id, ida: `${id}-ida` }, records: [{ id }], displayRecords: [{ id }],
@@ -42,6 +46,7 @@ const list = (model: string, id: number) => ({
 });
 const asked: string[] = [];
 beforeEach(() => {
+  h.dispatch.mockReset(); h.ensureWindow.mockReset(); h.draft = null;
   h.deletes = () => true; asked.length = 0; h.saved.length = 0; h.discarded.length = 0; h.refreshed.length = 0; h.taken = true; h.staff = false; h.email.mockReset().mockResolvedValue({ sent: [{ id: 7 }], refused: [], stopped: '' }); h.deleteRecord.mockReset().mockResolvedValue({});
   vi.stubGlobal('confirm', (words: string) => { asked.push(words); return true; });
 });
@@ -112,6 +117,56 @@ it('Discard, the button or Cmd+Z, has the form shown drop its edits, and the rec
   expect(h.discarded).toEqual(['customer 5611', 'customer 5611']);
   expect(h.db.setSelectedId).not.toHaveBeenCalled();
   expect(h.db.discardRecordEdits).not.toHaveBeenCalled();
+});
+
+// One Cmd+Z dropped everything typed on the form, with no message and no way back (live test 2027-01-01).
+const offered = () => h.dispatch.mock.calls.map(([a]) => a.payload).filter((t: any) => t?.action);
+const zed = () => fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+it.each(['Cmd+Z', 'Discard'])('%s says the edits were discarded, and Undo puts them back on the form', async (way) => {
+  h.db = list('customer', 5611); h.draft = { id: 5611, ida: 'CUST-03', version: 1, company: 'typed' };
+  render(<DataBrowser />);
+  await screen.findByText('form of customer 5611');
+  if (way === 'Cmd+Z') zed(); else fireEvent.click(screen.getByTitle('Discard Changes'));
+  expect(h.discarded).toEqual(['customer 5611']);
+  expect(offered()).toMatchObject([{ message: 'Edits to customer CUST-03 were discarded', action: { label: 'Undo' } }]);
+  act(() => runToastAction(offered()[0].action.id));
+  expect(screen.getByText('put back: typed')).toBeTruthy();
+});
+
+it('Undo after the list has moved on opens the record by itself with the edits', async () => {
+  h.db = list('customer', 5611); h.draft = { id: 5611, ida: 'CUST-03', version: 1, company: 'typed' };
+  const { rerender } = render(<DataBrowser />);
+  await screen.findByText('form of customer 5611');
+  zed();
+  h.db = list('vendor', 9);
+  rerender(<DataBrowser />);
+  await screen.findByText('form of vendor 9');
+  act(() => runToastAction(offered()[0].action.id));
+  expect(h.ensureWindow).toHaveBeenCalledWith('/customer/5611', 'customer CUST-03');
+  expect(takeClosedDraft('customer', 5611)).toMatchObject({ company: 'typed' });
+  expect(screen.queryByText('put back: typed')).toBeNull();
+});
+
+it('nothing typed: nothing is said', async () => {
+  h.db = list('customer', 5611);
+  render(<DataBrowser />);
+  await screen.findByText('form of customer 5611');
+  zed();
+  expect(offered()).toEqual([]);
+});
+
+it('the staff field grid\'s edits come back too', async () => {
+  window.history.pushState({}, '', '/db?view=detail');
+  const edited = { id: 157, ida: '157-so', terms: 'typed' };
+  h.db = { ...list('order', 157), selectedRecord: edited, isDirty: true, currentCollapsed: [], detailRowSizes: {}, validationErrors: {} };
+  h.staff = true;
+  render(<DataBrowser />);
+  fireEvent.click(await screen.findByTitle('Discard Changes'));
+  expect(h.db.discardRecordEdits).toHaveBeenCalled();
+  act(() => runToastAction(offered()[0].action.id));
+  expect(h.db.setSelectedRecord).toHaveBeenCalledWith(edited);
+  expect(h.db.setIsDirty).toHaveBeenLastCalledWith(true);
+  window.history.pushState({}, '', '/');
 });
 
 it('Cmd+Z in the page in front leaves the edits of a list behind it', async () => {

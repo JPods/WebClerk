@@ -15,6 +15,9 @@ import { EMAIL_DOCUMENTS, actsOnSelection, runOnSelection } from './reportOnSele
 import { labelsOf, onSelection } from './onSelection';
 import { pickedOne, readPrintedList } from './printedList';
 import { useWindowInFront } from '@/context/WindowInFrontContext';
+import { useWindowManagerSafe } from '@/context/WindowManagerContext';
+import { stashClosedDraft } from '@/hooks/closedDrafts';
+import { registerToastAction } from '@/utils/toastActions';
 import { useDataBrowser, numId, toFieldNames, type FieldSpec } from '../../hooks/useDataBrowser';
 import { getDetailViewPref, isStaffUser, type DetailViewPref } from '../../layout/MacTopBar';
 import JsonEnvelopePanel from '../../components/common/JsonEnvelopePanel';
@@ -343,10 +346,27 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   // Discard, the button and Cmd+Z: the form drops its own edits; the field grid's are in the list's record. Selecting
   // the same record again, as both did, changed nothing (live test 2027-01-01).
   const inFront = useWindowInFront();
+  const windowManager = useWindowManagerSafe();
+  const shown = useRef({ model: shownModel, id: shownId });
+  useEffect(() => { shown.current = { model: shownModel, id: shownId }; });
   const discardEdits = () => {
+    const { model, id } = shown.current;
+    const admin = !detailCancelRef.current;
+    const draft = admin ? (db.isDirty && db.selectedRecord ? structuredClone(db.selectedRecord) as Record<string, any> : null)
+      : detailDraftRef.current?.() ?? null;
     setRestoring(null);          // edits an Undo brought back are discarded too, and do not return with the record
     if (detailCancelRef.current) { detailCancelRef.current(); db.setIsDirty(false); }
     else { db.discardRecordEdits(); }
+    if (!draft || id == null) return;
+    // One key drops everything typed on the form, so the toast offers it back (live test 2027-01-01): on the form while it
+    // still shows the record; gone from it, on the record's own page, as after a close.
+    const undo = registerToastAction(() => {
+      if (shown.current.model === model && shown.current.id === id) { setRestoring({ id: Number(id), draft, admin }); return; }
+      stashClosedDraft(model, Number(id), draft);
+      windowManager?.ensureWindow(`/${model}/${id}`, `${model} ${draft.ida || `#${id}`}`);
+    });
+    dispatch(showToast({ message: `Edits to ${model} ${draft.ida || `#${id}`} were discarded`, type: 'warning', duration: 8000,
+                         action: { id: undo, label: 'Undo' } }));
   };
 
   // ── Draggable splitter between list and detail panes ──
