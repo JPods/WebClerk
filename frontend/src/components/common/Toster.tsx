@@ -15,7 +15,8 @@ const toastColors = {
 };
 
 const Toster = () => {
-  const { message, type, open, duration, action } = useSelector((state: RootState) => state.toast);
+  const toast = useSelector((state: RootState) => state.toast);
+  const { message, type, open, duration, action } = toast;
   const dispatch = useDispatch();
   
   useEffect(() => {
@@ -25,7 +26,9 @@ const Toster = () => {
       const timer = setTimeout(() => dispatch(hideToast()), duration);
       return () => clearTimeout(timer);
     }
-  }, [open, duration, type, dispatch]);
+    // On the toast itself: a second one of the same kind and length has its full time too, not what was left of the
+    // first's (live test 2027-01-01).
+  }, [toast, open, duration, type, dispatch]);
 
   if (!open) return null;
  
