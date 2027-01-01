@@ -36,6 +36,7 @@ import {
 import { useSidebar } from "../context/SidebarContext";
 import { PageRoutes } from "@/routes/Routes";
 import { useWindowManager } from "../context/WindowManagerContext";
+import { windowHolding } from "../routes/openPages";
 import { useStartAdjustment } from "@/hooks/useStartAdjustment";
 import { getUI, setUI } from "@/utils/contactUI";
 import { useAppSelector } from "../store/hooks";
@@ -204,7 +205,7 @@ const AppSidebar: React.FC = () => {
     setIsHovered,
     toggleVisibility,
   } = useSidebar();
-  const { ensureWindow, activateWindow, activePath } = useWindowManager();
+  const { windows, ensureWindow, activateWindow, activePath } = useWindowManager();
   const startAdjustment = useStartAdjustment();
 
   // Read nav config from config.ui.navbar — portal users get a scoped model list
@@ -292,7 +293,7 @@ const AppSidebar: React.FC = () => {
   const subMenuRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const isActive = useCallback(
-    (path: string) => activePath === path,
+    (path: string) => activePath !== null && !!windowHolding([{ path: activePath }], path),
     [activePath],
   );
 
@@ -328,8 +329,10 @@ const AppSidebar: React.FC = () => {
     }
     // "Inventory Adjustment" starts one and opens it in its own form, as Add does for any record.
     if (path === ROUTE_MAP.adjust) { void startAdjustment(); return; }
-    ensureWindow(path, title);
-    activateWindow(path);
+    // A page that is one tab comes back as it was left: at the address its tab holds.
+    const held = windowHolding(windows, path)?.path ?? path;
+    ensureWindow(held, title);
+    activateWindow(held);
   };
 
   const show = isExpanded || isHovered || isMobileOpen;

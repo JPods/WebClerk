@@ -6,7 +6,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({ newRecord: vi.fn(), wcapiSave: vi.fn(), getModelNames: vi.fn(async () => ({ model_names: [] })) }));
-const windows = vi.hoisted(() => ({ ensureWindow: vi.fn(), activateWindow: vi.fn(), activePath: '/' }));
+const windows = vi.hoisted(() => ({ windows: [], ensureWindow: vi.fn(), activateWindow: vi.fn(), activePath: '/' }));
 const dispatch = vi.hoisted(() => vi.fn());
 vi.mock('@/api/wcapi', async (real) => ({ ...(await real<object>()), ...api }));
 vi.mock('../context/WindowManagerContext', () => ({ useWindowManager: () => windows }));

@@ -5,7 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 
 const { auth } = vi.hoisted(() => ({ auth: { user: { id: 1, role: 'rep' } as Record<string, unknown> } }));
 vi.mock('@/api/wcapi', async (real) => ({ ...(await real<object>()), getModelNames: vi.fn(async () => ({ model_names: [] })) }));
-vi.mock('../context/WindowManagerContext', () => ({ useWindowManager: () => ({ ensureWindow: vi.fn(), activateWindow: vi.fn(), activePath: '/' }) }));
+vi.mock('../context/WindowManagerContext', () => ({ useWindowManager: () => ({ windows: [], ensureWindow: vi.fn(), activateWindow: vi.fn(), activePath: '/' }) }));
 vi.mock('../context/SidebarContext', () => ({
   useSidebar: () => ({ isExpanded: true, isMobileOpen: false, isHovered: false, isVisible: true, setIsHovered: vi.fn(), toggleVisibility: vi.fn() }),
 }));

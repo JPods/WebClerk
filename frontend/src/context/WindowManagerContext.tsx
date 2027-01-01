@@ -1,6 +1,7 @@
 /* LastChecked: 2026-03-14 | WhereUsed: TODO(wc3-schema-audit) | WhoCreated: Unknown */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { windowHolding } from "@/routes/openPages";
 
 export type WindowEntry = {
   path: string;
@@ -71,11 +72,12 @@ export const WindowManagerProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     const openedAt = openedCounter.current++;
     setWindows((prev) => {
-      const existing = prev.find((w) => w.path === path);
+      const existing = windowHolding(prev, path);
       if (existing) {
-        if (!existing.minimized && existing.title === title) return inFrontOf(prev) === path ? prev : raised(prev, existing);
-        return raised(prev, {
+        if (existing.path === path && !existing.minimized && existing.title === title) return inFrontOf(prev) === path ? prev : raised(prev, existing);
+        return raised(prev.filter((w) => w !== existing), {
           ...existing,
+          path,
           minimized: false,
           title,
           maximized: options?.maximized ?? existing.maximized,

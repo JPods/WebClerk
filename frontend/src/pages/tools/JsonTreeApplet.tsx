@@ -10,14 +10,14 @@
  * meanwhile, and nothing on the page is written to a record.
  */
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { getModelNames, refusedFrom } from '@/api/wcapi';
 import { JsonTree } from '@/components/widgets/JsonTreeWidget';
 import { ModelPicker } from '@/components/widgets/ModelPicker';
 import { useWindowManagerSafe } from '@/context/WindowManagerContext';
 import { useWindowInFront } from '@/context/WindowInFrontContext';
 import { useWindowPath } from '@/context/WindowPathContext';
-import { inStaffApp } from '@/routes/openPages';
+import { inStaffApp, isOpenPage } from '@/routes/openPages';
 import { useAppSelector } from '@/store/hooks';
 import { getUI } from '@/utils/contactUI';
 import { JsonModelView } from './JsonModelView';
@@ -111,15 +111,22 @@ export default function JsonTreeApplet() {
   const [modelNames, setModelNames] = useState<string[] | null>(null);
   const [listError, setListError] = useState('');
 
-  /** This window's address becomes `next`. Two windows cannot hold one address: false when another has it. */
-  const address = (next: string): boolean => {
-    if (!windowPath || !windowManager || next === windowPath) return true;
-    if (windowManager.windows.some((w) => w.path === next)) return false;
+  /** This tab's address becomes `next`. It is the app's only JSON tab (openPages.windowHolding). */
+  const show = (next: string) => {
+    if (!windowPath || !windowManager || next === windowPath) return;
     windowManager.updateWindowPath(windowPath, next, 'JSON');
     if (inFront) navigate(next, { replace: true });
-    return true;
   };
-  const show = (next: string) => { if (!address(next)) windowManager?.ensureWindow(next, 'JSON'); };
+  // Back and Forward between two addresses of this page: the tab shows the one the browser went to.
+  const location = useLocation();
+  const moved = useNavigationType();
+  useEffect(() => {
+    const gone = location.pathname + location.search;
+    if (moved === 'POP' && inFront && windowPath && gone !== windowPath && isOpenPage(location.pathname)) {
+      windowManager?.updateWindowPath(windowPath, gone, 'JSON');
+    }
+  }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each move, not for each change of the tab
+
   const recordAddress = (record: number) => `/json-tree?model=${encodeURIComponent(model!)}&id=${record}`;
 
   const openPicker = async () => {
@@ -148,7 +155,7 @@ export default function JsonTreeApplet() {
       window.history.replaceState({}, '', window.location.pathname);
     }
     // The app's tab drops what was handed over too, so JSON in the side menu comes back to this tab.
-    if (jsonParam || fromParam) address('/json-tree');
+    if (jsonParam || fromParam) show('/json-tree');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Actions
@@ -250,7 +257,7 @@ export default function JsonTreeApplet() {
 
       {model && (
         <JsonModelView model={model} id={id} modelButton={modelButton} modelList={modelList}
-          onFound={(record) => address(recordAddress(record))} onPick={(record) => show(recordAddress(record))}
+          onFound={(record) => show(recordAddress(record))} onPick={(record) => show(recordAddress(record))}
           onLeave={() => show('/json-tree')} />
       )}
 
