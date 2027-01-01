@@ -1,0 +1,112 @@
+/** The Alice dashboard's links open what they name, and what has nothing behind it is not offered (Bill, 2027-01-01). */
+import { existsSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+const h = vi.hoisted(() => ({ getRecord: vi.fn(), getRecords: vi.fn(), createRecord: vi.fn(), ensureWindow: vi.fn(), quizzes: [] as unknown[] }));
+vi.mock('@/api/wcapi', async (real) => ({ ...(await real<object>()), getRecord: h.getRecord, getRecords: h.getRecords,
+  createRecord: h.createRecord, mayEditRecord: async () => false }));
+vi.mock('@/store/hooks', () => ({ useAppSelector: (pick: (s: unknown) => unknown) => pick({ auth: { user: { id: 1, email: 'a@example.com' } } }) }));
+vi.mock('@/context/WindowManagerContext', () => ({ useWindowManager: () => ({ ensureWindow: h.ensureWindow, activateWindow: vi.fn() }) }));
+import AliceDashboard from './AliceDashboard';
+import { consoleCapture } from '@/utils/consoleCapture';
+
+const said: string[] = [];
+const as = (role: string) => vi.mocked(localStorage.getItem).mockImplementation((key) => (key === 'userProfile' ? JSON.stringify({ id: 1, role }) : null));
+const open = async (tab = '') => {
+  window.history.replaceState({}, '', `/alice-dashboard${tab && `?tab=${tab}`}`);
+  render(<AliceDashboard />);
+  await screen.findByText('Alice Dashboard');
+};
+beforeEach(() => {
+  said.length = 0; h.quizzes = []; h.ensureWindow.mockReset();
+  h.createRecord.mockReset().mockResolvedValue({});
+  h.getRecord.mockReset().mockResolvedValue({ record: { id: 13, body: 'Every dollar gets its own Cash record.' } });
+  h.getRecords.mockReset().mockImplementation(async (model: string, params: any) => {
+    if (model === 'document' && params.id) throw new Error('Request failed with status code 400');      // the server's answer to ?id=
+    if (model === 'document') return { results: params.target_model ? [] : [{ id: 13, name: 'Cash Application' }] };
+    if (params.name__startswith) return { results: h.quizzes };
+    if (params.purpose === 'wc:model') return { results: [{ id: 1, parent_model: 'gl_journal', config: { help: { tips: [
+      { id: 'gl-02', title: 'Export', body: 'b', link: '/tools/journal_formatter.html', link_label: 'Open Journal Formatter' }] } } }] };
+    return { results: [] };
+  });
+  vi.stubGlobal('alert', (words: string) => { said.push(words); });
+});
+afterEach(() => { cleanup(); vi.mocked(localStorage.getItem).mockReset(); vi.unstubAllGlobals(); });
+
+it('opens a document by its own address', async () => {
+  await open();
+  fireEvent.click(await screen.findByText('Cash Application'));
+  expect(await screen.findByText('Every dollar gets its own Cash record.')).toBeTruthy();
+  expect(h.getRecord).toHaveBeenCalledWith('document', 13);
+});
+
+it('opens the Journal Formatter in its own browser tab, not as a page of the app', async () => {
+  await open();
+  const link = screen.getByText('Open Journal Formatter').closest('a');
+  expect([link?.getAttribute('href'), link?.target]).toEqual(['/tools/journal_formatter.html', '_blank']);
+});
+
+it('lists the charts this release ships, each once, and counts them from the list', async () => {
+  await open('training');
+  const charts = screen.getAllByRole('link').map((a) => a.getAttribute('href') || '').filter((a) => a.includes('/flowcharts/'))
+    .map((a) => a.split('/').pop()!);
+  const folder = resolve(__dirname, '../../../../backend/static/training/flowcharts');
+  expect(existsSync(folder)).toBe(true);
+  expect([...charts].sort()).toEqual(readdirSync(folder).filter((f) => f.endsWith('.pdf')).sort());
+  expect(screen.getByText(new RegExp(`^${charts.length} charts`))).toBeTruthy();
+  expect(screen.getByText(`${charts.length} flowcharts + training documents`)).toBeTruthy();
+});
+
+it('names and counts the same tabs in the Table of Contents as in the row of tabs', async () => {
+  await open();
+  const contents = screen.getByText('Table of Contents').closest('details')!;
+  const names = within(contents).getAllByRole('button').map((b) => b.firstElementChild!.textContent);
+  for (const name of names) expect(screen.getAllByRole('button').filter((b) => !contents.contains(b) && (b.textContent || '').replace(/ \(.*\)$/, '') === name)).toHaveLength(1);
+  expect(within(contents).getByText(new RegExp(`^${names.length} tabs`))).toBeTruthy();
+});
+
+it('does not offer the guided spotlight or the import form', async () => {
+  await open('training');
+  expect(screen.queryByText('Guided Spotlight')).toBeNull();
+  cleanup();
+  await open('import');
+  expect(screen.getByText('Import pipeline:')).toBeTruthy();
+  expect(screen.queryByText('Analyze')).toBeNull();
+});
+
+describe('the Quiz tab', () => {
+  it('is not offered with no questions, whatever the address asks for', async () => {
+    h.quizzes = [{ id: 4, name: 'alice-employee-qa-empty', config: { questions: [] } }];
+    await open('quiz');
+    expect(screen.queryAllByText('Quiz')).toHaveLength(0);
+    expect(screen.getByText('Open Journal Formatter')).toBeTruthy();
+  });
+  it('is offered when a question exists, and shows it', async () => {
+    h.quizzes = [{ id: 4, name: 'alice-employee-qa-stock', config: { questions: [{ ida: '4-1', question: 'What is on hand?', answers: [] }] } }];
+    await open('quiz');
+    fireEvent.click(await screen.findByText('stock'));
+    expect(await screen.findByText('What is on hand?')).toBeTruthy();
+  });
+});
+
+describe('Send to Alice', () => {
+  it('is not offered to a person whose log she does not take', async () => {
+    as('sales');
+    await open('console');
+    expect(screen.getByText(/Start Capture|Stop Capture/, { selector: 'button' })).toBeTruthy();
+    expect(screen.queryByText('Send to Alice')).toBeNull();
+    expect(await consoleCapture.sendToAlice('x')).toBe(false);
+    expect(h.createRecord).not.toHaveBeenCalled();
+  });
+  it('says it was sent when it was, and not when the server failed', async () => {
+    as('admin');
+    await open('console');
+    fireEvent.click(screen.getByText('Send to Alice'));
+    await waitFor(() => expect(said).toEqual(['Console log sent to Alice.']));
+    h.createRecord.mockRejectedValue(new Error('down'));
+    fireEvent.click(screen.getByText('Send to Alice'));
+    await waitFor(() => expect(said[1]).toBe('The console log was not sent to Alice.'));
+  });
+});

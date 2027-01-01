@@ -101,9 +101,10 @@ function getSummary(): { total: number; errors: number; warns: number; last5: Co
   };
 }
 
-async function sendToAlice(context?: string) {
+/** Whether the log reached Alice. */
+async function sendToAlice(context?: string): Promise<boolean> {
   const errors = getErrors();
-  if (!mayReport() || (!errors.length && !context)) return;
+  if (!mayReport() || (!errors.length && !context)) return false;
 
   const body = [
     context ? `Context: ${context}` : '',
@@ -132,11 +133,13 @@ async function sendToAlice(context?: string) {
     });
     // Clear sent errors so we don't re-send
     entries = entries.filter((e) => e.level === 'log');
+    return true;
   } catch (err: any) {
     if (err?.response?.status === 403) refused = true;
     // Swallow. Do NOT log via console.error — that gets captured,
     // added to the error buffer, and triggers the next flush to send
     // it again. That's the loop.
+    return false;
   }
 }
 
@@ -167,5 +170,5 @@ function getReport(): string {
 
 export const consoleCapture = {
   start, stop, getEntries, getErrors, clear, getSummary,
-  sendToAlice, startAutoFlush, stopAutoFlush, getReport,
+  mayReport, sendToAlice, startAutoFlush, stopAutoFlush, getReport,
 };

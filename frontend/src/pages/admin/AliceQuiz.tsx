@@ -22,29 +22,9 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { getRecords, newRecord } from '@/api/wcapi';
+import type { QuizSet } from './quizSets';
 import { useAppSelector } from '@/store/hooks';
 import { formatDt } from '@/utils/fieldFormatters';
-
-interface QuizAnswer {
-  ida: string;       // "{setting_id}-{q_seq}-{a_seq}"
-  answer: string;
-}
-
-interface QuizQuestion {
-  ida: string;       // "{setting_id}-{seq}" — stable
-  uuid?: string;
-  seq?: number;
-  question: string;
-  answers: QuizAnswer[];
-  correct?: string;  // ida of correct answer
-  explanation?: string;
-}
-
-interface QuizSet {
-  setting_id: number;
-  topic: string;
-  questions: QuizQuestion[];
-}
 
 interface QuizResponse {
   question_ida: string;
@@ -53,41 +33,14 @@ interface QuizResponse {
   dt: string;
 }
 
-export default function AliceQuiz() {
+export default function AliceQuiz({ quizSets }: { quizSets: QuizSet[] }) {
   const { user } = useAppSelector((s) => s.auth);
-  const [quizSets, setQuizSets] = useState<QuizSet[]>([]);
   const [selectedSet, setSelectedSet] = useState<QuizSet | null>(null);
   const [responses, setResponses] = useState<QuizResponse[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState<'list' | 'take' | 'results'>('list');
-
-  // Load quiz sets
-  const loadQuizSets = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await getRecords('setting', {
-        name__startswith: 'alice-employee-qa-',
-        limit: 100,
-      });
-      const sets: QuizSet[] = (res?.results || [])
-        .filter((s: any) => !s.name.includes('-response-'))
-        .filter((s: any) => s.config?.questions?.length > 0)
-        .map((s: any) => ({
-          setting_id: s.id,
-          topic: s.name.replace('alice-employee-qa-', '').replace(/-/g, ' '),
-          questions: (s.config.questions || [])
-            .sort((a: any, b: any) => (a.seq || 0) - (b.seq || 0)),
-        }));
-      setQuizSets(sets);
-    } catch (err) {
-      console.error('[AliceQuiz] Failed to load quiz sets:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
 
   // The person's answers: one Log row each (purpose quiz), the latest per question counts
   const loadResponses = useCallback(async () => {
@@ -108,9 +61,8 @@ export default function AliceQuiz() {
   }, [user?.id]);
 
   useEffect(() => {
-    loadQuizSets();
     loadResponses();
-  }, [loadQuizSets, loadResponses]);
+  }, [loadResponses]);
 
   // Record an answer: a Log row (purpose quiz) the person is responsible for (Bill, 2026-10-28)
   const saveResponse = useCallback(async (setId: number, questionIda: string, answerIda: string, isCorrect: boolean) => {
@@ -178,48 +130,39 @@ export default function AliceQuiz() {
     };
   };
 
-  if (loading) return <div className="p-4 text-sm text-gray-500">Loading quizzes...</div>;
-
   // ─── Quiz List ────────────────────────────────────────
   if (mode === 'list') {
     return (
       <div className="space-y-4">
         <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Alice Training Quizzes</h3>
-        {quizSets.length === 0 ? (
-          <p className="text-sm text-gray-500">
-            No quizzes available. Create Setting records named <code className="bg-gray-100 dark:bg-gray-800 px-1 rounded">alice-employee-qa-topicname</code> with
-            config.questions array.
-          </p>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {quizSets.map((set) => {
-              const score = getScore(set);
-              return (
-                <button
-                  key={set.setting_id}
-                  onClick={() => startQuiz(set)}
-                  className="rounded-lg border border-gray-200 bg-white p-4 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
-                >
-                  <h4 className="text-sm font-semibold text-gray-900 dark:text-white capitalize">{set.topic}</h4>
-                  <p className="mt-1 text-xs text-gray-500">{set.questions.length} questions</p>
-                  {score.answered > 0 && (
-                    <div className="mt-2 flex items-center gap-2">
-                      <div className="h-1.5 flex-1 rounded-full bg-gray-200 dark:bg-gray-700">
-                        <div
-                          className="h-1.5 rounded-full bg-green-500"
-                          style={{ width: `${(score.correct / score.total) * 100}%` }}
-                        />
-                      </div>
-                      <span className="text-[10px] font-semibold text-gray-500">
-                        {score.correct}/{score.total}
-                      </span>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {quizSets.map((set) => {
+            const score = getScore(set);
+            return (
+              <button
+                key={set.setting_id}
+                onClick={() => startQuiz(set)}
+                className="rounded-lg border border-gray-200 bg-white p-4 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
+              >
+                <h4 className="text-sm font-semibold text-gray-900 dark:text-white capitalize">{set.topic}</h4>
+                <p className="mt-1 text-xs text-gray-500">{set.questions.length} questions</p>
+                {score.answered > 0 && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <div className="h-1.5 flex-1 rounded-full bg-gray-200 dark:bg-gray-700">
+                      <div
+                        className="h-1.5 rounded-full bg-green-500"
+                        style={{ width: `${(score.correct / score.total) * 100}%` }}
+                      />
                     </div>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
+                    <span className="text-[10px] font-semibold text-gray-500">
+                      {score.correct}/{score.total}
+                    </span>
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
     );
   }

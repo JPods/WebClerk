@@ -7,7 +7,7 @@
  * Route: /alice-dashboard
  */
 import React, { useCallback, useEffect, useMemo, useState, Suspense } from 'react';
-import { getRecords, mayEditRecord, saveRecord, createRecord } from '@/api/wcapi';
+import { getRecord, getRecords, mayEditRecord, saveRecord, createRecord } from '@/api/wcapi';
 import { createAliceNote } from '@/apps/support/services/aiApi';
 
 /** A question for Alice: an Alice to-do (Action) she reviews in her next coaching cycle; the
@@ -19,6 +19,7 @@ function askAlice(question: string) {
     details: { question },
   });
 }
+import { safeHref } from '@/utils/safeHref';
 import { formatDt } from '@/utils/fieldFormatters';
 import { consoleCapture, type ConsoleEntry } from '@/utils/consoleCapture';
 import { useAppSelector } from '@/store/hooks';
@@ -26,10 +27,66 @@ import ValueLabel from '@/components/common/ValueLabel';
 import { priorityColor } from '@/apps/utils/shared/priority';
 import { useWindowManager } from '@/context/WindowManagerContext';
 
+import { readQuizSets, type QuizSet } from './quizSets';
+
 const AliceQuiz = React.lazy(() => import('./AliceQuiz'));
 
 /** WCHQ base URL — all training content, flowcharts, and shared resources served from here. */
 const WCHQ_URL = "https://www.webclerk.com";
+
+/** The published flowcharts, by section: each has its PDF in backend/static/training/flowcharts/.
+ *  What the page says of their number is counted from here. */
+const FLOWCHARTS = [
+  { title: 'Core Commerce Flow', charts: [
+    { name: 'Master Commerce Flow', file: 'wc3-master-flow', desc: 'Market → Contact → Quote → Order → Invoice → Cash → GL' },
+    { name: 'Big 4 Transactions', file: 'wc3-big4-transactions', desc: 'Quote/Order/Purchase/Invoice line quantities and pending inventory' },
+    { name: 'Order to Invoice', file: 'wc3-order-to-invoice', desc: 'Customer → verify → order → production → backorder/invoice' },
+    { name: 'Customer-Centered Sales', file: 'wc3-customer-centered-sales', desc: 'Commerce from the customer perspective' },
+  ]},
+  { title: 'Inventory & Purchasing', charts: [
+    { name: 'Inventory Buckets', file: 'wc3-inventory-buckets', desc: 'on_hand, on_so, on_po, on_wo → available' },
+    { name: 'Inventory Costing', file: 'wc3-inventory-costing', desc: 'Layer-based: LIFO / FIFO / Weighted Average' },
+    { name: 'Inventory Adjustment', file: 'wc3-inventory-adjustment', desc: 'Physical count → variance → adjustment → audit trail' },
+    { name: 'PO Receipt Flow', file: 'wc3-po-receipt', desc: 'Purchase → receive → layers → serials → GL' },
+    { name: 'Forecast & Purchasing', file: 'wc3-forecast-purchasing', desc: 'Demand signals → forecast → PO → receive' },
+    { name: 'Requisition Management', file: 'wc3-requisition-management', desc: 'Internal procurement: request → approve → PO' },
+    { name: 'Bill of Materials', file: 'wc3-bom', desc: 'Assembly tree: expand, build, cost rollup, where-used' },
+  ]},
+  { title: 'Cross-Instance Commerce', charts: [
+    { name: 'PO→SO Bundle', file: 'wc3-po-so-bundle', desc: 'Buyer PO → vendor SO; cost→price mapping; bundle UUID tracking; status polling' },
+  ]},
+  { title: 'Sales & Marketing', charts: [
+    { name: 'Sales Management', file: 'wc3-sales-management', desc: 'Pipeline, activity tracking, performance evaluation' },
+    { name: 'Lead Qualification', file: 'wc3-lead-qualification', desc: 'Marketing → leads → qualify → commit or disqualify' },
+    { name: 'Ad Source Tracking', file: 'wc3-ad-source-tracking', desc: 'Campaign ROI: source → lead → customer → revenue' },
+    { name: 'Territory Assignment', file: 'wc3-territory-assignment', desc: 'Auto-assign rep & sales ID by geography' },
+    { name: 'Commission Calculation', file: 'wc3-commission-calculation', desc: 'Rep rate × item commissionableness → line commission' },
+    { name: 'Price Cascade', file: 'wc3-price-cascade', desc: 'First-match-wins: item → level → customer → final price' },
+  ]},
+  { title: 'Support & Service', charts: [
+    { name: 'Service & RMA', file: 'wc3-service-rma', desc: 'Track, route, resolve, learn (Pareto + Alice)' },
+    { name: 'Returns & Credits', file: 'wc3-returns-credits', desc: 'RMA → credit memo → inventory reversal → GL' },
+    { name: 'QA Entity', file: 'wc3-qa-entity', desc: 'Quality inspection, surveys, customer feedback' },
+    { name: 'Serial Tracking', file: 'wc3-serial-tracking', desc: 'Receive → reserve → ship → return; warranty' },
+  ]},
+  { title: 'Financial', charts: [
+    { name: 'Cash & GL', file: 'wc3-cash-gl', desc: 'Cash → journals → GL; aging; erosion detection' },
+    { name: 'Management Dashboard', file: 'wc3-management-dashboard', desc: 'Input efforts → evaluation → business results' },
+  ]},
+  { title: 'Organization & Infrastructure', charts: [
+    { name: 'Project', file: 'wc3-project', desc: 'Project connects transactions; data layer' },
+    { name: 'Action', file: 'wc3-action', desc: 'Universal task: Who/What/Why/When' },
+    { name: 'Linkage', file: 'wc3-linkage', desc: 'Data package: project inheritance, transaction chain, item families' },
+    { name: 'Contact', file: 'wc3-contact', desc: 'Central identity: roles, linkage' },
+    { name: 'Sign-in / Register', file: 'wc3-signin-register', desc: 'Authentication + role assignment' },
+    { name: 'RBAC & Field Access', file: 'wc3-rbac-field-access', desc: 'Role → Setting → what each user sees and edits' },
+    { name: 'Save Pipeline', file: 'wc3-save-pipeline', desc: 'Setting-driven hooks: pre → validate → save → post → async' },
+    { name: 'Document Templates', file: 'wc3-document-template', desc: 'Template-driven: role-based fields, scripts, denormalization' },
+    { name: 'Report & Document Output', file: 'wc3-report-output', desc: 'PDF / email / API / webhook / sync bundle' },
+    { name: 'Data Sync', file: 'wc3-sync', desc: 'Connection model: bundles, field maps, conflict resolution' },
+  ]},
+];
+const FLOWCHART_COUNT = FLOWCHARTS.reduce((n, section) => n + section.charts.length, 0);
 
 /** One Document of this installation; its text is fetched when it is opened. */
 function DocSection({ id, title, subtitle }: { id: number; title: string; subtitle?: string }) {
@@ -40,8 +97,8 @@ function DocSection({ id, title, subtitle }: { id: number; title: string; subtit
     setOpen(!open);
     if (open || body !== null) return;
     try {
-      const res = await getRecords('document', { id, limit: 1 }) as any;
-      setBody(res?.results?.[0]?.body || 'This document has no text.');
+      const res = await getRecord('document', id) as any;
+      setBody((res?.record || res)?.body || 'This document has no text.');
     } catch (err) {
       setBody(`Not loaded: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -92,7 +149,7 @@ function HeldDocuments() {
 
 export default function AliceDashboard() {
   const { user } = useAppSelector((s) => s.auth);
-  const { ensureWindow, activateWindow } = useWindowManager();
+  const { ensureWindow } = useWindowManager();
   const [coaching, setCoaching] = useState<any>(null);
   const [actions, setActions] = useState<any[]>([]);
   const [trainingDocs, setTrainingDocs] = useState<any[]>([]);
@@ -104,10 +161,11 @@ export default function AliceDashboard() {
   // Read ?tab= and ?report= from URL query params
   const urlTab = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('tab') as any || 'coaching';
+    return params.get('tab') || 'coaching';
   }, []);
 
-  const [activeTab, setActiveTab] = useState<'coaching' | 'console' | 'actions' | 'training' | 'health' | 'llm' | 'quiz' | 'data-quality' | 'import' | 'library' | 'readmes' | 'parades'>(urlTab);
+  const [chosenTab, setActiveTab] = useState<string>(urlTab);
+  const [quizSets, setQuizSets] = useState<QuizSet[]>([]);
   // Internal AI agents: one wc:ai Setting each (ida ai-<agent>); users may add agents.
   const [aiAgents, setAiAgents] = useState<any[]>([]);
   /** The server takes a save of an agent's Setting from this person: only then is LLM Config offered. */
@@ -118,11 +176,25 @@ export default function AliceDashboard() {
   const llmConfig = aiAgents[aiIndex]?.config || null;
   const setLlmConfig = (config: any) =>
     setAiAgents((list) => list.map((a, i) => (i === aiIndex ? { ...a, config } : a)));
-  const [importPath, setImportPath] = useState('');
-  const [importStatus, setImportStatus] = useState<'idle' | 'analyzing' | 'preview' | 'reviewing' | 'ready' | 'error'>('idle');
-  const [importPreview, setImportPreview] = useState<any>(null);
-  const [importConnection] = useState<any>(null);
-  const [importBundle, setImportBundle] = useState<any>(null);
+  /** Only a person whose log Alice takes is offered to send it. */
+  const maySendConsole = consoleCapture.mayReport();
+
+  // The one list of tabs: the Table of Contents and the row of tabs are both drawn from it.
+  const tabs: { tab: string; label: string; desc: string; count?: number }[] = [
+    { tab: 'coaching', label: 'Coaching Tips', desc: 'Alice coaching tips per model', count: coaching?.length },
+    { tab: 'console', label: 'Console', desc: `Browser console capture${maySendConsole ? ' + send to Alice' : ''}`, count: consoleSummary?.errors + consoleSummary?.warns },
+    { tab: 'actions', label: 'My Actions', desc: 'Open actions assigned to you', count: actions.length },
+    { tab: 'training', label: 'Training', desc: `${FLOWCHART_COUNT} flowcharts + training documents`, count: trainingDocs.length },
+    { tab: 'health', label: 'System Health', desc: 'Console health, open actions, training progress' },
+    ...(mayEditAgents ? [{ tab: 'llm', label: 'LLM Config', desc: 'Each internal agent: model, endpoint, prompt' }] : []),
+    ...(quizSets.length ? [{ tab: 'quiz', label: 'Quiz', desc: 'Commerce knowledge quiz from Alice' }] : []),
+    { tab: 'data-quality', label: 'Data Quality', desc: '10 tasks — phone, email, dedup, address, OCR' },
+    { tab: 'import', label: 'Import Data', desc: 'File → Alice analysis → mapping → Athena → bundle' },
+    { tab: 'library', label: 'Library', desc: 'File upload, Celery pipeline, cloud transfer' },
+    { tab: 'readmes', label: 'Readmes', desc: 'The documents this installation holds' },
+    { tab: 'parades', label: 'Parades', desc: 'Review all layouts: panel, form, detail, list, card' },
+  ];
+  const activeTab = tabs.some((t) => t.tab === chosenTab) ? chosenTab : 'coaching';     // an address may name a tab not offered
 
   // Load data
   useEffect(() => {
@@ -153,6 +225,11 @@ export default function AliceDashboard() {
     })();
   }, []);
 
+  // The Quiz tab is offered when there are questions
+  useEffect(() => {
+    readQuizSets().then(setQuizSets).catch((err) => console.error('[AliceQuiz] Failed to load quiz sets:', err));
+  }, []);
+
   // Refresh console entries periodically
   useEffect(() => {
     const refresh = () => {
@@ -166,8 +243,8 @@ export default function AliceDashboard() {
 
   // Send console to Alice
   const handleSendConsole = useCallback(async () => {
-    await consoleCapture.sendToAlice(`User: ${user?.email || 'unknown'}, Tab: ${activeTab}`);
-    alert('Console log sent to Alice.');
+    const sent = await consoleCapture.sendToAlice(`User: ${user?.email || 'unknown'}, Tab: ${activeTab}`);
+    alert(sent ? 'Console log sent to Alice.' : 'The console log was not sent to Alice.');
   }, [user, activeTab]);
 
   // Start/stop capture
@@ -179,7 +256,7 @@ export default function AliceDashboard() {
 
   const tabBtn = (tab: string, label: string, count?: number) => (
     <button key={tab}
-      onClick={() => setActiveTab(tab as any)}
+      onClick={() => setActiveTab(tab)}
       className={`px-4 py-2 text-xs font-medium border-b-2 -mb-px transition ${
         activeTab === tab
           ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400'
@@ -207,10 +284,10 @@ export default function AliceDashboard() {
             }`}>
             {captureActive ? '● Capturing' : 'Start Capture'}
           </button>
-          <button onClick={handleSendConsole}
+          {maySendConsole && <button onClick={handleSendConsole}
             className="px-3 py-1.5 text-xs font-medium rounded border border-blue-300 text-blue-600 hover:bg-blue-50">
             Send to Alice
-          </button>
+          </button>}
           <button onClick={() => consoleCapture.clear()}
             className="px-3 py-1.5 text-xs font-medium rounded border border-gray-300 text-gray-500 hover:bg-gray-100">
             Clear
@@ -222,24 +299,11 @@ export default function AliceDashboard() {
       <details className="mb-6 border border-gray-200 dark:border-gray-700 rounded-lg">
         <summary className="p-3 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg">
           <span className="text-sm font-bold text-gray-700 dark:text-gray-300">Table of Contents</span>
-          <span className="ml-2 text-xs text-gray-400">15 tabs · 41 flowcharts · complete system reference</span>
+          <span className="ml-2 text-xs text-gray-400">{tabs.length} tabs · {FLOWCHART_COUNT} flowcharts · complete system reference</span>
         </summary>
         <div className="p-4 border-t border-gray-200 dark:border-gray-700 grid grid-cols-2 md:grid-cols-3 gap-3 text-xs">
-          {[
-            { tab: 'coaching', label: 'Coaching Tips', desc: 'Alice coaching tips per model' },
-            { tab: 'console', label: 'Console', desc: 'Browser console capture + send to Alice' },
-            { tab: 'actions', label: 'My Actions', desc: 'Open actions assigned to you' },
-            { tab: 'training', label: 'Training', desc: '41 flowcharts + training documents' },
-            { tab: 'health', label: 'System Health', desc: 'Console health, open actions, training progress' },
-            { tab: 'llm', label: 'AI Agents', desc: 'Each internal agent: model, endpoint, prompt' },
-            { tab: 'quiz', label: 'Quiz', desc: 'Commerce knowledge quiz from Alice' },
-            { tab: 'data-quality', label: 'Data Quality', desc: '10 tasks — phone, email, dedup, address, OCR' },
-            { tab: 'import', label: 'Import Data', desc: 'File → Alice analysis → mapping → Athena → bundle' },
-            { tab: 'library', label: 'Library', desc: 'File upload, Celery pipeline, cloud transfer' },
-            { tab: 'readmes', label: 'Readmes', desc: 'The documents this installation holds' },
-            { tab: 'parades', label: 'Parades', desc: 'Review all layouts: panel, form, detail, list, card' },
-          ].filter((item) => item.tab !== 'llm' || mayEditAgents).map((item) => (
-            <button key={item.tab} onClick={() => setActiveTab(item.tab as any)}
+          {tabs.map((item) => (
+            <button key={item.tab} onClick={() => setActiveTab(item.tab)}
               className={`text-left p-2 rounded border transition ${
                 activeTab === item.tab
                   ? 'border-blue-400 bg-blue-50 dark:bg-blue-900/30 dark:border-blue-600'
@@ -254,18 +318,7 @@ export default function AliceDashboard() {
 
       {/* Tabs */}
       <div className="flex border-b border-gray-200 dark:border-gray-700 mb-6">
-        {tabBtn('coaching', 'Coaching Tips', coaching?.length)}
-        {tabBtn('console', 'Console', consoleSummary?.errors + consoleSummary?.warns)}
-        {tabBtn('actions', 'My Actions', actions.length)}
-        {tabBtn('training', 'Training', trainingDocs.length)}
-        {tabBtn('health', 'System Health')}
-        {mayEditAgents && tabBtn('llm', 'LLM Config')}
-        {tabBtn('quiz', 'Quiz')}
-        {tabBtn('data-quality', 'Data Quality')}
-        {tabBtn('import', 'Import Data')}
-        {tabBtn('library', 'Library')}
-        {tabBtn('readmes', 'Readmes')}
-        {tabBtn('parades', 'Parades')}
+        {tabs.map((t) => tabBtn(t.tab, t.label, t.count))}
       </div>
 
       {/* Tab content */}
@@ -283,14 +336,13 @@ export default function AliceDashboard() {
                   <div key={tip.id} className="mb-2 pl-3 border-l-2 border-blue-200 dark:border-blue-800">
                     <div className="text-sm font-semibold text-gray-800 dark:text-gray-200">{tip.title}</div>
                     <div className="text-xs text-gray-600 dark:text-gray-400">{tip.body}</div>
-                    {tip.link && (
-                      <button
-                        className="mt-1 text-xs font-medium px-3 py-1 rounded"
+                    {safeHref(tip.link) && (
+                      <a href={safeHref(tip.link)} target="_blank" rel="noopener noreferrer"
+                        className="inline-block mt-1 text-xs font-medium px-3 py-1 rounded"
                         style={{ background: 'var(--db-accent)', color: 'var(--db-surface)' }}
-                        onClick={() => { ensureWindow(tip.link, tip.link_label || tip.title); activateWindow(tip.link); }}
                       >
                         {tip.link_label || tip.title}
-                      </button>
+                      </a>
                     )}
                   </div>
                 ))}
@@ -378,66 +430,10 @@ export default function AliceDashboard() {
           <details open className="border border-indigo-200 dark:border-indigo-800 rounded-lg">
             <summary className="p-3 cursor-pointer bg-indigo-50 dark:bg-indigo-900/30 rounded-t-lg">
               <span className="text-sm font-bold text-indigo-700 dark:text-indigo-300">Commerce Flowcharts</span>
-              <span className="ml-2 text-xs text-indigo-500">35 charts — WC3/R25 complete system</span>
+              <span className="ml-2 text-xs text-indigo-500">{FLOWCHART_COUNT} charts — WC3/R25 complete system</span>
             </summary>
             <div className="p-4 border-t border-indigo-200 dark:border-indigo-800">
-              {[
-                { title: 'Core Commerce Flow', charts: [
-                  { name: 'Master Commerce Flow', file: 'wc3-master-flow', desc: 'Market → Contact → Quote → Order → Invoice → Cash → GL' },
-                  { name: 'Big 4 Transactions', file: 'wc3-big4-transactions', desc: 'Quote/Order/Purchase/Invoice line quantities and pending inventory' },
-                  { name: 'Order to Invoice', file: 'wc3-order-to-invoice', desc: 'Customer → verify → order → production → backorder/invoice' },
-                  { name: 'Customer-Centered Sales', file: 'wc3-customer-centered-sales', desc: 'Commerce from the customer perspective' },
-                ]},
-                { title: 'Inventory & Purchasing', charts: [
-                  { name: 'Inventory Buckets', file: 'wc3-inventory-buckets', desc: 'on_hand, on_so, on_po, on_wo → available' },
-                  { name: 'Inventory Costing', file: 'wc3-inventory-costing', desc: 'Layer-based: LIFO / FIFO / Weighted Average' },
-                  { name: 'Inventory Adjustment', file: 'wc3-inventory-adjustment', desc: 'Physical count → variance → adjustment → audit trail' },
-                  { name: 'PO Receipt Flow', file: 'wc3-po-receipt', desc: 'Purchase → receive → layers → serials → GL' },
-                  { name: 'Forecast & Purchasing', file: 'wc3-forecast-purchasing', desc: 'Demand signals → forecast → PO → receive' },
-                  { name: 'Requisition Management', file: 'wc3-requisition-management', desc: 'Internal procurement: request → approve → PO' },
-                  { name: 'Bill of Materials', file: 'wc3-bom', desc: 'Assembly tree: expand, build, cost rollup, where-used' },
-                ]},
-                { title: 'Cross-Instance Commerce', charts: [
-                  { name: 'PO→SO Bundle', file: 'wc3-po-so-bundle', desc: 'Buyer PO → vendor SO; cost→price mapping; bundle UUID tracking; status polling' },
-                ]},
-                { title: 'Sales & Marketing', charts: [
-                  { name: 'Sales Management', file: 'wc3-sales-management', desc: 'Pipeline, activity tracking, performance evaluation' },
-                  { name: 'Lead Qualification', file: 'wc3-lead-qualification', desc: 'Marketing → leads → qualify → commit or disqualify' },
-                  { name: 'Ad Source Tracking', file: 'wc3-ad-source-tracking', desc: 'Campaign ROI: source → lead → customer → revenue' },
-                  { name: 'Territory Assignment', file: 'wc3-territory-assignment', desc: 'Auto-assign rep & sales ID by geography' },
-                  { name: 'Commission Calculation', file: 'wc3-commission-calculation', desc: 'Rep rate × item commissionableness → line commission' },
-                  { name: 'Price Cascade', file: 'wc3-price-cascade', desc: 'First-match-wins: item → level → customer → final price' },
-                ]},
-                { title: 'Support & Service', charts: [
-                  { name: 'Service & RMA', file: 'wc3-service-rma', desc: 'Track, route, resolve, learn (Pareto + Alice)' },
-                  { name: 'Returns & Credits', file: 'wc3-returns-credits', desc: 'RMA → credit memo → inventory reversal → GL' },
-                  { name: 'QA Entity', file: 'wc3-qa-entity', desc: 'Quality inspection, surveys, customer feedback' },
-                  { name: 'Serial Tracking', file: 'wc3-serial-tracking', desc: 'Receive → reserve → ship → return; warranty' },
-                ]},
-                { title: 'Financial', charts: [
-                  { name: 'Cash & GL', file: 'wc3-cash-gl', desc: 'Cash → journals → GL; aging; erosion detection' },
-                  { name: 'Management Dashboard', file: 'wc3-management-dashboard', desc: 'Input efforts → evaluation → business results' },
-                ]},
-                { title: 'Organization & Infrastructure', charts: [
-                  { name: 'Project', file: 'wc3-project', desc: 'Project connects transactions; data layer' },
-                  { name: 'Action', file: 'wc3-action', desc: 'Universal task: Who/What/Why/When' },
-                  { name: 'Linkage', file: 'wc3-linkage', desc: 'Data package: project inheritance, transaction chain, item families' },
-                  { name: 'Contact', file: 'wc3-contact', desc: 'Central identity: roles, linkage' },
-                  { name: 'Sign-in / Register', file: 'wc3-signin-register', desc: 'Authentication + role assignment' },
-                  { name: 'RBAC & Field Access', file: 'wc3-rbac-field-access', desc: 'Role → Setting → what each user sees and edits' },
-                  { name: 'Save Pipeline', file: 'wc3-save-pipeline', desc: 'Setting-driven hooks: pre → validate → save → post → async' },
-                  { name: 'Document Templates', file: 'wc3-document-template', desc: 'Template-driven: role-based fields, scripts, denormalization' },
-                  { name: 'Report & Document Output', file: 'wc3-report-output', desc: 'PDF / email / API / webhook / sync bundle' },
-                  { name: 'Report Script Pipeline', file: 'wc3-report-script-pipeline', desc: 'Before (once) → During (per record) → After (once); unload + read_only' },
-                  { name: 'Data Sync', file: 'wc3-sync', desc: 'Connection model: bundles, field maps, conflict resolution' },
-                  { name: 'Document Library', file: 'wc3-document-library', desc: 'Upload → local → Alice Celery → secure cloud transfer' },
-                  { name: 'Celery Pipeline', file: 'wc3-celery-pipeline', desc: 'All 29 background tasks by domain and schedule' },
-                  { name: 'Data Conversion Pipeline', file: 'wc3-data-conversion-pipeline', desc: 'External file → Alice/Claude → DynamicCatalogs → bundle → sync' },
-                  { name: 'Products Item Support', file: 'wc3-products-item-support', desc: '19 models, 13 service modules — pricing, inventory, BOM, serial, variants' },
-                  { name: 'Pending Records Intelligence', file: 'wc3-pending-records', desc: 'Intent → archive → trend/cycle/volatility/cash flow analysis' },
-                  { name: 'Request Security Pipeline', file: 'wc3-request-security', desc: 'JSON-by-default, WriteGate, Demo Read-Only — three middleware layers' },
-                ]},
-              ].map((section) => (
+              {FLOWCHARTS.map((section) => (
                 <div key={section.title} className="mb-3">
                   <h4 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">{section.title}</h4>
                   <table className="w-full text-xs">
@@ -457,14 +453,8 @@ export default function AliceDashboard() {
                   </table>
                 </div>
               ))}
-              <div className="mt-3 pt-3 border-t border-indigo-100 dark:border-indigo-900 text-[10px] text-gray-400 dark:text-gray-600">
-                Source: <code>readmes/charts/flowcharts/</code> (DOT + PDF) &middot; Static: <code>/static/training/flowcharts/</code> &middot; Derived from WC2 WebClerkComExFlowCharts.pdf + Miro boards
-              </div>
             </div>
           </details>
-
-          {/* ── Spotlight Sequences — Alice guides users through workflows ── */}
-          <SpotlightPanel />
 
           {/* ── Training Documents ── */}
           {trainingDocs.map((doc: any) => (
@@ -608,13 +598,13 @@ export default function AliceDashboard() {
         <h3 className="text-sm font-bold text-blue-600 dark:text-blue-400 mb-3">How to Extend Alice</h3>
         <div className="text-xs text-gray-600 dark:text-gray-400 space-y-2">
           <p><strong>Add coaching tips:</strong> Add them to the model's definition (its wc:model Setting, config.help: tips and fields). Alice shows them when users work with that model, and WCHQ distributes them to connected instances.</p>
-          <p><strong>Submit training documents:</strong> Create Document records with target_model="system" and status="published". They appear in the Training tab. Submit useful documents for bonus credit via the Submit for Bonus page — Alice tracks adoption.</p>
+          <p><strong>Submit training documents:</strong> Create Document records with target_model="system" and status="published". They appear in the Training tab.</p>
           <p><strong>Create onboarding actions:</strong> Create Action records with project_name="Alice Onboarding". New users see these as their getting-started checklist.</p>
           <p><strong>Teach Alice field behaviors:</strong> Update the field_access Setting for any model to add field_behaviors — Alice uses these to know which fields are emails (mailto), phones (tel), addresses (map), selects, lookups, etc.</p>
           <p><strong>Improve column widths:</strong> Alice watches what column widths users set and refines her recommendations. The column_widths Setting (purpose="wc:ui") is synced from WCHQ.</p>
           <p><strong>Configure her LLM:</strong> Use the LLM Config tab to set Alice's AI provider, model, endpoint, and system prompt. Local Ollama models work offline. Cloud providers (OpenAI, Anthropic) need API keys.</p>
           <p><strong>Ask Alice questions:</strong> Use the "Ask Alice" input below. Questions are saved as pending items. Alice reviews and responds during her coaching cycle. Over time, she learns what users need help with.</p>
-          <p><strong>Capture console logs:</strong> Click "Start Capture" to log browser console output. Click "Send to Alice" to share errors and warnings. Alice uses this to identify common problems and coach proactively.</p>
+          <p><strong>Capture console logs:</strong> Click "Start Capture" to log browser console output.{maySendConsole && ' Click "Send to Alice" to share errors and warnings. Alice uses this to identify common problems and coach proactively.'}</p>
           <p><strong>Connect external APIs via MCP:</strong> Alice can connect to external services through MCP (Model Context Protocol) servers. See the MCP guide below.</p>
         </div>
       </div>
@@ -627,7 +617,7 @@ export default function AliceDashboard() {
             <p>MCP (Model Context Protocol) lets Alice and Claude Code connect to external APIs as tool providers. Each MCP server exposes tools that the LLM can call — like querying a database, sending an email, or checking inventory from a third-party system.</p>
 
             <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">1. What is an MCP Server?</h4>
-            <p>An MCP server is a small program that speaks the MCP protocol (JSON-RPC over stdio or HTTP). It advertises tools (functions) that an LLM can call. WebClerk already has one: <code>scripts/wc_mcp_server.py</code> — it exposes wcapi as tools Alice can use.</p>
+            <p>An MCP server is a small program that speaks the MCP protocol (JSON-RPC over stdio or HTTP). It advertises tools (functions) that an LLM can call.</p>
 
             <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">2. How to Create an MCP Server for Your API</h4>
             <pre className="bg-gray-100 dark:bg-gray-900 p-3 rounded text-[10px] overflow-auto">{`# my_api_mcp.py — MCP server for your external API
@@ -678,10 +668,6 @@ for line in sys.stdin:
       "command": "python3",
       "args": ["/path/to/my_api_mcp.py"],
       "env": {"API_KEY": "your-key-here"}
-    },
-    "webclerk": {
-      "command": "python3",
-      "args": ["/path/to/scripts/wc_mcp_server.py"]
     }
   }
 }`}</pre>
@@ -714,16 +700,7 @@ for line in sys.stdin:
               </div>
             </div>
 
-            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">5. WebClerk MCP Server (Already Built)</h4>
-            <p>The existing <code>scripts/wc_mcp_server.py</code> exposes these tools to Claude Code and Allie:</p>
-            <ul className="list-disc pl-5 space-y-1">
-              <li><code>wc_search</code> — search any model via wcapi</li>
-              <li><code>wc_get_item</code> / <code>wc_get_contact</code> / <code>wc_get_invoice</code> — get specific records</li>
-              <li><code>wc_add_note</code> — add notes to Alice's log/pending queue</li>
-            </ul>
-            <p className="mt-2">To add a new tool: add a handler function in wc_mcp_server.py, register it in the tools/list response, and handle it in tools/call. All data flows through wcapi — the single gate.</p>
-
-            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">6. Alice Using MCP Tools</h4>
+            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">5. Alice Using MCP Tools</h4>
             <p>When Alice has her own LLM (configured in LLM Config tab), she can call MCP tools to:</p>
             <ul className="list-disc pl-5 space-y-1">
               <li>Check shipping rates before confirming an order</li>
@@ -735,71 +712,7 @@ for line in sys.stdin:
             </ul>
             <p className="mt-2">Each MCP server is a Connection record in WebClerk — syncable from WCHQ, auditable, and governed by the same RBAC rules as everything else.</p>
 
-            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">7. Agent-to-Agent Communication via MCP</h4>
-            <p>MCP is also how our agents talk to each other. Each agent runs its own MCP server and can call tools on other agents:</p>
-            <div className="grid grid-cols-1 gap-2 mt-2">
-              <div className="border border-gray-200 dark:border-gray-700 rounded p-3">
-                <div className="font-semibold text-gray-700 dark:text-gray-300 mb-1">Current Agent MCP Servers</div>
-                <table className="w-full text-[10px]">
-                  <thead><tr className="text-left text-gray-500"><th className="py-1 pr-3">Agent</th><th className="py-1 pr-3">MCP Server</th><th className="py-1">Tools Exposed</th></tr></thead>
-                  <tbody>
-                    <tr><td className="py-1 pr-3 font-medium">Allie</td><td className="py-1 pr-3"><code>scripts/allie_mcp_server.py</code></td><td className="py-1">ask_allie, teach_allie, allie_recall, allie_flag</td></tr>
-                    <tr><td className="py-1 pr-3 font-medium">Alice (WebClerk)</td><td className="py-1 pr-3"><code>scripts/wc_mcp_server.py</code></td><td className="py-1">wc_search, wc_get_item, wc_get_contact, wc_add_note, wc_get_invoice</td></tr>
-                    <tr><td className="py-1 pr-3 font-medium">Claude Code</td><td className="py-1 pr-3">Built-in (Anthropic)</td><td className="py-1">Read, Write, Edit, Bash, Grep, Glob — full dev tools</td></tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="border border-gray-200 dark:border-gray-700 rounded p-3">
-                <div className="font-semibold text-gray-700 dark:text-gray-300 mb-1">How Agents Communicate</div>
-                <pre className="bg-gray-100 dark:bg-gray-900 p-2 rounded text-[10px] overflow-auto mt-1">{`Claude Code ──MCP──► Allie (ask_allie: "What do you know about X?")
-                          Allie responds with cross-domain context
-
-Claude Code ──MCP──► Alice (wc_add_note: "GAP-01 completed")
-                          Alice logs it, creates action records
-
-Alice ──wcapi──► WebClerk DB (all CRUD through single gate)
-
-Allie ──nightly──► reads process/inbox/, sessions/, retrospections/
-                   writes thoughts/YYYY-MM-DD-reflect.md
-                   promotes patterns to Understanding entries`}</pre>
-              </div>
-
-              <div className="border border-gray-200 dark:border-gray-700 rounded p-3">
-                <div className="font-semibold text-gray-700 dark:text-gray-300 mb-1">Adding a New Agent</div>
-                <div className="text-[10px] space-y-1">
-                  <p><strong>Step 1:</strong> Create an MCP server script (Python) that exposes the agent's tools.</p>
-                  <p><strong>Step 2:</strong> Register it in <code>~/.claude/settings.json</code> under <code>mcpServers</code>.</p>
-                  <p><strong>Step 3:</strong> Create a facet file at <code>~/Allie/facets/&lt;agent_name&gt;/facet.json</code> — this is the agent's persistent memory.</p>
-                  <p><strong>Step 4:</strong> Add the agent to <code>readmes/agents/README.md</code> with responsibilities, decisions, and interfaces.</p>
-                  <p><strong>Step 5:</strong> All data operations go through wcapi — the agent's MCP server calls wcapi, never the database directly.</p>
-                </div>
-              </div>
-
-              <div className="border border-gray-200 dark:border-gray-700 rounded p-3">
-                <div className="font-semibold text-gray-700 dark:text-gray-300 mb-1">Example: Adding a Shipping Agent (Natalie)</div>
-                <pre className="bg-gray-100 dark:bg-gray-900 p-2 rounded text-[10px] overflow-auto mt-1">{`# natalie_mcp_server.py — shipping & logistics agent
-# Tools:
-#   get_shipping_rates(origin_zip, dest_zip, weight)
-#   create_shipment(order_id, carrier, service)
-#   track_shipment(tracking_number)
-#   estimate_delivery(order_id)
-#
-# Natalie calls:
-#   UPS/FedEx/USPS APIs for rates and tracking
-#   wcapi to read orders and update shipping status
-#   Alice (wc_add_note) to log shipping events
-#
-# Register in settings.json:
-#   "natalie": {"command": "python3", "args": ["natalie_mcp_server.py"]}
-#
-# Claude Code can then call:
-#   mcp__natalie__get_shipping_rates({origin: "27601", dest: "10001", weight: 5})
-#   mcp__natalie__create_shipment({order_id: 42, carrier: "ups", service: "ground"})`}</pre>
-              </div>
-            </div>
-
-            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">8. The Agent Architecture</h4>
+            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">6. The Agent Architecture</h4>
             <p>Each agent has a specific domain. They coordinate through MCP tools and wcapi notes — never by sharing database connections or bypassing the single gate.</p>
             <pre className="bg-gray-100 dark:bg-gray-900 p-2 rounded text-[10px] overflow-auto mt-1">{`┌─────────────┐    MCP     ┌──────────────┐    MCP     ┌─────────────┐
 │  Claude Code │◄─────────►│    Allie     │◄─────────►│   Alice     │
@@ -855,7 +768,7 @@ Allie ──nightly──► reads process/inbox/, sessions/, retrospections/
       {/* ═══ Quiz ═══ */}
       {activeTab === 'quiz' && (
         <Suspense fallback={<div className="p-4 text-sm text-gray-500">Loading Quiz...</div>}>
-          <AliceQuiz />
+          <AliceQuiz quizSets={quizSets} />
         </Suspense>
       )}
 
@@ -867,7 +780,6 @@ Allie ──nightly──► reads process/inbox/, sessions/, retrospections/
           <h3 className="text-lg font-bold text-gray-800 dark:text-gray-200">Library Management</h3>
           <p className="text-gray-500 text-xs">
             Alice manages file uploads, local storage, and secure cloud transfer via Celery tasks.
-            Flowchart: <code>readmes/flowcharts/wc3-document-library.dot</code>
           </p>
 
           {/* Upload */}
@@ -988,7 +900,7 @@ Allie ──nightly──► reads process/inbox/, sessions/, retrospections/
         <div className="p-4 space-y-4 text-sm">
           <h3 className="text-lg font-bold text-gray-800 dark:text-gray-200">Data Quality — Automated Tasks</h3>
           {/* What the tasks are. No Run button here: no request to the server would start one. */}
-          <p className="text-gray-500 text-xs">Three-tier processing: algorithms → Alice LLM → general LLM. Full readme: <code>readmes/topics/ai/alice-data-quality.md</code></p>
+          <p className="text-gray-500 text-xs">Three-tier processing: algorithms → Alice LLM → general LLM.</p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {[
@@ -1035,211 +947,9 @@ Allie ──nightly──► reads process/inbox/, sessions/, retrospections/
           {/* ── How it works ── */}
           <div className="p-3 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800 rounded-lg">
             <p className="text-xs text-indigo-700 dark:text-indigo-300">
-              <strong>Import pipeline:</strong> Drop a file path below → Alice examines the data → maps columns using learned lessons → produces a bundle.json outside WC3 → Athena reviews for hidden harms → you sign off → bundle enters WC3 through the Connection sync pipeline. All transformation happens outside WC3. Alice gets smarter with each import via lessons stored on the Connection record.
+              <strong>Import pipeline:</strong> Alice examines the data → maps columns using learned lessons → produces a bundle.json outside WC3 → Athena reviews for hidden harms → you sign off → bundle enters WC3 through the Connection sync pipeline. All transformation happens outside WC3. Alice gets smarter with each import via lessons stored on the Connection record.
             </p>
           </div>
-
-          {/* ── File path input ── */}
-          <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-            <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">1. Provide Data Source</h3>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                placeholder="File path: /Users/bill/Downloads/acme-products.csv"
-                value={importPath}
-                onChange={(e) => setImportPath(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && importPath.trim()) {
-                    setImportStatus('analyzing');
-                    // TODO: Call Alice import analysis endpoint
-                  }
-                }}
-                className="flex-1 px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 focus:ring-2 focus:ring-indigo-400 outline-none"
-              />
-              <button
-                onClick={() => {
-                  if (importPath.trim()) {
-                    setImportStatus('analyzing');
-                    // TODO: Call Alice import analysis endpoint
-                  }
-                }}
-                disabled={!importPath.trim() || importStatus === 'analyzing'}
-                className="px-4 py-2 text-sm font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {importStatus === 'analyzing' ? 'Analyzing...' : 'Analyze'}
-              </button>
-            </div>
-            <p className="mt-1 text-[10px] text-gray-400">Supports: CSV, JSON, XML, TSV. Alice reads the file, never moves or modifies the original.</p>
-          </div>
-
-          {/* ── Status flow ── */}
-          <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-            <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3">Pipeline Status</h3>
-            <div className="flex items-center gap-1 text-[10px]">
-              {['idle', 'analyzing', 'preview', 'reviewing', 'ready'].map((step, i) => (
-                <React.Fragment key={step}>
-                  {i > 0 && <span className="text-gray-300 dark:text-gray-600">→</span>}
-                  <span className={`px-2 py-1 rounded-full font-medium ${
-                    importStatus === step
-                      ? 'bg-indigo-600 text-white'
-                      : ['idle', 'analyzing', 'preview', 'reviewing', 'ready'].indexOf(importStatus) > i
-                        ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
-                        : 'bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-600'
-                  }`}>
-                    {step === 'idle' ? 'Waiting' :
-                     step === 'analyzing' ? 'Alice Analyzing' :
-                     step === 'preview' ? 'Preview & Map' :
-                     step === 'reviewing' ? 'Athena Review' :
-                     'Sign Off & Import'}
-                  </span>
-                </React.Fragment>
-              ))}
-            </div>
-          </div>
-
-          {/* ── Preview (shown after analysis) ── */}
-          {importStatus === 'preview' && importPreview && (
-            <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4 space-y-3">
-              <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300">2. Preview & Column Mapping</h3>
-
-              {/* Connection match */}
-              {importConnection && (
-                <div className="p-2 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded text-xs text-green-700 dark:text-green-300">
-                  Found existing Connection: <strong>{importConnection.name}</strong> — {importConnection.lessons_count} lessons learned. Last import: {importConnection.last_import_dt || 'never'}
-                </div>
-              )}
-
-              {/* Sample data */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-[10px] border-collapse">
-                  <thead>
-                    <tr className="bg-gray-100 dark:bg-gray-800">
-                      <th className="p-1 text-left font-bold text-gray-600 dark:text-gray-400">Source Column</th>
-                      <th className="p-1 text-left font-bold text-gray-600 dark:text-gray-400">→ WC3 Field</th>
-                      <th className="p-1 text-left font-bold text-gray-600 dark:text-gray-400">Sample</th>
-                      <th className="p-1 text-left font-bold text-gray-600 dark:text-gray-400">Confidence</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(importPreview.mappings || []).map((m: any, i: number) => (
-                      <tr key={i} className="border-b border-gray-100 dark:border-gray-800">
-                        <td className="p-1 font-mono">{m.source}</td>
-                        <td className="p-1">
-                          <input type="text" defaultValue={m.target}
-                            className="w-full px-1 py-0.5 text-[10px] border border-gray-200 dark:border-gray-700 rounded bg-white dark:bg-gray-800" />
-                        </td>
-                        <td className="p-1 text-gray-500 truncate max-w-[200px]">{m.sample}</td>
-                        <td className="p-1">
-                          <span className={`px-1 py-0.5 rounded text-[9px] font-bold ${
-                            m.confidence > 0.8 ? 'bg-green-100 text-green-700' :
-                            m.confidence > 0.5 ? 'bg-yellow-100 text-yellow-700' :
-                            'bg-red-100 text-red-700'
-                          }`}>{Math.round(m.confidence * 100)}%</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex gap-2">
-                <button className="px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
-                  onClick={() => setImportStatus('reviewing')}>
-                  Confirm Mappings → Athena Review
-                </button>
-                <button className="px-3 py-1.5 text-xs font-medium rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-300"
-                  onClick={() => { setImportStatus('idle'); setImportPreview(null); }}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ── Athena Review (shown after mapping confirmed) ── */}
-          {importStatus === 'reviewing' && (
-            <div className="border border-yellow-200 dark:border-yellow-800 rounded-lg p-4 space-y-3 bg-yellow-50 dark:bg-yellow-900/10">
-              <h3 className="text-sm font-bold text-yellow-700 dark:text-yellow-300">3. Athena Security Review</h3>
-              <p className="text-xs text-yellow-600 dark:text-yellow-400">
-                Athena inspects the bundle for hidden harms: malicious formulas, SQL injection in field values,
-                PII in unexpected columns, data that contradicts existing records, suspicious patterns
-                (e.g., all prices set to $0.01), embedded scripts, encoding attacks.
-              </p>
-              <div className="flex items-center gap-2">
-                <div className="animate-spin h-4 w-4 border-2 border-yellow-600 border-t-transparent rounded-full" />
-                <span className="text-xs text-yellow-700 dark:text-yellow-300">Athena reviewing bundle...</span>
-              </div>
-            </div>
-          )}
-
-          {/* ── Sign-off (shown after Athena clears) ── */}
-          {importStatus === 'ready' && importBundle && (
-            <div className="border border-green-200 dark:border-green-800 rounded-lg p-4 space-y-3 bg-green-50 dark:bg-green-900/10">
-              <h3 className="text-sm font-bold text-green-700 dark:text-green-300">4. Sign Off & Import</h3>
-
-              {/* Bundle header summary */}
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div><span className="text-gray-500">Source:</span> <strong>{importBundle.header?.source_name}</strong></div>
-                <div><span className="text-gray-500">File:</span> <strong>{importBundle.header?.source_file}</strong></div>
-                <div><span className="text-gray-500">Records:</span> <strong>{importBundle.header?.record_count}</strong></div>
-                <div><span className="text-gray-500">Skipped:</span> <strong>{importBundle.header?.skipped_count}</strong></div>
-                <div><span className="text-gray-500">Errors:</span> <strong>{importBundle.header?.error_count}</strong></div>
-                <div><span className="text-gray-500">Target model:</span> <strong>{importBundle.header?.model_target}</strong></div>
-                <div><span className="text-gray-500">Trust level:</span> <strong>{importBundle.header?.trust_level}</strong></div>
-                <div><span className="text-gray-500">Athena:</span>
-                  <strong className={importBundle.header?.athena_approved ? 'text-green-600' : 'text-red-600'}>
-                    {importBundle.header?.athena_approved ? ' Cleared' : ' Flagged'}
-                  </strong>
-                </div>
-                <div><span className="text-gray-500">Prepared by:</span> <strong>{importBundle.header?.prepared_by}</strong></div>
-                <div><span className="text-gray-500">Responsible:</span> <strong>{importBundle.header?.responsible_person}</strong></div>
-              </div>
-
-              {/* Athena findings */}
-              {(importBundle.header?.athena_findings || []).length > 0 && (
-                <div className="p-2 bg-yellow-100 dark:bg-yellow-900/30 rounded text-xs">
-                  <strong className="text-yellow-700">Athena findings:</strong>
-                  <ul className="mt-1 list-disc list-inside text-yellow-600">
-                    {importBundle.header.athena_findings.map((f: string, i: number) => (
-                      <li key={i}>{f}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div className="flex gap-2">
-                <button className="px-4 py-2 text-sm font-medium rounded-lg bg-green-600 text-white hover:bg-green-700"
-                  onClick={() => {
-                    // TODO: POST bundle to /wcapi/sync/receive/
-                    setImportStatus('idle');
-                    setImportPreview(null);
-                    setImportBundle(null);
-                    setImportPath('');
-                  }}>
-                  Sign Off & Import
-                </button>
-                <button className="px-3 py-1.5 text-xs font-medium rounded-lg bg-red-100 text-red-700 hover:bg-red-200"
-                  onClick={() => { setImportStatus('idle'); setImportBundle(null); }}>
-                  Reject
-                </button>
-              </div>
-
-              <p className="text-[10px] text-gray-400">
-                Signing off records your name, timestamp, and Athena's review on the bundle header.
-                The bundle is processed through the Connection's sync pipeline. Alice saves confirmed mappings as lessons.
-              </p>
-            </div>
-          )}
-
-          {/* ── Error state ── */}
-          {importStatus === 'error' && (
-            <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
-              <p className="text-xs text-red-700 dark:text-red-300">
-                Import failed. Check the file path and format. Alice will log the error for review.
-              </p>
-              <button className="mt-2 px-3 py-1 text-xs rounded bg-red-100 text-red-700 hover:bg-red-200"
-                onClick={() => setImportStatus('idle')}>Try Again</button>
-            </div>
-          )}
 
           {/* ── Lessons & instructions ── */}
           <details className="border border-gray-200 dark:border-gray-700 rounded-lg">
@@ -1305,108 +1015,5 @@ Allie ──nightly──► reads process/inbox/, sessions/, retrospections/
         </div>
       )}
     </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SpotlightPanel — Alice-guided walkthrough sequences
-// ---------------------------------------------------------------------------
-
-const BUILTIN_SEQUENCES: { name: string; desc: string; steps: import('@/utils/spotlight').SpotlightStep[] }[] = [
-  {
-    name: 'Find a Record',
-    desc: 'Model picker → search → select',
-    steps: [
-      { wc: 'db-model-picker', hint: 'Pick a model', wait: 'click' },
-      { wc: 'db-search', hint: 'Type to search', wait: 'input' },
-      { wc: 'db-list-pane', hint: 'Click a row to see details', wait: 'click' },
-    ],
-  },
-  {
-    name: 'Create a Record',
-    desc: 'New → fill fields → save',
-    steps: [
-      { wc: 'db-detail-toolbar', hint: 'Click + New', wait: 'click' },
-      { wc: 'db-detail-pane', hint: 'Fill in the fields', wait: 'time', delay: 5000 },
-    ],
-  },
-  {
-    name: 'Change Layout',
-    desc: 'List order → rearrange → save',
-    steps: [
-      { wc: 'db-list-toolbar', hint: 'Click List Order', wait: 'click' },
-      { wc: 'db-layouts-label', hint: 'Save your layout here', wait: 'time', delay: 3000 },
-    ],
-  },
-  {
-    name: 'Get Help',
-    desc: 'Shift+hover → copy tag → paste in Help',
-    steps: [
-      { wc: 'app', hint: 'Shift+hover any zone to see its name', wait: 'time', delay: 3000 },
-      { wc: 'get-help-dialog', hint: 'Paste here for help', wait: 'time', delay: 3000 },
-    ],
-  },
-];
-
-function SpotlightPanel() {
-  const [running, setRunning] = useState(false);
-  const [activeName, setActiveName] = useState('');
-
-  const handleRun = async (seq: typeof BUILTIN_SEQUENCES[0]) => {
-    const { runSequence } = await import('@/utils/spotlight');
-    setRunning(true);
-    setActiveName(seq.name);
-    runSequence(seq.steps, () => {
-      setRunning(false);
-      setActiveName('');
-    });
-  };
-
-  const handleStop = async () => {
-    const { stopSequence } = await import('@/utils/spotlight');
-    stopSequence();
-    setRunning(false);
-    setActiveName('');
-  };
-
-  return (
-    <details className="border border-blue-200 dark:border-blue-800 rounded-lg">
-      <summary className="p-3 cursor-pointer bg-blue-50 dark:bg-blue-900/30 rounded-t-lg">
-        <span className="text-sm font-bold text-blue-700 dark:text-blue-300">Guided Spotlight</span>
-        <span className="ml-2 text-xs text-blue-500">Alice walks you through workflows step by step</span>
-      </summary>
-      <div className="p-4 border-t border-blue-200 dark:border-blue-800">
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-          Click a sequence below. Alice will flash each element in turn — follow the highlights.
-          <br />
-          <strong>Cmd+Shift+S</strong> — manually spotlight any element (for training videos).
-          <strong> Cmd+Shift+T</strong> — send a training note to Alice.
-        </p>
-        {running && (
-          <div className="mb-3 flex items-center gap-2 p-2 bg-blue-100 dark:bg-blue-900/50 rounded text-xs text-blue-700 dark:text-blue-300">
-            <span className="animate-pulse">●</span> Running: {activeName}
-            <button onClick={handleStop} className="ml-auto px-2 py-0.5 bg-blue-200 dark:bg-blue-800 rounded text-[10px] hover:bg-blue-300">
-              Stop
-            </button>
-          </div>
-        )}
-        <div className="space-y-1">
-          {BUILTIN_SEQUENCES.map((seq) => (
-            <button
-              key={seq.name}
-              onClick={() => handleRun(seq)}
-              disabled={running}
-              className="w-full flex items-center justify-between p-2 text-left rounded hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 text-xs"
-            >
-              <span className="font-medium text-gray-700 dark:text-gray-300">{seq.name}</span>
-              <span className="text-gray-400">{seq.desc}</span>
-            </button>
-          ))}
-        </div>
-        <div className="mt-3 pt-3 border-t border-blue-100 dark:border-blue-900 text-[10px] text-gray-400">
-          Sequences stored as Document records (ida prefix SPOTLIGHT-*). Add new ones in the databrowser.
-        </div>
-      </div>
-    </details>
   );
 }

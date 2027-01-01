@@ -73,7 +73,7 @@ describe('the Alice page', () => {
   it('offers them where the server takes it', async () => {
     allowed = true;
     show(<AliceDashboard />);
-    fireEvent.click(await screen.findByText('LLM Config'));
+    fireEvent.click((await screen.findAllByText('LLM Config'))[0]);
     expect(screen.getByText('Add agent')).toBeTruthy();
   });
 
