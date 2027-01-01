@@ -28,6 +28,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { getRecord, refusedFrom, saveRecord } from "../../api/wcapi";
 import { getWidget, WIDGETS } from "../widgets";
 import { showToast } from "../../store/slices/toastSlice";
+import { saidOfSave, savedMessage } from "@/hooks/useRecordForm";
 import { useDispatch } from "react-redux";
 import { useAppSelector } from '@/store/hooks';
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
@@ -578,6 +579,7 @@ function DynamicDetail({
   // Extract form values when data or field registry changes
   const sentRef = useRef<Record<string, any> | null>(null);
   const [savedAt, setSavedAt] = useState(0);
+  const [savedSaid, setSavedSaid] = useState('');          // what the server said of the last save it took
   // The values an automatic save was refused with, and what the server said. They are not sent again by
   // themselves: only a change to a value, or Save, sends again.
   const [refused, setRefused] = useState<{ values: string; why: string } | null>(null);
@@ -637,7 +639,9 @@ function DynamicDetail({
       }
       if (Object.keys(payload).length > 1) {
         const sent = values;
-        await saveRecord(modelName, payload);
+        const answer: any = await saveRecord(modelName, payload);
+        const said = saidOfSave(answer?.messages);
+        setSavedSaid(said.join(' '));
         if (quiet) {
           // Show what the server saved (it fills what follows a choice: the project's name,
           // dt_expected from the deadline); a field changed while the save was out is kept.
@@ -645,7 +649,10 @@ function DynamicDetail({
           const saved = resp?.record || resp;
           if (saved) { sentRef.current = sent; setData(saved); }
           setSavedAt(Date.now());
-        } else dispatch(showToast({ message: "Saved", type: "success" }));
+        }
+        // A change the server took but for a field it says it did not save is told as the record's own form tells it. An
+        // automatic save with nothing to say is not announced.
+        if (!quiet || said.length) dispatch(showToast({ message: savedMessage(modelName, answer?.messages), type: "success" }));
       }
       setRefused(null);
       if (!quiet) setEditing(false);
@@ -791,7 +798,7 @@ function DynamicDetail({
       className="space-y-1.5" style={{ fontSize: fontSize === 0 ? 'inherit' : `calc(var(--db-font-size, 13px) + ${fontSize}px)` }}>
       {(autoSave || notTaken) && (
         <div className="db-font-xs db-text-dim" data-wc="autosave-state" aria-live="polite">
-          {saving ? 'saving…' : notTaken ? `not saved: ${notTaken}` : savedAt ? `saved ${new Date(savedAt).toLocaleTimeString()}` : 'changes save as you make them'}
+          {saving ? 'saving…' : notTaken ? `not saved: ${notTaken}` : savedAt ? `saved ${new Date(savedAt).toLocaleTimeString()}${savedSaid && `. ${savedSaid}`}` : 'changes save as you make them'}
         </div>
       )}
       {/* Toolbar — hidden when parent controls it via actionsRef */}

@@ -188,6 +188,16 @@ export function repriceNote(messages: unknown): string {
   return parts.join(', ');
 }
 
+/** What the server said of a save it took, in its own sentences: a field it did not save, and why. */
+export function saidOfSave(messages: unknown): string[] {
+  return (Array.isArray(messages) ? messages : []).filter((m: unknown): m is string => typeof m === 'string' && !!m);
+}
+
+/** What a taken save tells the person: that it was saved, what was repriced, and what the server said of it. */
+export function savedMessage(modelName: string, messages: unknown, message?: string): string {
+  return [message || `${modelName} saved`, repriceNote(messages), ...saidOfSave(messages)].filter(Boolean).join('. ');
+}
+
 /** The server's sentence for a refused save, else the error's. */
 export function refusalMessage(err: any): string {
   const resp = err?.response?.data;
@@ -450,9 +460,7 @@ export function useRecordForm(opts: RecordFormOptions) {
       const body = withCostReason(modelName, data, built);
       if (body === null) return false;
       const saved = sendsLines ? await saveTransactionWithLines(modelName, body) : await saveRecord(modelName, body);
-      const repriced = repriceNote(saved?.messages);
-      const said = (Array.isArray(saved?.messages) ? saved.messages : []).filter((m: unknown) => typeof m === 'string');
-      dispatch(showToast({ message: [opts?.message || `${modelName} saved`, repriced, ...said].filter(Boolean).join('. '), type: 'success' }));
+      dispatch(showToast({ message: savedMessage(modelName, saved?.messages, opts?.message), type: 'success' }));
       if (opts?.keepEditing !== true) setIsEditing(false);
       await fetchData();   // saving stays on until the saved record is on the screen
       onAfterSave?.();
