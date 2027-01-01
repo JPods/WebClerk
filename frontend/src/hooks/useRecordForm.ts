@@ -137,6 +137,7 @@ export interface RecordFormOptions {
   autoEdit?: boolean;
   /** In a list: hand over unsaved edits before the list moves on; take them back on Undo. */
   draft?: Record<string, any> | null;
+  onDraftTaken?: () => void;
   onRegisterDraft?: (get: DraftGetter) => void;
   /** The host's toolbar (DataBrowser inline pane) takes the form's actions. */
   onRegisterActions?: (actions: RecordFormActions) => void;
@@ -233,7 +234,7 @@ export function movedElsewhere(prev: any, record: any, edited: string[] = []): a
 }
 
 export function useRecordForm(opts: RecordFormOptions) {
-  const { modelName, recordId, layout, autoEdit, draft, onRegisterDraft,
+  const { modelName, recordId, layout, autoEdit, draft, onDraftTaken, onRegisterDraft,
           onRegisterActions, onEditStateChange, onAfterSave } = opts;
   const dispatch = useDispatch();
   const withLines = hasLineCard(layout);
@@ -262,7 +263,8 @@ export function useRecordForm(opts: RecordFormOptions) {
   const ownPage = !!recordId && windowPath?.split('?')[0] === recordPage(modelName, recordId);
   const [reopened, setReopened] = useState(() => (ownPage ? takeClosedDraft(modelName, recordId) : null));
   useEffect(() => (ownPage ? onReopened(modelName, recordId, setReopened) : undefined), [ownPage, modelName, recordId]);
-  useFormDraft({ recordId, data, editData, setEditData, setIsEditing, draft: draft ?? reopened, onRegisterDraft });
+  const draftTaken = useCallback(() => { setReopened(null); onDraftTaken?.(); }, [onDraftTaken]);
+  useFormDraft({ recordId, data, editData, setEditData, setIsEditing, draft: draft ?? reopened, onDraftTaken: draftTaken, onRegisterDraft });
 
   // ── Fetch ────────────────────────────────────────────────────────
   const fetchData = useCallback(async () => {

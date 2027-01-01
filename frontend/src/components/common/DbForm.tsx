@@ -100,6 +100,7 @@ export interface DbFormProps {
   /** In a list: hand over unsaved edits before the list moves on; take them back on Undo. */
   onRegisterDraft?: (get: DraftGetter) => void;
   draft?: Record<string, any> | null;
+  onDraftTaken?: () => void;
   onWorkflowComplete?: (result?: any) => void;
   onNavigate?: (model: string, id: number) => void;
   [key: string]: unknown;   // a host's extra props (DataBrowser: modeProp, id, dataProp, hideBreadcrumb)
@@ -114,7 +115,7 @@ const badge = (tone: 'amber' | 'red' | 'slate', text: string, title?: string) =>
 
 const DbFormView: React.FC<DbFormProps> = (props) => {
   const { modelName: propModel, recordId: propId, formName: hostForm, onClose, inline, onRegisterActions, onEditStateChange,
-          onCancelInline, onSaved, onAfterSave, onRegisterDraft, draft, onWorkflowComplete, onNavigate } = props;
+          onCancelInline, onSaved, onAfterSave, onRegisterDraft, draft, onDraftTaken, onWorkflowComplete, onNavigate } = props;
   const params = useParams<{ model?: string; id?: string }>();
   const modelName = propModel || params.model || '';
   const recordId = propId || (params.id ? Number(params.id) : 0);
@@ -146,7 +147,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
   const form = useRecordForm({
     modelName, recordId, layout: activeLayout,
     autoEdit: personUI<boolean>(authUser, 'detail.auto_edit'),
-    draft, onRegisterDraft, onRegisterActions, onEditStateChange, onAfterSave: afterSave,
+    draft, onDraftTaken, onRegisterDraft, onRegisterActions, onEditStateChange, onAfterSave: afterSave,
   });
   const { data, currentData, isEditing } = form;
   useEffect(() => { if (data) setOwnForm(formOfRecord(modelName, data)); }, [modelName, data]);

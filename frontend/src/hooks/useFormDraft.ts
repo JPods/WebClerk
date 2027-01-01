@@ -20,10 +20,13 @@ interface Options {
   setIsEditing: (on: boolean) => void;
   /** Edits to put back once this record has loaded (from the list's Undo). */
   draft?: Record<string, any> | null;
+  /** The edits are on the form now: whoever handed them over forgets them, or they came back each time the record was
+   *  opened, after a save too (live test 2027-01-01). */
+  onDraftTaken?: () => void;
   onRegisterDraft?: (get: DraftGetter) => void;
 }
 
-export function useFormDraft({ recordId, data, editData, setEditData, setIsEditing, draft, onRegisterDraft }: Options) {
+export function useFormDraft({ recordId, data, editData, setEditData, setIsEditing, draft, onDraftTaken, onRegisterDraft }: Options) {
   // The edit copy as the record loaded — a form may fill it on load (a transaction takes its
   // customer's price level), and that is not an edit.
   const loaded = useRef<string | null>(null);
@@ -50,5 +53,6 @@ export function useFormDraft({ recordId, data, editData, setEditData, setIsEditi
     applied.current = draft;
     setEditData(structuredClone(draft));
     setIsEditing(true);
-  }, [draft, data, recordId, setEditData, setIsEditing]);
+    onDraftTaken?.();
+  }, [draft, data, recordId, setEditData, setIsEditing, onDraftTaken]);
 }

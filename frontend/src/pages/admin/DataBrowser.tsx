@@ -326,6 +326,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   const registerDraft = useCallback((get: DraftGetter) => { detailDraftRef.current = get; }, []);
   const [dropped, setDropped] = useState<{ id: number; draft: Record<string, any>; admin: boolean } | null>(null);
   const [restoring, setRestoring] = useState<{ id: number; draft: Record<string, any>; admin: boolean } | null>(null);
+  const draftTaken = useCallback(() => setRestoring(null), []);          // handed to the form once, then forgotten
   useEffect(() => {
     if (!dropped) return;
     const t = setTimeout(() => setDropped(null), 12000);
@@ -1198,6 +1199,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                   onSaved={() => db.fetchRecords()}
                   onRegisterDraft={registerDraft}
                   draft={restoring && !restoring.admin && restoring.id === detailId ? restoring.draft : null}
+                  onDraftTaken={draftTaken}
                   onCancelInline={() => { db.setSelectedId(null); }}
                   onRegisterActions={(actions: { save?: () => void; saveEdits?: () => Promise<boolean>; refresh?: () => void; cancel?: () => void; addNew?: () => void; delete?: () => void; mayEdit?: boolean; ida?: string }) => {
                     detailSaveRef.current = actions.save || null;
