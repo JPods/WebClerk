@@ -44,7 +44,8 @@ export interface ClockState { read: boolean; running: RunningClock[]; question: 
 
 /** What the server's moment is ahead of this browser's, so an elapsed time reads true. */
 let ahead = 0;
-let state: ClockState = { read: false, running: [], question: null, message: "" };
+const NOTHING: ClockState = { read: false, running: [], question: null, message: "" };
+let state: ClockState = NOTHING;
 const watchers = new Set<() => void>();
 const piecesWatchers = new Map<number, Set<(pieces: ClockPiece[] | null) => void>>();
 
@@ -76,6 +77,8 @@ export async function readPieces(actionId: number): Promise<ClockPiece[]> {
   }));
 }
 
+/** The person has left: their clocks, and a question waiting for their answer, are not the next person's. */
+export const forgetClocks = () => set(NOTHING);
 export const clearMessage = () => set({ message: "" });
 export const cancelQuestion = () => set({ question: null });
 

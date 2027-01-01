@@ -12,15 +12,12 @@ export function getDetailViewPref(isStaff: boolean): DetailViewPref {
 /** is_staff (a superuser is staff): who may see db.detail and the View selector. */
 export const isStaffUser = (u: { is_staff?: boolean; is_superuser?: boolean } | null | undefined) =>
   !!(u?.is_staff || u?.is_superuser);
-import { useDispatch } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import { FiLogOut } from "react-icons/fi";
 import { GridIcon } from "../icons";
 import { useWindowManager } from "../context/WindowManagerContext";
 import { logout as logoutRequest } from "../api/auth";
 import { useAppSelector } from "../store/hooks";
-import { clearTokens } from "../api/axios";
-import { clearUser } from "../store/slices/authSlice";
 import TaskManagerIndicator from "../components/header/TaskManagerIndicator";
 import HelpMenu from "../components/common/HelpMenu";
 import { DemoEmailButton } from "../components/common/DemoEmail";
@@ -34,7 +31,6 @@ export default function MacTopBar({ activePath }: Props) {
   const { windows, closeWindow, activateWindow } = useWindowManager();
   const { user } = useAppSelector((state) => state.auth);
   const apiBusy = useAppSelector((state) => state.loading.isApiLoading);
-  const dispatch = useDispatch();
   const navigate = useNavigate();
   const [loggingOut, setLoggingOut] = useState(false);
   const [detailView, setDetailView] = useState<DetailViewPref>(() => getDetailViewPref(isStaffUser(user)));
@@ -193,8 +189,6 @@ export default function MacTopBar({ activePath }: Props) {
               if (loggingOut) return;
               setLoggingOut(true);
               try { await logoutRequest(); } catch { /* no-op */ }
-              clearTokens();
-              dispatch(clearUser());
               navigate("/login");
               setLoggingOut(false);
             }}

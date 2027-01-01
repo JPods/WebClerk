@@ -34,6 +34,11 @@ export function takeClosedDraft(model: string, id: number): Edits | null {
   return edits;
 }
 
+/** Sign-out: edits handed over and not yet taken go with the person who typed them. */
+export function forgetClosedDrafts(): void {
+  handedOver.clear();
+}
+
 /** A record's page that is open takes an Undo's edits itself. Returns the way to stop. */
 export function onReopened(model: string, id: number, take: (edits: Edits) => void): () => void {
   const page = recordPage(model, id);

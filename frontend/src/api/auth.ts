@@ -1,7 +1,7 @@
 /* LastChecked: 2026-03-14 | WhereUsed: TODO(wc3-schema-audit) | WhoCreated: Unknown */
-import apiClient, { authClient, clearResponseCache, clearTokens, persistTokens } from "./axios"; // separated clients
+import apiClient, { authClient, clearTokens, persistTokens, resetClientState, tellOtherTabs } from "./axios"; // separated clients
 import { AuthURL, PostLoginURL } from "../routes/network"; // Adjust the import path as necessary
-import { User, setUser, clearUser } from "../store/slices/authSlice";
+import { User, setUser } from "../store/slices/authSlice";
 import { store } from "../store";
 import { giveBackHolds } from "../hooks/useEditHold";
 
@@ -76,20 +76,6 @@ const persistUserProfile = (user: User | null) => {
   }
 };
 
-const resetClientState = () => {
-  // Clear tokens and cached GET responses so a new identity cannot see old data
-  clearTokens();
-  clearResponseCache();
-  if (typeof localStorage !== "undefined") {
-    localStorage.removeItem("userProfile");
-  }
-  try {
-    store.dispatch(clearUser());
-  } catch {
-    // dispatch is best-effort; ignore if store not ready
-  }
-};
-
 export const mapApiProfileToUser = (input: any): User => {
   const raw = unwrapUserPayload(input) ?? {};
 
@@ -125,7 +111,11 @@ export const login = async (credentials:any) => {
     const access = payload?.access;
     const user = mapApiProfileToUser(payload?.user ?? payload);
 
-    resetClientState();
+    // Signing in again as the same person ("Session expires in…") keeps their window tabs.
+    const before = store.getState().auth.user?.id;
+    if (before != null && String(before) === String(user.id)) clearTokens();
+    else resetClientState();
+    tellOtherTabs(user.id || null);
     if (access) persistTokens(access);
     if (hasUserIdentity(user)) {
       persistUserProfile(user);
@@ -151,6 +141,7 @@ export const logout = async () => {
     throw error.response?.data || { message: error.message || 'Request failed' };
   } finally {
     resetClientState();
+    tellOtherTabs(null);
   }
 };
 

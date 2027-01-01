@@ -12,7 +12,7 @@ import { getUI, setUI } from "@/utils/contactUI";
 import { PageRoutes } from "@/routes/Routes";
 import { parseDatetimeInput } from "@/utils/fieldFormatters";
 import { Elapsed } from "./ClockButton";
-import { cancelQuestion, clearMessage, clock, readClocks, showElapsed, toLocalInput, useClocks, type ClockQuestion, type RunningClock } from "./clock";
+import { cancelQuestion, clearMessage, clock, forgetClocks, readClocks, showElapsed, toLocalInput, useClocks, type ClockQuestion, type RunningClock } from "./clock";
 import "./clock.css";
 
 /** Each running clock: what it is on, how long, and Stop. */
@@ -82,7 +82,11 @@ const RunningClocks: React.FC<{ showList?: boolean }> = ({ showList = true }) =>
   const held = useRef<{ dx: number; dy: number } | null>(null);
   const staff = !!me?.id && me.is_portal !== true;
 
-  useEffect(() => { if (staff) readClocks(Number(me.id)); }, [staff, me?.id]);
+  useEffect(() => {
+    if (!staff) return;
+    readClocks(Number(me.id));
+    return forgetClocks;
+  }, [staff, me?.id]);
 
   if (!staff) return null;
   const folded = !!place?.folded;

@@ -13,6 +13,11 @@ export function registerToastAction(run: () => void): string {
   return id;
 }
 
+/** Sign-out: the offer, and what it holds (the edits an Undo would put back), go with the person it was made to. */
+export function forgetToastAction(): void {
+  current = null;
+}
+
 /** Run the action the toast named, once. */
 export function runToastAction(id: string): void {
   if (!current || current.id !== id) return;

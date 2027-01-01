@@ -27,6 +27,8 @@ type WindowManagerCtx = {
   activePath: string | null;
   ensureWindow: (path: string, title?: string, options?: EnsureWindowOptions) => void;
   closeWindow: (path: string) => void;
+  /** Every window goes, and nothing is set aside for an Undo: the person has left. */
+  closeAll: () => void;
   minimizeWindow: (path: string, minimized?: boolean) => void;
   activateWindow: (path: string) => void;
   /** A page in the window asks to be told before it closes, however it is closed: it sets unsaved edits aside then.
@@ -120,6 +122,11 @@ export const WindowManagerProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, [windows, activePath]);
 
+  const closeAll = useCallback(() => {
+    skipAutoCreateForPathRef.current = null;
+    setWindows([]);
+  }, []);
+
   const minimizeWindow = useCallback((path: string, minimized = true) => {
     setWindows((prev) => prev.map((w) => (w.path === path ? { ...w, minimized, maximized: minimized ? false : w.maximized } : w)));
   }, []);
@@ -159,8 +166,8 @@ export const WindowManagerProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const api = useMemo<WindowManagerCtx>(
-    () => ({ windows, activePath, ensureWindow, closeWindow, minimizeWindow, activateWindow, beforeClose, updateWindowPosition, maximizeWindow, updateWindowSize, updateWindowPath, setNavigate, skipAutoCreateForPathRef }),
-    [windows, activePath, ensureWindow, closeWindow, minimizeWindow, activateWindow, beforeClose, updateWindowPosition, maximizeWindow, updateWindowSize, updateWindowPath, setNavigate]
+    () => ({ windows, activePath, ensureWindow, closeWindow, closeAll, minimizeWindow, activateWindow, beforeClose, updateWindowPosition, maximizeWindow, updateWindowSize, updateWindowPath, setNavigate, skipAutoCreateForPathRef }),
+    [windows, activePath, ensureWindow, closeWindow, closeAll, minimizeWindow, activateWindow, beforeClose, updateWindowPosition, maximizeWindow, updateWindowSize, updateWindowPath, setNavigate]
   );
 
   return <WindowManagerContext.Provider value={api}>{children}</WindowManagerContext.Provider>;

@@ -7,6 +7,7 @@ import { AiHelpWidget } from '../components/AiHelpWidget';
 import { IssueReporter } from '../components/IssueReporter';
 import RunningClocks from '../components/clock/RunningClocks';
 import { PageRoutes } from './Routes';
+import { useAppSelector } from "../store/hooks";
 import PrivateRoute from "./PrivateRoute";
 import PortalRoute from "./PortalRoute";
 import { recordRoutes } from "./recordRoutes";
@@ -83,16 +84,18 @@ const HomeRedirect: React.FC = () => {
  *  frame (a parade's stop: the page alone; the parade around it has them). */
 const FloatingWidgets: React.FC = () => {
   const { pathname } = useLocation();
+  const person = useAppSelector((s) => s.auth.user?.id);
   if (pathname.startsWith('/json-tree')) return null;
   if (window.self !== window.top) return null;
   // the clock on a phone is the clock alone: the round buttons would cover its own
   if (pathname === PageRoutes.clock && window.matchMedia('(max-width: 640px)').matches) return <RunningClocks showList={false} />;
-  return <>
+  // One set per person: an issue half typed, or a talk with Alice, is not the next person's to read.
+  return <React.Fragment key={person ?? 'nobody'}>
     <DataSetBadge position="bottom-right" showDetails />
     <AiHelpWidget position="bottom-right" />
     <IssueReporter />
     <RunningClocks showList={pathname !== PageRoutes.clock} />
-  </>;
+  </React.Fragment>;
 };
 
 const Router: React.FC = () => {

@@ -18,10 +18,11 @@
  *   record-deleted   — a record was deleted (sent by deleteRecord)
  *   model-changed    — DataBrowser switched models
  *   theme-changed    — theme toggled (sync across windows)
+ *   person-changed   — the browser's session ended (data: null) or is now this person's (data: their id)
  */
 
 export type ChannelMessage = {
-  type: 'record-selected' | 'record-saved' | 'record-deleted' | 'model-changed' | 'theme-changed';
+  type: 'record-selected' | 'record-saved' | 'record-deleted' | 'model-changed' | 'theme-changed' | 'person-changed';
   model?: string;
   id?: number;
   field?: string;

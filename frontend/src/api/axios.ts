@@ -3,6 +3,10 @@ import axios, { AxiosError, AxiosInstance, AxiosResponse } from "axios";
 import { AuthURL, NetworkInfo } from "../routes/network";
 import { store } from "../store";
 import { clearUser, setRefreshExpires } from "../store/slices/authSlice";
+import { hideToast } from "../store/slices/toastSlice";
+import { forgetClosedDrafts } from "../hooks/closedDrafts";
+import { forgetToastAction } from "../utils/toastActions";
+import { windowChannel } from "../utils/windowChannel";
 import { emailNotSent } from "../store/slices/demoEmailSlice";
 import { emailKept } from "../store/slices/unsentEmailSlice";
 import {
@@ -201,6 +205,24 @@ export const clearTokens = () => {
   clearResponseCache();
 };
 
+/** The signed-in person leaves this page: their token, cached answers and profile, the edits an Undo would put back and
+ *  the toast that offers it. Every way a session ends comes here: sign-out, a refused refresh, another person's sign-in,
+ *  in this tab or another. What a page or a floating window holds goes when it closes: the pages with the signed-in
+ *  routes, the window tabs by AuthInitializer, the floating widgets by their key (routes/Router.tsx). Undo used to
+ *  outlive the sign-out and put one person's edits in front of the next (live test 2027-01-01). */
+export const resetClientState = () => {
+  clearTokens();
+  if (typeof localStorage !== "undefined") localStorage.removeItem("userProfile");
+  forgetClosedDrafts();
+  forgetToastAction();
+  store.dispatch(hideToast());
+  store.dispatch(clearUser());
+};
+
+/** The browser's tabs share one session (the refresh cookie): the others hear that it ended (null) or whose it is now. */
+export const tellOtherTabs = (person: string | number | null) =>
+  windowChannel.send({ type: "person-changed", data: person });
+
 // Instance for protected API calls
 // Use relative URL in development so Vite proxy intercepts it
 // In production, use absolute URL from NetworkInfo
@@ -309,11 +331,10 @@ const attachAuthInterceptors = (client: AxiosInstance) => {
           return client(originalRequest);
         } catch (refreshErr) {
           processQueue(null);
-          clearTokens();
-          // Update global auth state so UI reacts immediately
-          try {
-            store.dispatch(clearUser());
-          } catch { /* no-op */ }
+          // Refused by the server, the session has ended for every tab; not reached, only this one is signed out.
+          const ended = (refreshErr as AxiosError)?.response?.status === 401 && !!store.getState().auth.user;
+          resetClientState();
+          if (ended) tellOtherTabs(null);
           // Log the error before rejecting
           onResponseError(error);
           if (trackId)

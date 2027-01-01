@@ -1,9 +1,12 @@
 /* LastChecked: 2026-03-14 | WhereUsed: TODO(wc3-schema-audit) | WhoCreated: Unknown */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { mapApiProfileToUser, userDetails } from "../../api/auth";
-import { bootstrapAuth, clearTokens } from "../../api/axios";
+import { bootstrapAuth, resetClientState } from "../../api/axios";
+import { useWindowManager } from "../../context/WindowManagerContext";
+import { store } from "../../store";
+import { windowChannel } from "../../utils/windowChannel";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
-import { clearUser, setLoading, setUser } from "../../store/slices/authSlice";
+import { setLoading, setUser } from "../../store/slices/authSlice";
 
 // Syncs Redux auth state with stored tokens/user on initial load and refreshes profile.
 // On page load the access token is NOT in localStorage — it lives in memory only.
@@ -12,6 +15,22 @@ import { clearUser, setLoading, setUser } from "../../store/slices/authSlice";
 export default function AuthInitializer() {
   const dispatch = useAppDispatch();
   const { user } = useAppSelector((state) => state.auth);
+
+  // The window tabs are the person's: when they leave, or another signs in, none stays open for the next.
+  const { closeAll } = useWindowManager();
+  const person = user?.id ?? null;
+  const was = useRef(person);
+  useEffect(() => {
+    if (was.current != null && String(was.current) !== String(person)) closeAll();
+    was.current = person;
+  }, [person, closeAll]);
+
+  // Another tab ended the session or signed someone else in: this one holds the earlier person's work no longer.
+  useEffect(() => windowChannel.on("person-changed", ({ source, data: now }) => {
+    const mine = store.getState().auth.user?.id;
+    if (source === windowChannel.windowId || mine == null || String(now) === String(mine)) return;
+    resetClientState();
+  }), []);
 
   useEffect(() => {
     let mounted = true;
@@ -35,9 +54,7 @@ export default function AuthInitializer() {
         const token = await bootstrapAuth();
         if (!token) {
           // No valid session — clear everything
-          clearTokens();
-          if (typeof localStorage !== "undefined") localStorage.removeItem("userProfile");
-          dispatch(clearUser());
+          resetClientState();
           return;
         }
 
@@ -50,14 +67,10 @@ export default function AuthInitializer() {
           }
           dispatch(setUser(mapped));
         } else {
-          clearTokens();
-          if (typeof localStorage !== "undefined") localStorage.removeItem("userProfile");
-          dispatch(clearUser());
+          resetClientState();
         }
       } catch {
-        clearTokens();
-        if (typeof localStorage !== "undefined") localStorage.removeItem("userProfile");
-        dispatch(clearUser());
+        resetClientState();
       } finally {
         if (mounted) dispatch(setLoading(false));
       }

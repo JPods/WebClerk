@@ -4,8 +4,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 const order: string[] = [];
 vi.mock('../../hooks/useEditHold', () => ({ giveBackHolds: async () => { await Promise.resolve(); order.push('holds given back'); } }));
-vi.mock('../axios', () => ({ default: {}, clearResponseCache: () => {}, persistTokens: () => {},
-  clearTokens: () => order.push('token cleared'),
+vi.mock('../axios', () => ({ default: {}, persistTokens: () => {}, clearTokens: () => {}, tellOtherTabs: () => {},
+  resetClientState: () => order.push('token cleared'),
   authClient: { post: async (url: string) => { order.push(url); return { data: {} }; } } }));
 vi.mock('../../store', () => ({ store: { dispatch: () => {} } }));
 import { logout } from '../auth';
