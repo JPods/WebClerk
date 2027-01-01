@@ -4,9 +4,9 @@ import { useEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const h = vi.hoisted(() => ({ db: {} as any, saved: [] as string[], discarded: [] as string[], deleteRecord: vi.fn(), deletes: (() => true) as (model: string) => boolean, reports: {} as any, made: {} as any, workflow: {} as any, taken: true, staff: false, refreshed: [] as string[], email: vi.fn(), dispatch: vi.fn(), draft: null as any, ensureWindow: vi.fn() }));
+const h = vi.hoisted(() => ({ db: {} as any, saved: [] as string[], discarded: [] as string[], deleteRecord: vi.fn(), deletes: (() => true) as (model: string) => boolean, reports: {} as any, made: {} as any, workflow: {} as any, taken: true, staff: false, refreshed: [] as string[], email: vi.fn(), dispatch: vi.fn(), draft: null as any, ensureWindow: vi.fn(), closing: null as null | (() => void) }));
 vi.mock('react-redux', async (original) => ({ ...(await original() as object), useDispatch: () => h.dispatch }));
-vi.mock('@/context/WindowManagerContext', async (original) => ({ ...(await original() as object), useWindowManagerSafe: () => ({ ensureWindow: h.ensureWindow, updateWindowPath: vi.fn() }) }));
+vi.mock('@/context/WindowManagerContext', async (original) => ({ ...(await original() as object), useWindowManagerSafe: () => ({ ensureWindow: h.ensureWindow, updateWindowPath: vi.fn(), beforeClose: (_path: string, tell: () => void) => { h.closing = tell; return () => undefined; } }) }));
 vi.mock('@/store/hooks', () => ({ useAppSelector: (f: any) => f({ auth: { isAuthenticated: true, user: { id: 1, role: 'admin', is_staff: h.staff } }, company: {} }) }));
 vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({ hasModelAccess: (model: string, operation: string) => operation !== 'delete' || h.deletes(model) }) }));
 vi.mock('@/hooks/useDataBrowser', async (original) => ({ ...(await original() as object), useDataBrowser: () => h.db }));
@@ -34,6 +34,7 @@ vi.mock('../dbRoutes', () => {
   return { APP_DETAIL_ROUTES: {}, FORM_FOR_ANY_MODEL: Form, APP_DETAIL_COMPONENTS: {} };
 });
 import DataBrowser from '../DataBrowser';
+import { WindowPathProvider } from '@/context/WindowPathContext';
 import { WindowInFront } from '@/context/WindowInFrontContext';
 import { takeClosedDraft } from '@/hooks/closedDrafts';
 import { runToastAction } from '@/utils/toastActions';
@@ -167,6 +168,35 @@ it('the staff field grid\'s edits come back too', async () => {
   expect(h.db.setSelectedRecord).toHaveBeenCalledWith(edited);
   expect(h.db.setIsDirty).toHaveBeenLastCalledWith(true);
   window.history.pushState({}, '', '/');
+});
+
+// The x of the list's tab dropped what was typed in the field grid, without a word (fix-live3, left open).
+it.each([true, false])('the x of the list\'s tab offers the field grid\'s edits back on the record\'s page (typed: %s)', async (typed) => {
+  window.history.pushState({}, '', '/db?view=detail');
+  const edited = { id: 157, ida: '157-so', version: 1, terms: 'typed' };
+  h.db = { ...list('order', 157), selectedRecord: edited, isDirty: typed, currentCollapsed: [], detailRowSizes: {}, validationErrors: {} };
+  h.staff = true;
+  const { unmount } = render(<WindowPathProvider value="/order"><DataBrowser /></WindowPathProvider>);
+  await screen.findByTitle('Discard Changes');
+  h.closing?.();                             // as closeWindow does, then the page goes
+  unmount();
+  window.history.pushState({}, '', '/');
+  if (!typed) { expect(offered()).toEqual([]); return; }
+  expect(offered()).toMatchObject([{ message: 'Edits to order 157-so were not saved', action: { label: 'Undo' } }]);
+  act(() => runToastAction(offered()[0].action.id));
+  expect(h.ensureWindow).toHaveBeenCalledWith('/order/157', 'order 157-so');
+  expect(takeClosedDraft('order', 157)).toEqual(edited);
+});
+
+it('Undo of a Discard after the list\'s tab was closed opens the record\'s page with the edits', async () => {
+  h.db = list('customer', 5611); h.draft = { id: 5611, ida: 'CUST-03', version: 1, company: 'typed' };
+  const { unmount } = render(<DataBrowser />);
+  await screen.findByText('form of customer 5611');
+  zed();
+  unmount();
+  act(() => runToastAction(offered()[0].action.id));
+  expect(h.ensureWindow).toHaveBeenCalledWith('/customer/5611', 'customer CUST-03');
+  expect(takeClosedDraft('customer', 5611)).toMatchObject({ company: 'typed' });
 });
 
 it('Cmd+Z in the page in front leaves the edits of a list behind it', async () => {

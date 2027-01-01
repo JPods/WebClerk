@@ -15,6 +15,7 @@ import { EMAIL_DOCUMENTS, actsOnSelection, runOnSelection } from './reportOnSele
 import { labelsOf, onSelection } from './onSelection';
 import { pickedOne, readPrintedList } from './printedList';
 import { useWindowInFront } from '@/context/WindowInFrontContext';
+import { useWindowPath } from '@/context/WindowPathContext';
 import { useWindowManagerSafe } from '@/context/WindowManagerContext';
 import { reopenWithEdits } from '@/hooks/closedDrafts';
 import { registerToastAction } from '@/utils/toastActions';
@@ -349,24 +350,35 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   const windowManager = useWindowManagerSafe();
   const shown = useRef({ model: shownModel, id: shownId });
   useEffect(() => { shown.current = { model: shownModel, id: shownId }; });
+  useEffect(() => () => { shown.current = { model: '', id: null }; }, []);          // the list is closed: it shows nothing
+  const gridEdits = () => (db.isDirty && db.selectedRecord ? structuredClone(db.selectedRecord) as Record<string, any> : null);
   const discardEdits = () => {
-    const { model, id } = shown.current;
     const admin = !detailCancelRef.current;
-    const draft = admin ? (db.isDirty && db.selectedRecord ? structuredClone(db.selectedRecord) as Record<string, any> : null)
-      : detailDraftRef.current?.() ?? null;
+    const draft = admin ? gridEdits() : detailDraftRef.current?.() ?? null;
     setRestoring(null);          // edits an Undo brought back are discarded too, and do not return with the record
     if (detailCancelRef.current) { detailCancelRef.current(); db.setIsDirty(false); }
     else { db.discardRecordEdits(); }
+    offerUndo(draft, admin, 'were discarded');
+  };
+  // One key drops everything typed on the form, so the toast offers it back (live test 2027-01-01): on the form while it
+  // still shows the record; gone from it, on the record's own page, as after a close.
+  const offerUndo = (draft: Record<string, any> | null, admin: boolean, what: string) => {
+    const { model, id } = shown.current;
     if (!draft || id == null) return;
-    // One key drops everything typed on the form, so the toast offers it back (live test 2027-01-01): on the form while it
-    // still shows the record; gone from it, on the record's own page, as after a close.
     const undo = registerToastAction(() => {
       if (shown.current.model === model && shown.current.id === id) { setRestoring({ id: Number(id), draft, admin }); return; }
       if (windowManager) reopenWithEdits(windowManager.ensureWindow, model, Number(id), draft, `${model} ${draft.ida || `#${id}`}`);
     });
-    dispatch(showToast({ message: `Edits to ${model} ${draft.ida || `#${id}`} were discarded`, type: 'warning', duration: 8000,
+    dispatch(showToast({ message: `Edits to ${model} ${draft.ida || `#${id}`} ${what}`, type: 'warning', duration: 8000,
                          action: { id: undo, label: 'Undo' } }));
   };
+  // The x of the list's tab: a form beside the list offers its own edits back (DbForm); the field grid's are the list's
+  // to offer, and were lost without a word.
+  const windowPath = useWindowPath();
+  const beforeClose = windowManager?.beforeClose;
+  const leaving = useRef(() => {});
+  useEffect(() => { leaving.current = () => { if (!detailCancelRef.current) offerUndo(gridEdits(), true, 'were not saved'); }; });
+  useEffect(() => (windowPath ? beforeClose?.(windowPath, () => leaving.current()) : undefined), [windowPath, beforeClose]);
 
   // ── Draggable splitter between list and detail panes ──
   // The saved width is from whatever window it was dragged in; in a narrower one (the form
