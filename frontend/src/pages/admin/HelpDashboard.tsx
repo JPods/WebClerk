@@ -1,7 +1,7 @@
 /**
- * HelpDashboard — context-aware help center with three-source collection builder.
+ * HelpDashboard — context-aware help center with a collection builder.
  *
- * Sources: Local (company docs), WCHQ (webclerk.net), User Groups (community)
+ * Sources: Local (company docs), WCHQ (webclerk.net, webclerk.com)
  * Features: bookmarks, recently viewed, glossary, keyboard shortcuts,
  * report a problem, "was this helpful?" feedback, collection builder.
  *
@@ -22,7 +22,7 @@ interface HelpItem {
   id: string;
   title: string;
   body: string;
-  source: 'local' | 'wchq' | 'usergroup';
+  source: 'local' | 'wchq';
   category: string;
   url?: string;
 }
@@ -33,11 +33,7 @@ interface HelpItem {
 
 const WCHQ_RESOURCES: HelpItem[] = [
   { id: 'wchq-1', title: 'Getting Started Videos', body: 'Video tutorials for new WebClerk users covering setup, first order, and invoicing.', source: 'wchq', category: 'video', url: 'https://webclerk.net/videos.html' },
-  { id: 'wchq-2', title: 'WebClerk API Documentation', body: 'Complete wcapi endpoint reference — get, save, delete, manage.', source: 'wchq', category: 'api', url: 'https://webclerk.net/videos.html' },
-  { id: 'wchq-3', title: 'Data Services Catalog', body: 'Available WCHQ data services: catalog cleaning, tax APIs, shipping rate APIs, proximity search.', source: 'wchq', category: 'service', url: 'https://webclerk.net/videos.html' },
-  { id: 'wchq-4', title: 'MCP Server Templates', body: 'Downloadable MCP server templates for common integrations: tax, shipping, cash, time tracking.', source: 'wchq', category: 'developer', url: 'https://webclerk.net/videos.html' },
-  { id: 'wchq-5', title: 'Community Layout Library', body: 'Browse and download DataBrowser layouts submitted by other users.', source: 'wchq', category: 'layout', url: 'https://webclerk.net/videos.html' },
-  { id: 'wchq-6', title: 'User Group Forums', body: 'Connect with other WebClerk users. Share tips, ask questions, submit layouts for bonus credit.', source: 'wchq', category: 'community', url: 'https://webclerk.net/videos.html' },
+  { id: 'wchq-2', title: 'WebClerk API Documentation', body: 'Complete wcapi endpoint reference — get, save, delete, manage.', source: 'wchq', category: 'api', url: 'https://www.webclerk.com/readmes/' },
 ];
 
 // Keyboard shortcuts reference
@@ -68,7 +64,7 @@ export default function HelpDashboard() {
   const [coaching, setCoaching] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeTab, setActiveTab] = useState<'local' | 'wchq' | 'usergroup' | 'collection' | 'glossary' | 'shortcuts'>('local');
+  const [activeTab, setActiveTab] = useState<'local' | 'wchq' | 'collection' | 'glossary' | 'shortcuts'>('local');
   const [bookmarks, setBookmarks] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem('help-bookmarks') || '[]')); } catch { return new Set(); }
   });
@@ -177,7 +173,7 @@ export default function HelpDashboard() {
   );
 
   // Render a help item
-  const renderItem = (item: { id: string; name?: string; title?: string; body?: string; description?: string; url?: string }, source: 'local' | 'wchq' | 'usergroup') => {
+  const renderItem = (item: { id: string; name?: string; title?: string; body?: string; description?: string; url?: string }, source: 'local' | 'wchq') => {
     const id = source === 'local' ? `local-${item.id}` : (item as any).id || `${source}-${item.id}`;
     const title = item.name || (item as any).title || 'Untitled';
     const isBookmarked = bookmarks.has(id);
@@ -192,7 +188,7 @@ export default function HelpDashboard() {
             {isBookmarked ? '★' : '☆'}
           </button>
           <span className={`text-[9px] px-1.5 py-0.5 rounded font-semibold uppercase ${
-            source === 'local' ? 'bg-green-100 text-green-700' : source === 'wchq' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'
+            source === 'local' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
           }`}>{source}</span>
           <span className="text-sm font-medium text-gray-800 dark:text-gray-200 flex-1">{title}</span>
           {safeHref((item as any).url) && (
@@ -235,8 +231,6 @@ export default function HelpDashboard() {
             className="px-3 py-1.5 text-xs rounded border border-gray-300 dark:border-gray-600 dark:bg-gray-800 w-48" />
           <a href="https://webclerk.net/videos.html" target="_blank" rel="noopener noreferrer"
             className="px-2 py-1.5 text-[10px] font-medium rounded border border-blue-300 text-blue-600 hover:bg-blue-50">🌐 Videos</a>
-          <a href="https://webclerk.net/videos.html" target="_blank" rel="noopener noreferrer"
-            className="px-2 py-1.5 text-[10px] font-medium rounded border border-purple-300 text-purple-600 hover:bg-purple-50">👥 Groups</a>
           <button onClick={() => { const desc = prompt('Describe the problem:'); if (desc) reportProblem(desc); }}
             className="px-2 py-1.5 text-[10px] font-medium rounded border border-red-300 text-red-600 hover:bg-red-50">⚠ Report</button>
         </div>
@@ -332,7 +326,6 @@ export default function HelpDashboard() {
       <div className="flex border-b border-gray-200 dark:border-gray-700 mb-4 flex-wrap">
         {tabBtn('local', '📄 Local', localDocs.length)}
         {tabBtn('wchq', '🌐 WCHQ', WCHQ_RESOURCES.length)}
-        {tabBtn('usergroup', '👥 User Groups', 0)}
         {tabBtn('collection', '★ My Collection', collection.length)}
         {tabBtn('glossary', '📖 Glossary', Object.keys(glossary).length)}
         {tabBtn('shortcuts', '⌨ Shortcuts', SHORTCUTS.length)}
@@ -350,17 +343,6 @@ export default function HelpDashboard() {
       {activeTab === 'wchq' && (
         <div className="space-y-2">
           {filterItems(WCHQ_RESOURCES).map((r) => renderItem(r as any, 'wchq'))}
-        </div>
-      )}
-
-      {activeTab === 'usergroup' && (
-        <div className="text-center py-8">
-          <p className="text-sm text-gray-500 mb-4">User group content is community-submitted and moderated by WCHQ.</p>
-          <a href="https://webclerk.net/videos.html" target="_blank" rel="noopener noreferrer"
-            className="px-4 py-2 text-sm font-medium rounded bg-purple-600 text-white hover:bg-purple-700">
-            👥 Join WebClerk User Groups
-          </a>
-          <p className="text-xs text-gray-400 mt-4">Submit layouts, training docs, and tips for bonus credit. Alice tracks adoption and rewards contributors.</p>
         </div>
       )}
 
