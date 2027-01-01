@@ -316,7 +316,7 @@ const DbFormView: React.FC<DbFormProps> = (props) => {
   // "Loading order..." for an answer to a question never asked.
   if (Number.isNaN(recordId)) {
     return <div className="flex items-center justify-center py-20 px-6 text-center text-slate-400" data-wc="record-not-found">
-      {`"${params.id}" is not the number of a record. To make a new ${modelName}, choose Add New Record on the ${modelName} list.`}</div>;
+      {`"${params.id}" is not the number of a record. To make a new ${modelName}, choose + Add on the ${modelName} list.`}</div>;
   }
   // Read again (after a save, or a command), the record on screen keeps its toolbar: a dialog or a question that
   // Workflow opens after saving was lost with it. The content below it waits for the new reading.

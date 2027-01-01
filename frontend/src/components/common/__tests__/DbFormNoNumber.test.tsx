@@ -21,7 +21,7 @@ afterEach(cleanup);
 
 it.each(['order', 'item'])('/%s/new says there is no such record and where a new one is made, and reads nothing', async (model) => {
   render(<MemoryRouter initialEntries={[`/${model}/new`]}><Routes><Route path={`/${model}/:id`} element={<DbForm modelName={model} />} /></Routes></MemoryRouter>);
-  expect(await screen.findByText(`"new" is not the number of a record. To make a new ${model}, choose Add New Record on the ${model} list.`)).toBeTruthy();
+  expect(await screen.findByText(`"new" is not the number of a record. To make a new ${model}, choose + Add on the ${model} list.`)).toBeTruthy();
   expect(screen.queryByText(/Loading/)).toBeNull();
   expect(getRecord).not.toHaveBeenCalled();
 });
