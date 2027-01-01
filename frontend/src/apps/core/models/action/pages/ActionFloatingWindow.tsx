@@ -9,6 +9,7 @@ import { DynamicDetail } from "../../../../../components/common/DynamicDetail";
 import type { DynamicDetailActions } from "../../../../../components/common/DynamicDetail";
 import { DetailToolbar } from "../../../../../components/common/DetailToolbar";
 import { deleteRecord } from "@/api/wcapi";
+import { usePermissions } from "@/context/PermissionsContext";
 
 interface Props {
   actionId: string;
@@ -19,6 +20,7 @@ interface Props {
 }
 
 export const ActionFloatingWindow: React.FC<Props> = ({ actionId, onClose, onSaved, autoSave }) => {
+  const { hasModelAccess } = usePermissions();
   const [pos, setPos] = useState({ x: Math.max(20, Math.min(200, window.innerWidth / 2 - 300)), y: 60 });
   const [size, setSize] = useState({ w: 640, h: 560 });
   const [, setDeleting] = useState(false);
@@ -135,7 +137,7 @@ export const ActionFloatingWindow: React.FC<Props> = ({ actionId, onClose, onSav
         modelName="action"
         isEditing={true}
         saving={actions?.saving}
-        canDelete={true}
+        canDelete={hasModelAccess('action', 'delete')}
         onSave={handleSave}
         onCancel={handleCancel}
         onClose={onClose}

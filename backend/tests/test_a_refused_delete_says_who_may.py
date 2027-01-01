@@ -89,3 +89,15 @@ def test_the_flag_the_refusal_names_can_be_set(shipped_access, chart_of_accounts
     else:                                                  # a role that does not change this kind is not told of it
         assert answer.status_code in (403, 404), (role, kind, answer.status_code)
     assert told is ((role, kind) not in NOT_THEIRS_TO_CHANGE), (role, kind, told)
+
+
+@pytest.mark.parametrize('kind', DOCUMENTS)
+@pytest.mark.parametrize('role', ['warehouse', 'production', 'rep', 'sales'])
+def test_the_server_refuses_and_the_permissions_answer_says_so(shipped_access, role, kind):  # noqa: F811
+    """The screens offer Delete by the permissions answer (live test 2026-12-31: a list's form offered it to all)."""
+    model, document = _make(kind, 'planned')
+    client = login(role)[1]
+    refused = client.delete(f'/wcapi/{kind}/{document.pk}/')
+    assert refused.status_code == 403 and refused.json()['error']['code'] == 'delete_not_permitted'
+    assert model.objects.filter(pk=document.pk).exists()
+    assert client.get('/wcapi/_permissions/').json()['data']['models'][kind]['delete'] is False

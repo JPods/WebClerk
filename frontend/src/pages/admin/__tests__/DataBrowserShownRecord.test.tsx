@@ -4,10 +4,10 @@ import { useEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const h = vi.hoisted(() => ({ db: {} as any, saved: [] as string[], deleteRecord: vi.fn(), reports: {} as any, made: {} as any }));
+const h = vi.hoisted(() => ({ db: {} as any, saved: [] as string[], deleteRecord: vi.fn(), deletes: (() => true) as (model: string) => boolean, reports: {} as any, made: {} as any }));
 vi.mock('react-redux', async (original) => ({ ...(await original() as object), useDispatch: () => vi.fn() }));
 vi.mock('@/store/hooks', () => ({ useAppSelector: (f: any) => f({ auth: { isAuthenticated: true, user: { id: 1, role: 'admin' } }, company: {} }) }));
-vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({ hasModelAccess: () => true }) }));
+vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({ hasModelAccess: (model: string, operation: string) => operation !== 'delete' || h.deletes(model) }) }));
 vi.mock('@/hooks/useDataBrowser', async (original) => ({ ...(await original() as object), useDataBrowser: () => h.db }));
 vi.mock('@/hooks/useReportShortcuts', () => ({ useReportShortcuts: () => {} }));
 vi.mock('@/api/wcapi', async (original) => ({ ...(await original() as object), getRecords: async () => ({ results: [] }), deleteRecord: h.deleteRecord }));
@@ -39,7 +39,7 @@ const list = (model: string, id: number) => ({
 });
 const asked: string[] = [];
 beforeEach(() => {
-  asked.length = 0; h.saved.length = 0; h.deleteRecord.mockReset().mockResolvedValue({});
+  h.deletes = () => true; asked.length = 0; h.saved.length = 0; h.deleteRecord.mockReset().mockResolvedValue({});
   vi.stubGlobal('confirm', (words: string) => { asked.push(words); return true; });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -72,4 +72,28 @@ it('with nothing made, Delete is for the list\'s own record', async () => {
   fireEvent.click(screen.getByTitle('Delete Record'));
   expect(h.db.handleDeleteRecord).toHaveBeenCalledTimes(1);
   expect(h.deleteRecord).not.toHaveBeenCalled();
+});
+
+// Warehouse, production, rep and sales were offered both, and the server refuses them (live test 2026-12-31).
+it('a role that may not delete the model is offered neither Delete nor Del Sel', async () => {
+  h.db = { ...list('cash', 98), selectedRowIds: new Set([98]) };
+  const { unmount } = render(<DataBrowser />);
+  await screen.findByText('form of cash 98');
+  expect([!!screen.queryByTitle('Delete Record'), !!screen.queryByTitle('Delete Selected')]).toEqual([true, true]);
+  unmount();
+  h.deletes = () => false;
+  render(<DataBrowser />);
+  await screen.findByText('form of cash 98');
+  expect([!!screen.queryByTitle('Delete Record'), !!screen.queryByTitle('Delete Selected')]).toEqual([false, false]);
+});
+
+it('Delete is offered by the right on the model shown, not the list\'s', async () => {
+  h.deletes = (model) => model === 'quote';
+  h.db = list('quote', 212); h.made = { order_id: 144 };
+  render(<DataBrowser />);
+  await screen.findByText('form of quote 212');
+  expect(screen.queryByTitle('Delete Record')).toBeTruthy();
+  fireEvent.click(screen.getByText('workflow of quote 212'));
+  await screen.findByText('form of order 144');
+  expect(screen.queryByTitle('Delete Record')).toBeNull();
 });

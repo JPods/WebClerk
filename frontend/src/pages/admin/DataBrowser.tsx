@@ -135,6 +135,8 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   // As the server's create right: a role that reads a model and makes none of it is not offered Add (Q822).
   const mayAdd = !!db.selectedModel && hasModelAccess(db.selectedModel, 'create');
   const mayChange = !!db.selectedModel && hasModelAccess(db.selectedModel, 'edit');
+  // As the server's delete right: a role it refuses is not offered Delete or Del Sel (live test 2026-12-31).
+  const mayDelete = (model: string) => !!model && hasModelAccess(model, 'delete');
 
   // Emit date range event for DDCardDashboard to re-tally cards
   useEffect(() => {
@@ -840,7 +842,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
               </optgroup>
             </select>
           )}
-          {db.selectedRowIds.size > 0 && <ToolbarIcon action={TB.deleteSelection} danger title="Delete Selected" onClick={async () => {
+          {mayDelete(db.selectedModel) && db.selectedRowIds.size > 0 && <ToolbarIcon action={TB.deleteSelection} danger title="Delete Selected" onClick={async () => {
             const ids = Array.from(db.selectedRowIds);
             const n = ids.length;
             if (n > 0 && askTwice(`${n} selected ${db.modelLabel} records`, `${n} records`)) {
@@ -966,11 +968,11 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
               </select>
               {shownId && <span className="db-detail-id">#{shownId}</span>}
               {db.isDirty && <span className="db-unsaved-badge">UNSAVED</span>}
-              <ToolbarIcon action={TB.deleteRecord} danger title="Delete Record" disabled={!shownId} onClick={() => {
+              {mayDelete(shownModel) && <ToolbarIcon action={TB.deleteRecord} danger title="Delete Record" disabled={!shownId} onClick={() => {
                 if (made) { void deleteMade(made); }
                 else if (detailDeleteRef.current) { detailDeleteRef.current(); }
                 else if (db.selectedId) { db.handleDeleteRecord(); }
-              }} />
+              }} />}
             </div>
           </>
         )}
