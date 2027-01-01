@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { getRecord, getRecords, refusedFrom, type JsonSchema, type ModelJson } from '@/api/wcapi';
 import { shapeOf } from '@/components/widgets/JsonSchemaTree';
-import { JsonTree } from '@/components/widgets/JsonTreeWidget';
+import { JsonTree, type JsonTreeProps } from '@/components/widgets/JsonTreeWidget';
 import { idaAndTitle, LookupWidget } from '@/components/widgets/LookupWidget';
 import { useModelJson } from '@/hooks/useModelJson';
 import '@/components/fields/fields.css';
@@ -47,8 +47,14 @@ const THEME = {
   surfaceAlt: 'var(--jt-surface-alt)', inputBg: 'var(--jt-input-bg)',
 };
 
-/** One side: its name, a Copy of all of it, and the tree, which only opens and closes. */
-function Side({ title, note, data, children }: { title: string; note?: string; data?: Values; children?: ReactNode }) {
+/** Field names worth a note, as a count that opens to the names. */
+const Names = ({ label, names }: { label: string; names: string[] }) => (names.length
+  ? <details><summary>{label}: {names.length}</summary>{names.join(', ')}</details> : null);
+
+/** One side: its name, a Copy of all of it, and the tree, which only opens and closes, the other side with it. */
+function Side({ title, note, data, openPaths, children }: {
+  title: string; note?: ReactNode; data?: Values; openPaths: JsonTreeProps['openPaths']; children?: ReactNode;
+}) {
   const [copied, setCopied] = useState(false);
   const copy = () => {
     navigator.clipboard.writeText(JSON.stringify(data, null, 2));
@@ -61,9 +67,9 @@ function Side({ title, note, data, children }: { title: string; note?: string; d
         <span>{title}</span>
         {data && <button className="jt-btn" onClick={copy}>{copied ? 'Copied!' : 'Copy'}</button>}
       </div>
-      {note && <div className="jt-side-note">{note}</div>}
+      <div className="jt-side-note">{note}</div>
       <div className="jt-tree-body">
-        {data ? <JsonTree data={data} readOnly defaultExpanded maxDepth={40} maxHeight="none" theme={THEME} /> : children}
+        {data ? <JsonTree data={data} readOnly openPaths={openPaths} maxDepth={40} maxHeight="none" theme={THEME} /> : children}
       </div>
     </section>
   );
@@ -87,6 +93,9 @@ export function JsonModelView({ model, id, modelButton, modelList, onFound, onPi
   const { found, error } = useModelJson(model);
   const [view, setView] = useState<'example' | 'schema'>('example');
   const [read, setRead] = useState<Read>({ of: '' });
+  const openPaths = useState(() => new Set<string>());
+  const closeAll = openPaths[1];
+  useEffect(() => { closeAll(new Set()); }, [model, closeAll]);
   const shown = useRef('');                         // the newest record, already read when the address takes its id
   const tell = useRef(onFound);
   useEffect(() => { tell.current = onFound; });
@@ -117,10 +126,6 @@ export function JsonModelView({ model, id, modelButton, modelList, onFound, onPi
 
   const { record, none, error: refused } = read.of === model ? read : {} as Read;
   const ordered = record && found ? inDefinedOrder(record, found) : null;
-  const left = [
-    found?.undefined.length && `No definition: ${found.undefined.join(', ')}`,
-    found?.withheld && `Left out, your role does not view them: ${found.withheld}`,
-  ].filter(Boolean).join(' · ');
 
   return (
     <>
@@ -141,13 +146,17 @@ export function JsonModelView({ model, id, modelButton, modelList, onFound, onPi
         <button className="jt-btn" onClick={onLeave} title="Back to the editor, with what was in it">No model</button>
       </div>
       {modelList}
-      <div className="jt-split">
-        <Side key={`${model}/${view}`} title={`${model} — ${view}`} note={left || undefined} data={found?.[view]}>
+      <div className="jt-compare">
+        <Side key={`${model}/${view}`} title={`${model} — ${view}`} data={found?.[view]} openPaths={openPaths}
+          note={found && <>
+            <Names label="No definition" names={found.undefined} />
+            {found.withheld > 0 && <div>Left out, your role does not view them: {found.withheld}</div>}
+          </>}>
           {error ? <div className="jt-tree-empty" role="alert">{model} did not load: {error}</div> : <div className="jt-tree-empty">Loading...</div>}
         </Side>
-        <Side key={`record/${model}/${record?.id}`} data={ordered?.values}
+        <Side key={`record/${model}/${record?.id}`} data={ordered?.values} openPaths={openPaths}
           title={record ? `${idaAndTitle(record)} (id ${record.id})` : 'Record'}
-          note={ordered?.extra.length ? `Not in the definition: ${ordered.extra.join(', ')}` : undefined}>
+          note={ordered && <Names label="Not in the definition" names={ordered.extra} />}>
           {refused ? <div className="jt-tree-empty" role="alert">The record did not load: {refused}</div>
             : none ? <div className="jt-tree-empty">There are no {model} records.</div>
             : record && error ? <div className="jt-tree-empty">Its values are shown in the definition's order, which did not load.</div>

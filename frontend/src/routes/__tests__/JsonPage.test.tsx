@@ -29,8 +29,13 @@ const definition = (model: string) => ({ model, label: model, example: { totals:
     refs: { type: 'object', properties: { links: { type: 'object' } } } } });
 /** As Postgres hands JSON back: its own key order, and a key no definition names. */
 const ORDERS: Record<string, any> = {
-  168: { id: 168, ida: 'SO-168', status: 'open', events: [], refs: { links: {} }, totals: { tax: 7, old: 'left over', total: 107 } },
-  12: { id: 12, ida: 'SO-12', status: 'open', events: [], refs: { links: {} }, totals: { tax: 1, total: 11 } },
+  168: { id: 168, ida: 'SO-168', attention: 'Dana Conrad', dt_created: Date.UTC(2026, 11, 30, 18), status: 'open', events: [], refs: { links: {} }, totals: { tax: 7, old: 'left over', total: 107 } },
+  12: { id: 12, ida: 'SO-12', attention: 'Dana Conrad', dt_created: Date.UTC(2026, 10, 2, 18), status: 'open', events: [], refs: { links: {} }, totals: { tax: 1, total: 11 } },
+};
+/** As the server finds them: an id by id__in alone, a word in the ida or the name, else the newest. */
+const found = ({ keyword, ...asks }: { id__in?: string; keyword?: string }) => {
+  if (asks.id__in) return ORDERS[asks.id__in] ? [ORDERS[asks.id__in]] : [];
+  return keyword ? Object.values(ORDERS).filter((o) => `${o.ida} ${o.attention}`.toLowerCase().includes(keyword.toLowerCase())) : [ORDERS[168]];
 };
 const asked: { method: string; url: string; params: any }[] = [];
 let refusal: { status: number; message: string } | null;
@@ -43,7 +48,7 @@ const server = async (config: any) => {
   const one = /\/wcapi\/order\/(\d+)\/$/.exec(url);
   if (one && refusal) throw Object.assign(new Error('refused'), { isAxiosError: true, config, response: { status: refusal.status, data: { message: refusal.message }, headers: {}, config } });
   if (one) return answer({ record: ORDERS[one[1]], may_edit: true });
-  if (url.endsWith('/wcapi/order/')) return answer({ results: config.params.keyword ? [ORDERS[12]] : [ORDERS[168]] });
+  if (url.endsWith('/wcapi/order/')) return answer({ results: found(config.params) });
   return answer({ results: [] });
 };
 apiClient.defaults.adapter = server;
@@ -151,19 +156,25 @@ it('choosing a model shows its definition on the left and its newest record on t
   await open('/json-tree');
   await editor();
   await pick('ord');
-  const right = await side(/^Record SO-168 \(id 168\)/);
+  const right = await side(/^SO-168, Dana Conrad \(id 168\)$/);
   const left = await side(/^order — example/);
+  expect(keys(left)).toEqual(['totals', 'refs']);                         // both start closed
+  expect(keys(right)).toEqual(['totals', 'refs', 'events']);
+  fireEvent.click(within(left).getByText('Expand'));                      // and open together
   expect(keys(left)).toEqual(['totals', 'total', 'tax', 'refs', 'links']);
   expect(keys(right)).toEqual(['totals', 'total', 'tax', 'old', 'refs', 'links', 'events']);
   expect(right.textContent).toContain('107');
-  expect(right.textContent).toContain('Not in the definition: totals.old');
-  expect(left.textContent).toContain('No definition: events');
+  const names = (el: HTMLElement) => { const d = el.querySelector('details')!; return [d.open, d.querySelector('summary')!.textContent, d.lastChild!.textContent]; };
+  expect(names(right)).toEqual([false, 'Not in the definition: 1', 'totals.old']);
+  expect(names(left)).toEqual([false, 'No definition: 1', 'events']);
   expect(asked.find((a) => a.url.endsWith('/wcapi/order/'))!.params).toMatchObject({ ordering: '-id', limit: 1 });
   expect(asked.filter((a) => a.url.endsWith('/order/168/'))).toHaveLength(1);
   expect(here()).toBe('/json-tree?model=order&id=168');
   expect(manager.windows.map((w) => w.path)).toEqual(['/json-tree?model=order&id=168']);
   fireEvent.click(screen.getByText('Schema'));
-  expect((await side(/^order — schema/)).textContent).toContain('what the order comes to');
+  const schema = await side(/^order — schema/);
+  fireEvent.click(within(schema).getByText('Expand'));
+  expect(schema.textContent).toContain('what the order comes to');
 });
 
 it('the list filters by what a name begins with', async () => {
@@ -175,17 +186,17 @@ it('the list filters by what a name begins with', async () => {
 
 it('the address restores the model and the record; another is chosen by search, and nothing can be added', async () => {
   await open('/json-tree?model=order&id=12');
-  await side(/^Record SO-12 \(id 12\)/);
+  await side(/^SO-12, Dana Conrad \(id 12\)$/);
   expect(asked.some((a) => a.url.endsWith('/wcapi/order/'))).toBe(false);
   cleanup();
   await open('/json-tree?model=order&id=168');
-  await side(/^Record SO-168/);
+  await side(/^SO-168, /);
   fireEvent.change(screen.getByPlaceholderText('search order...'), { target: { value: 'SO-12' } });
-  await side(/^Record SO-168/);                                          // still shown while the other is looked for
-  const option = await screen.findByText('SO-12', { selector: '.db-lookup-name' });
+  await side(/^SO-168, /);                                          // still shown while the other is looked for
+  const option = await screen.findByText('SO-12, Dana Conrad', { selector: '.db-lookup-name' });
   expect(screen.queryByText(/^\+ Add/)).toBeNull();
   fireEvent.click(option);
-  await side(/^Record SO-12 \(id 12\)/);
+  await side(/^SO-12, Dana Conrad \(id 12\)$/);
   expect(here()).toBe('/json-tree?model=order&id=12');
 });
 
@@ -204,10 +215,11 @@ it('a model with no records says so', async () => {
 
 it('both sides are read only: no editing, no editor buttons, and only reads are sent', async () => {
   await open('/json-tree?model=order&id=168');
-  const right = await side(/^Record SO-168/);
+  const right = await side(/^SO-168, /);
   await side(/^order — example/);
   for (const name of ['Format', 'Minify', 'Validate', 'Clear', 'Sample', 'Save', '+', '✕']) expect(screen.queryByRole('button', { name })).toBeNull();
   expect(screen.queryByText(/Drop a .json file/)).toBeNull();
+  fireEvent.click(within(right).getByText('Expand'));
   fireEvent.click(within(right).getByTitle('107'));
   fireEvent.mouseEnter(within(right).getByTitle('107').parentElement!);
   expect(right.querySelector('input, textarea, [title="Remove"], [title="Add key"]')).toBeNull();
@@ -221,7 +233,7 @@ it('going back to no model shows the text that was typed', async () => {
   await open('/json-tree');
   fireEvent.change(await editor(), { target: { value: '{"half typed": ' } });
   await pick('ord');
-  await side(/^Record SO-168/);
+  await side(/^SO-168, /);
   fireEvent.click(screen.getByText('No model'));
   expect((await editor()).value).toBe('{"half typed": ');
   expect(here()).toBe('/json-tree');
@@ -230,7 +242,7 @@ it('going back to no model shows the text that was typed', async () => {
 it('a record\'s values are gone when the session ends, and were never kept in the browser', async () => {
   const kept = vi.spyOn(Storage.prototype, 'setItem');
   await open('/json-tree?model=order&id=168');
-  await side(/^Record SO-168/);
+  await side(/^SO-168, /);
   act(() => resetClientState());
   await editor();
   expect(document.body.textContent).not.toContain('107');
@@ -252,4 +264,82 @@ it('/json-schema is gone: a visitor is asked to sign in, as at any address', asy
   signedOut(); at('/json-schema');
   render(<App />);
   await waitFor(() => expect(window.location.pathname).toBe('/login'));
+});
+
+it('a field opens and closes on both sides; another record keeps it open, another model starts closed', async () => {
+  await open('/json-tree?model=order&id=168');
+  const right = await side(/^SO-168, /);
+  const left = await side(/^order — example/);
+  const chevron = (el: HTMLElement, name: string) => within(el).getByText(name).parentElement!.querySelector('button')!;
+  fireEvent.click(chevron(right, 'totals'));
+  expect(keys(left)).toEqual(['totals', 'total', 'tax', 'refs']);
+  expect(keys(right)).toEqual(['totals', 'total', 'tax', 'old', 'refs', 'events']);
+  act(() => manager.ensureWindow('/json-tree?model=order&id=12', 'JSON'));
+  expect(keys(await side(/^SO-12, /))).toContain('total');
+  fireEvent.click(chevron(left, 'totals'));
+  expect(keys(await side(/^SO-12, /))).toEqual(['totals', 'refs', 'events']);
+  fireEvent.click(chevron(left, 'totals'));
+  await pick('term');
+  expect(keys(await side(/^term — example/))).toEqual(['totals', 'refs']);
+});
+
+it('a row of the record search leads with the ida, then the name and the date; a name, a number or the id finds it', async () => {
+  await open('/json-tree?model=order&id=168');
+  await side(/^SO-168, /);
+  const box = screen.getByPlaceholderText('search order...') as HTMLInputElement;
+  await waitFor(() => expect(box.value).toBe('SO-168, Dana Conrad'));
+  const rows = async (typed: string, count: number, first: RegExp) => {
+    fireEvent.change(box, { target: { value: typed } });
+    await waitFor(() => {
+      const options = document.querySelectorAll('.db-lookup-option');
+      expect(options).toHaveLength(count);
+      expect(options[0].textContent).toMatch(first);
+    });
+  };
+  fireEvent.focus(box);
+  expect(box.value).toBe('');                                             // what is typed does not land inside the old name
+  fireEvent.blur(box);
+  expect(box.value).toBe('SO-168, Dana Conrad');
+  await rows('dana', 2, /^SO-12, Dana Conrad.*2026/);
+  await rows('SO-16', 1, /^SO-168, Dana Conrad.*2026/);
+  ORDERS[7] = { ...ORDERS[12], id: 7, ida: 'SO-99' };                     // no word of it holds a 7
+  await rows('7', 1, /^SO-99, /);
+  ORDERS[168.5] = { ...ORDERS[12], id: 900, ida: 'SO-1681' };
+  await rows('168', 2, /^SO-168, /);                 // the id's record first, and once
+  delete ORDERS[7]; delete ORDERS[168.5];
+});
+
+it('there is one JSON tab: the side menu returns to it as it was left, and No model shows its own text', async () => {
+  await open('/json-tree');
+  fireEvent.change(await editor(), { target: { value: '{"mine": 1}' } });
+  await pick('ord');
+  await side(/^SO-168, /);
+  const menu = [...document.querySelectorAll<HTMLElement>('.sidebar-item')].find((b) => b.textContent === 'JSON')!;
+  expect(menu.style.color).toBe('var(--wc-nav-text-active)');             // lit while a model is shown
+  act(() => manager.ensureWindow('/dashboard', 'Dashboard'));
+  await screen.findByText('the dashboard');
+  fireEvent.click(menu);
+  expect(manager.windows.map((w) => w.path)).toEqual(['/dashboard', '/json-tree?model=order&id=168']);
+  expect(here()).toBe('/json-tree?model=order&id=168');
+  fireEvent.click(screen.getByText('No model'));
+  expect((await editor()).value).toBe('{"mine": 1}');
+  expect(manager.windows.map((w) => w.path)).toEqual(['/dashboard', '/json-tree']);
+});
+
+it('Back shows what the address says, within the page and from another tab', async () => {
+  await open('/json-tree?model=order&id=168');
+  await side(/^SO-168, /);
+  act(() => manager.ensureWindow('/json-tree?model=order&id=12', 'JSON'));
+  await side(/^SO-12, /);
+  expect(manager.windows).toHaveLength(1);
+  act(() => window.history.back());
+  await side(/^SO-168, /);
+  expect(here()).toBe('/json-tree?model=order&id=168');
+  expect(manager.windows.map((w) => w.path)).toEqual(['/json-tree?model=order&id=168']);
+  act(() => manager.ensureWindow('/dashboard', 'Dashboard'));
+  await screen.findByText('the dashboard');
+  act(() => window.history.back());
+  await waitFor(() => expect(manager.activePath).toBe('/json-tree?model=order&id=168'));
+  expect(here()).toBe('/json-tree?model=order&id=168');
+  expect(manager.windows).toHaveLength(2);
 });

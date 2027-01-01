@@ -270,11 +270,13 @@ export interface JsonTreeProps {
   onLabelClick?: (e: React.MouseEvent) => void;
   theme?: { text: string; textMuted: string; border: string; surfaceAlt: string; inputBg: string };
   style?: React.CSSProperties;
+  /** The open paths, held by the page, for trees that open and close together. Without it the tree holds its own. */
+  openPaths?: [Set<string>, React.Dispatch<React.SetStateAction<Set<string>>>];
 }
 
 export function JsonTree({
   data, onChange, readOnly = false, defaultExpanded = false,
-  maxDepth = 10, maxHeight = 384, label, onLabelClick, theme, style,
+  maxDepth = 10, maxHeight = 384, label, onLabelClick, theme, style, openPaths,
 }: JsonTreeProps) {
   const safeData = data ?? {};
   const th = theme || { text: '#212529', textMuted: '#6c757d', border: '#dee2e6', surfaceAlt: '#f8f9fa', inputBg: '#fff' };
@@ -295,13 +297,14 @@ export function JsonTree({
     return new Set(defaultExpanded);
   }, []);
 
-  const [expanded, setExpanded] = useState(buildExpanded);
+  const own = useState(buildExpanded);
+  const [expanded, setExpanded] = openPaths ?? own;
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
 
   const handleToggle = useCallback((p: string) => {
     setExpanded(prev => { const n = new Set(prev); if (n.has(p)) n.delete(p); else n.add(p); return n; });
-  }, []);
+  }, [setExpanded]);
 
   const handleChange = useCallback((path: (string | number)[], value: any) => {
     if (!onChange) return;
@@ -317,7 +320,7 @@ export function JsonTree({
     if (!onChange) return;
     onChange(addKeyAtPath(safeData, path, key, defaultForType(type)));
     setExpanded(prev => new Set(prev).add(path.join('.')));
-  }, [safeData, onChange]);
+  }, [safeData, onChange, setExpanded]);
 
   const expandAll = useCallback(() => {
     const paths = new Set<string>();
@@ -328,10 +331,10 @@ export function JsonTree({
       else Object.entries(obj).forEach(([k, v]) => walk(v, prefix ? `${prefix}.${k}` : k));
     };
     walk(safeData, '');
-    setExpanded(paths);
-  }, [safeData]);
+    setExpanded(prev => new Set([...prev, ...paths]));
+  }, [safeData, setExpanded]);
 
-  const collapseAll = useCallback(() => setExpanded(new Set()), []);
+  const collapseAll = useCallback(() => setExpanded(new Set()), [setExpanded]);
 
   const isEmpty = isContainer(safeData)
     ? (Array.isArray(safeData) ? safeData.length === 0 : Object.keys(safeData).length === 0)
@@ -354,7 +357,7 @@ export function JsonTree({
         </span>
       </div>
       {/* body */}
-      <div style={{ padding: '4px 4px', maxHeight: maxHeight === 'none' ? undefined : maxHeight, overflowY: 'auto', fontFamily: 'monospace', fontSize: 11, flex: maxHeight === 'none' ? 1 : undefined }}>
+      <div className="json-tree-rows" style={{ padding: '4px 4px', maxHeight: maxHeight === 'none' ? undefined : maxHeight, overflowY: 'auto', fontFamily: 'monospace', fontSize: 11, flex: maxHeight === 'none' ? 1 : undefined }}>
         {isEmpty ? (
           <div style={{ textAlign: 'center', padding: 16, color: th.textMuted, fontSize: 11 }}>
             {readOnly ? 'Empty' : <button style={{ background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline', color: th.textMuted }} onClick={() => setAdding('')}>Add first key</button>}
