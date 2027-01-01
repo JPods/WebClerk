@@ -1018,6 +1018,11 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
   // ---------------------------------------------------------------------------
 
   const updateField = useCallback((f: string, v: unknown) => { setSelectedRecord((p) => p ? { ...p, [f]: v } : p); setIsDirty(true); }, []);
+  /** The field grid's Discard: the record as the server gave it, without the unsaved edits. */
+  const discardRecordEdits = useCallback(() => {
+    setSelectedRecord((p) => p && loadedRecordRef.current);
+    setIsDirty(false); setValidationErrors({});
+  }, []);
 
   /** True, with the reason on screen, when `model` shows the layout its link named: nothing is saved then. */
   const layoutSaveRefused = useCallback((model: string): boolean => {
@@ -1439,7 +1444,7 @@ export function useDataBrowser(isAuthenticated: boolean, defaultModel?: string, 
     // Field groups
     fieldGroups, currentCollapsed, toggleFieldGroup,
     // CRUD
-    updateField, handleSaveRecord, handleDeleteRecord, validationErrors,
+    updateField, discardRecordEdits, handleSaveRecord, handleDeleteRecord, validationErrors,
     updateListLayout,
     updateDetailLayout,
     // Export

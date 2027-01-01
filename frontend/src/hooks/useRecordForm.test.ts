@@ -262,6 +262,37 @@ describe('useRecordForm', () => {
     expect(result.current.editData.name_first).toBe('Al');
   });
 
+  it('stays open for edit after Discard where the record opened so (auto_edit), and edits and saves again', async () => {
+    api.getRecord.mockResolvedValue({ record: { id: 26, version: 1, name_first: 'Al', attention: 'Al', status: 'active' }, may_edit: true });
+    let actions: any = {};
+    const register = (a: any) => { actions = a; };
+    const { result } = renderHook(() => useRecordForm({ modelName: 'contact', recordId: 26, layout: contactLayout, autoEdit: true, onRegisterActions: register }));
+    await waitFor(() => expect(result.current.isEditing).toBe(true));
+    act(() => result.current.setField('name_first', 'Bo'));
+    expect(result.current.hasChanges).toBe(true);
+    act(() => actions.cancel());                    // as the toolbar over a form beside a list calls it
+    expect(result.current.currentData.name_first).toBe('Al');
+    expect([result.current.hasChanges, result.current.isEditing]).toEqual([false, true]);
+    act(() => result.current.setField('name_first', 'Cy'));
+    await act(() => result.current.save());
+    expect(api.saveRecord).toHaveBeenLastCalledWith('contact', { id: 26, version: 1, name_first: 'Cy', attention: 'Cy' });
+  });
+
+  it('puts the lines back on Discard: a changed one, a removed one and a new one', async () => {
+    const lines = [1, 2].map((id) => ({ id, line_number: id, quantity: { active: 1, staged: 1, remaining: 1 } }));
+    api.getRecord.mockResolvedValue({ record: { id: 27, version: 1, status: 'planned', totals: {}, lines }, may_edit: true });
+    let actions: any = {};
+    const register = (a: any) => { actions = a; };
+    const { result } = renderHook(() => useRecordForm({ modelName: 'order', recordId: 27, layout: orderLayout, autoEdit: true, onRegisterActions: register }));
+    await waitFor(() => expect(result.current.isEditing).toBe(true));
+    act(() => { expect(actions.enter('lines[0].quantity.active', 9)).toBeNull(); });
+    act(() => result.current.setLines([result.current.editData.lines[0], { ...lines[1], _removed: true }, { id: -1, _new: true, _dirty: true }] as any));
+    expect(result.current.hasChanges).toBe(true);
+    act(() => result.current.cancel());
+    expect(result.current.editData.lines).toEqual(lines);
+    expect([result.current.hasChanges, result.current.isEditing]).toEqual([false, true]);
+  });
+
   it.each([
     ['the server says this person may not', { id: 24, status: 'active' }, false],
     ['it is journalized', { id: 25, status: 'active', dt_journaled: 1 }, true],

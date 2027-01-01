@@ -315,7 +315,9 @@ export function useRecordForm(opts: RecordFormOptions) {
     setEditData((prev: any) => prev ?? { ...data });
     setIsEditing(true);
   }, [canEdit, data]);
-  const cancel = useCallback(() => { setEditData(data); setIsEditing(false); }, [data]);
+  // Discard: the unsaved edits go and the record as read is shown, in the state it opened in: still in edit for a
+  // person whose forms open so (autoEdit). Discard left every field grey for them (live test 2027-01-01).
+  const cancel = useCallback(() => { setEditData(data); setIsEditing(!!autoEdit && canEdit); }, [data, autoEdit, canEdit]);
 
   // A record that closed while its form was open (journalized from Workflow, and read again) is no longer being
   // edited: Save would send the version and the fields of the record as it was.

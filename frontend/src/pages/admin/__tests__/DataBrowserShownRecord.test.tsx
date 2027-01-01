@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const h = vi.hoisted(() => ({ db: {} as any, saved: [] as string[], deleteRecord: vi.fn(), deletes: (() => true) as (model: string) => boolean, reports: {} as any, made: {} as any }));
+const h = vi.hoisted(() => ({ db: {} as any, saved: [] as string[], discarded: [] as string[], deleteRecord: vi.fn(), deletes: (() => true) as (model: string) => boolean, reports: {} as any, made: {} as any }));
 vi.mock('react-redux', async (original) => ({ ...(await original() as object), useDispatch: () => vi.fn() }));
 vi.mock('@/store/hooks', () => ({ useAppSelector: (f: any) => f({ auth: { isAuthenticated: true, user: { id: 1, role: 'admin' } }, company: {} }) }));
 vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => ({ hasModelAccess: (model: string, operation: string) => operation !== 'delete' || h.deletes(model) }) }));
@@ -22,7 +22,7 @@ vi.mock('@/components/common/WorkflowSelect', () => ({ callCommand: vi.fn(), isP
 vi.mock('../dbRoutes', () => {
   const Form = ({ modelName, recordId, onRegisterActions }: any) => {
     useEffect(() => {
-      onRegisterActions({ save: () => h.saved.push(`${modelName} ${recordId}`), mayEdit: true, ida: `${recordId}-ida` });
+      onRegisterActions({ save: () => h.saved.push(`${modelName} ${recordId}`), cancel: () => h.discarded.push(`${modelName} ${recordId}`), mayEdit: true, ida: `${recordId}-ida` });
       return () => onRegisterActions({});
     }, [modelName, recordId]); // eslint-disable-line react-hooks/exhaustive-deps
     return <p>form of {modelName} {recordId}</p>;
@@ -30,16 +30,17 @@ vi.mock('../dbRoutes', () => {
   return { APP_DETAIL_ROUTES: {}, FORM_FOR_ANY_MODEL: Form, APP_DETAIL_COMPONENTS: {} };
 });
 import DataBrowser from '../DataBrowser';
+import { WindowInFront } from '@/context/WindowInFrontContext';
 
 const list = (model: string, id: number) => ({
   selectedModel: model, modelLabel: model, modelNames: [model], selectedId: id, selectedRecord: { id, ida: `${id}-ida` }, records: [{ id }], displayRecords: [{ id }],
   selectedRowIds: new Set(), savedViews: [], listFieldSpecs: [], detailFieldSpecs: [], visibleListFields: [], visibleDetailFields: [], allFields: [],
   fieldBehaviors: {}, fieldGroups: [], specWidths: {}, colWidths: {}, totalRecords: 1, totalPages: 1, page: 0, subsetMode: 'all', searchTerm: '',
-  handleDeleteRecord: vi.fn(), fetchRecords: vi.fn(), setIsDirty: vi.fn(), setSelectedId: vi.fn(), setSelectedRecord: vi.fn(), setSelectedRowIds: vi.fn(),
+  handleDeleteRecord: vi.fn(), discardRecordEdits: vi.fn(), fetchRecords: vi.fn(), setIsDirty: vi.fn(), setSelectedId: vi.fn(), setSelectedRecord: vi.fn(), setSelectedRowIds: vi.fn(),
 });
 const asked: string[] = [];
 beforeEach(() => {
-  h.deletes = () => true; asked.length = 0; h.saved.length = 0; h.deleteRecord.mockReset().mockResolvedValue({});
+  h.deletes = () => true; asked.length = 0; h.saved.length = 0; h.discarded.length = 0; h.deleteRecord.mockReset().mockResolvedValue({});
   vi.stubGlobal('confirm', (words: string) => { asked.push(words); return true; });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -96,4 +97,25 @@ it('Delete is offered by the right on the model shown, not the list\'s', async (
   fireEvent.click(screen.getByText('workflow of quote 212'));
   await screen.findByText('form of order 144');
   expect(screen.queryByTitle('Delete Record')).toBeNull();
+});
+
+// Discard selected the same record again, which changed nothing: the edit stayed on the form (live test 2027-01-01).
+it('Discard, the button or Cmd+Z, has the form shown drop its edits, and the record stays open', async () => {
+  h.db = list('customer', 5611);
+  render(<DataBrowser />);
+  await screen.findByText('form of customer 5611');
+  fireEvent.click(screen.getByTitle('Discard Changes'));
+  expect(h.discarded).toEqual(['customer 5611']);
+  fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+  expect(h.discarded).toEqual(['customer 5611', 'customer 5611']);
+  expect(h.db.setSelectedId).not.toHaveBeenCalled();
+  expect(h.db.discardRecordEdits).not.toHaveBeenCalled();
+});
+
+it('Cmd+Z in the page in front leaves the edits of a list behind it', async () => {
+  h.db = list('customer', 5611);
+  render(<WindowInFront.Provider value={false}><DataBrowser /></WindowInFront.Provider>);
+  await screen.findByText('form of customer 5611');
+  fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+  expect(h.discarded).toEqual([]);
 });

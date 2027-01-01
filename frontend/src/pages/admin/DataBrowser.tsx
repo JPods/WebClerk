@@ -14,6 +14,7 @@ import { deleteFromPage } from '@/components/common/deleteFromPage';
 import { EMAIL_DOCUMENTS, actsOnSelection, runOnSelection } from './reportOnSelection';
 import { labelsOf, onSelection } from './onSelection';
 import { pickedOne, readPrintedList } from './printedList';
+import { useWindowInFront } from '@/context/WindowInFrontContext';
 import { useDataBrowser, numId, toFieldNames, type FieldSpec } from '../../hooks/useDataBrowser';
 import { getDetailViewPref, isStaffUser, type DetailViewPref } from '../../layout/MacTopBar';
 import JsonEnvelopePanel from '../../components/common/JsonEnvelopePanel';
@@ -334,6 +335,14 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
   const detailSaveRef = useRef<(() => void) | null>(null);
   const detailCancelRef = useRef<(() => void) | null>(null);
   const detailDeleteRef = useRef<(() => void) | null>(null);
+  // Discard, the button and Cmd+Z: the form drops its own edits; the field grid's are in the list's record. Selecting
+  // the same record again, as both did, changed nothing (live test 2027-01-01).
+  const inFront = useWindowInFront();
+  const discardEdits = () => {
+    setRestoring(null);          // edits an Undo brought back are discarded too, and do not return with the record
+    if (detailCancelRef.current) { detailCancelRef.current(); db.setIsDirty(false); }
+    else { db.discardRecordEdits(); }
+  };
 
   // ── Draggable splitter between list and detail panes ──
   // The saved width is from whatever window it was dragged in; in a narrower one (the form
@@ -506,19 +515,18 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         addRecord();
         return;
       }
-      // Cmd+Z = discard changes (only when dirty, not in input)
+      // Cmd+Z = discard changes (only when dirty, not in input, and not from a page in front of this one)
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        if (db.isDirty || detailIsEditing) {
+        if (inFront && (db.isDirty || detailIsEditing)) {
           e.preventDefault();
-          db.setIsDirty(false);
-          db.setSelectedId(db.selectedId);
+          discardEdits();
         }
         return;
       }
     };
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
-  }, [db.selectedId, db.selectedRecord, db.isDirty, detailIsEditing, addRecord]);
+  }, [db.selectedId, db.selectedRecord, db.isDirty, detailIsEditing, addRecord, inFront]);
 
   // Build fieldSpecs map from listFieldSpecs for DataGrid formatting
   const fieldSpecsMap = useMemo(() => {
@@ -922,9 +930,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
                 if (detailSaveRef.current) { detailSaveRef.current(); }
                 else { db.handleSaveRecord(); }
               }} />
-              <ToolbarIcon action={TB.discard} title="Discard Changes" disabled={!detailIsEditing && !db.isDirty} onClick={() => {
-                db.setIsDirty(false); db.setSelectedId(db.selectedId);
-              }} />
+              <ToolbarIcon action={TB.discard} title="Discard Changes" disabled={!detailIsEditing && !db.isDirty} onClick={discardEdits} />
               <ToolbarIcon action={TB.cancel} title="Cancel / Close Record" onClick={() => {
                 db.setIsDirty(false);
                 db.setSelectedId(null);

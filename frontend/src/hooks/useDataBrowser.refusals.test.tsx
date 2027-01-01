@@ -102,4 +102,13 @@ describe('the list pane says what the server refused', () => {
     expect(toasts()).toEqual([{ message: `Save failed: ${SENTENCE}`, type: 'error' }]);
     expect(hook.result.current.isDirty).toBe(true);
   });
+
+  it('Discard in the field grid shows the record as the server gave it, and nothing is left to save', async () => {
+    const hook = await browserWithRow5();
+    act(() => { hook.result.current.updateField('status', 'void'); });
+    expect(hook.result.current.selectedRecord?.status).toBe('void');
+    act(() => { hook.result.current.discardRecordEdits(); });
+    expect(hook.result.current.selectedRecord).toEqual(ROWS[0]);
+    expect([hook.result.current.selectedId, hook.result.current.isDirty]).toEqual([5, false]);
+  });
 });

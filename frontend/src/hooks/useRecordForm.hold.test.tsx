@@ -80,6 +80,18 @@ describe('the edit hold a record form asks for', () => {
     await waitFor(() => expect(sent()).toEqual(['/wcapi/order/188/hold/', '/wcapi/order/188/release/']));
   });
 
+  it('Discard keeps the hold: the form stays open for edit', async () => {
+    getRecord.mockResolvedValue({ record: { id: 188, name: 'Stored' }, may_edit: true });
+    const hook = renderHook(() => useRecordForm({ modelName: 'order', recordId: 188, layout, autoEdit: true }));
+    await waitFor(() => expect(sent()).toEqual(['/wcapi/order/188/hold/']));
+    act(() => hook.result.current.setField('name', 'Typed'));
+    act(() => hook.result.current.cancel());
+    await settle();
+    expect([hook.result.current.currentData.name, hook.result.current.isEditing]).toEqual(['Stored', true]);
+    expect(sent()).toEqual(['/wcapi/order/188/hold/']);
+    hook.unmount();
+  });
+
   it('moving from a record it may edit to one it only reads takes no hold for the second', async () => {
     getRecord.mockImplementation((_m: string, id: number) => Promise.resolve({ record: { id }, may_edit: id === 188 }));
     const hook = renderHook(({ id }) => useRecordForm({ modelName: 'order', recordId: id, layout }), { initialProps: { id: 188 } });
