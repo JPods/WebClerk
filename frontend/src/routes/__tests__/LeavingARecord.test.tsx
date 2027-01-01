@@ -99,6 +99,34 @@ it('the x of a tab with nothing unsaved says nothing', async () => {
   expect(toast()).toBeUndefined();
 });
 
+// An order closed by the x after coming back to it by its tab left the page in front dead: its content was inert and no
+// tab was marked active (live test 2027-01-01). Whatever is opened, switched and closed, the window drawn on top is the
+// active one, it takes clicks and keys, and every other is inert.
+const drawn = () => [...document.querySelectorAll<HTMLElement>('[data-wc="mac-window-chrome"]')]
+  .sort((a, b) => Number(a.style.zIndex) - Number(b.style.zIndex)).map((w) => w.firstElementChild!.hasAttribute('inert'));
+const tab = (path: string) => fireEvent.click(screen.getByTitle(path));
+const link = (path: string) => act(() => manager.ensureWindow(path, path));   // as a panel's row, or Undo
+const steps: Record<string, (path: string) => void> = { sidebar, tab, close, link };
+it.each([
+  ['the report: sidebar, back by the tab, x', 'sidebar /invoice, tab /action/7, close /action/7'],
+  ['three windows, back by the tab, x', 'link /action/8, sidebar /invoice, tab /action/7, close /action/7'],
+  ['the first closed from behind', 'sidebar /invoice, close /action/7'],
+  ['back and forth, then both orders of closing', 'sidebar /invoice, tab /action/7, tab /invoice, tab /action/7, close /invoice'],
+  ['each closed in turn', 'sidebar /invoice, link /action/8, tab /action/7, close /action/7, close /action/8'],
+  ['a link to a window already open behind', 'sidebar /invoice, link /action/7'],
+  ['opened again after closing', 'sidebar /invoice, tab /action/7, close /action/7, link /action/7, close /invoice'],
+])('the window in front is never inert: %s', async (_name, sequence) => {
+  await start();
+  for (const step of sequence.split(', ')) {
+    const [what, path] = step.split(' ');
+    await act(async () => { steps[what](path); });
+    await settle();
+    const inert = drawn();
+    expect([step, ...inert]).toEqual([step, ...inert.map((_, i) => i < inert.length - 1)]);
+    expect(manager.windows.map((w) => w.path)).toContain(manager.activePath);
+  }
+});
+
 it('edits put back after someone else saved the record go with the version they were made on', () => {
   const now = { id: 7, version: 2, name: 'theirs' };
   const mine = { id: 7, version: 1, name: 'typed' };

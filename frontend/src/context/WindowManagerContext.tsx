@@ -43,9 +43,16 @@ type WindowManagerCtx = {
 
 const WindowManagerContext = createContext<WindowManagerCtx | null>(null);
 
+/** The window in front: the last of the list that is not minimized; null when there is none. */
+const inFrontOf = (windows: WindowEntry[]) => windows.filter((w) => !w.minimized).slice(-1)[0]?.path ?? null;
+/** The list with `window` last, so in front. */
+const raised = (windows: WindowEntry[], window: WindowEntry) => [...windows.filter((w) => w.path !== window.path), window];
+
 export const WindowManagerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  // Back to front. The active window is read from it and never kept beside it: kept apart, it could name a window
+  // already closed, and the page then in front was dead (inert) until another was clicked (live test 2027-01-01).
   const [windows, setWindows] = useState<WindowEntry[]>([]);
-  const [activePath, setActivePath] = useState<string | null>(null);
+  const activePath = inFrontOf(windows);
   const openedCounter = useRef(0);
   const navigateRef = useRef<((path: string) => void) | null>(null);
   const skipAutoCreateForPathRef = useRef<string | null>(null);
@@ -60,46 +67,35 @@ export const WindowManagerProvider: React.FC<{ children: React.ReactNode }> = ({
     if (navigateRef.current) {
       navigateRef.current(path);
     }
+    const openedAt = openedCounter.current++;
     setWindows((prev) => {
       const existing = prev.find((w) => w.path === path);
       if (existing) {
-        const needsUpdate = existing.minimized || existing.title !== title;
-        if (!needsUpdate) {
-          setActivePath(path);
-          return prev;
-        }
-        const updated = prev.map((w) =>
-          w.path === path
-            ? {
-                ...w,
-                minimized: false,
-                title,
-                maximized: options?.maximized ?? w.maximized,
-                width: options?.width ?? w.width,
-                height: options?.height ?? w.height,
-                x: options?.x ?? w.x,
-                y: options?.y ?? w.y,
-              }
-            : w
-        );
-        setActivePath(path);
-        return updated;
+        if (!existing.minimized && existing.title === title) return inFrontOf(prev) === path ? prev : raised(prev, existing);
+        return raised(prev, {
+          ...existing,
+          minimized: false,
+          title,
+          maximized: options?.maximized ?? existing.maximized,
+          width: options?.width ?? existing.width,
+          height: options?.height ?? existing.height,
+          x: options?.x ?? existing.x,
+          y: options?.y ?? existing.y,
+        });
       }
       const stagger = 28 * prev.length;
-      const maximized = options?.maximized ?? true;
-      setActivePath(path);
       return [
         ...prev,
         {
           path,
           title,
           minimized: false,
-          maximized,
+          maximized: options?.maximized ?? true,
           x: options?.x ?? stagger,
           y: options?.y ?? stagger,
           width: options?.width ?? 980,
           height: options?.height ?? 640,
-          openedAt: openedCounter.current++,
+          openedAt,
         },
       ];
     });
@@ -116,29 +112,17 @@ export const WindowManagerProvider: React.FC<{ children: React.ReactNode }> = ({
   // or anything reading the address sees that window, not the closed one (Bill, 2026-10-31).
   const closeWindow = useCallback((path: string) => {
     closing.current.get(path)?.forEach((tell) => tell());
-    const next = windows.filter((w) => w.path !== path);
-    const fallback = next.length ? next[next.length - 1].path : null;
-    setWindows(next);
-    setActivePath(fallback);
+    const fallback = inFrontOf(windows.filter((w) => w.path !== path));
+    setWindows((prev) => prev.filter((w) => w.path !== path));
     if (fallback && path === activePath && navigateRef.current) {
       skipAutoCreateForPathRef.current = fallback.split('?')[0];
       navigateRef.current(fallback);
     }
   }, [windows, activePath]);
 
-  const minimizeWindow = useCallback(
-    (path: string, minimized = true) => {
-      setWindows((prev) => {
-        const updated = prev.map((w) => (w.path === path ? { ...w, minimized, maximized: minimized ? false : w.maximized } : w));
-        if (minimized && activePath === path) {
-          const fallback = updated.filter((w) => !w.minimized).slice(-1)[0]?.path || null;
-          setActivePath(fallback);
-        }
-        return updated;
-      });
-    },
-    [activePath]
-  );
+  const minimizeWindow = useCallback((path: string, minimized = true) => {
+    setWindows((prev) => prev.map((w) => (w.path === path ? { ...w, minimized, maximized: minimized ? false : w.maximized } : w)));
+  }, []);
 
   const activateWindow = useCallback((path: string) => {
     // Only navigate when switching TO a different window — not when clicking
@@ -151,10 +135,8 @@ export const WindowManagerProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     setWindows((prev) => {
       const target = prev.find((w) => w.path === path);
-      if (!target) return prev;
-      const rest = prev.filter((w) => w.path !== path);
-      setActivePath(path);
-      return [...rest, { ...target, minimized: false }];
+      if (!target || inFrontOf(prev) === path) return prev;
+      return raised(prev, { ...target, minimized: false });
     });
   }, [activePath]);
 
@@ -174,7 +156,6 @@ export const WindowManagerProvider: React.FC<{ children: React.ReactNode }> = ({
     setWindows((prev) => prev.map((w) =>
       w.path === oldPath ? { ...w, path: newPath, title: newTitle ?? newPath } : w
     ));
-    setActivePath((prev) => prev === oldPath ? newPath : prev);
   }, []);
 
   const api = useMemo<WindowManagerCtx>(
