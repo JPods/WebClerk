@@ -74,6 +74,33 @@ describe('useRecordForm', () => {
     expect(toasts[toasts.length - 1]?.message).toBe('Customer applied');
   });
 
+  // Live test 2026-12-31: an order with an invoice kept the refused customer's number over the old customer's name.
+  it('a refused party pick is put back, and the other edits stay and can be saved', async () => {
+    const record = { id: 144, version: 1, status: 'planned', customer: 5613, note: '', totals: { total: 0 }, lines: [] };
+    const { result } = await load('order', record, orderLayout);
+    act(() => result.current.startEdit());
+    act(() => result.current.setField('note', 'call first'));
+    api.saveRecord.mockRejectedValueOnce({ response: { data: { message: 'This order has 1 invoice (1053-inv), so its customer was not changed' } } });
+    act(() => result.current.setField('customer', 5612));
+    await waitFor(() => expect(result.current.editData.customer).toBe(5613));
+    expect(toasts[toasts.length - 1]?.message).toContain('so its customer was not changed');
+    expect([result.current.isEditing, result.current.editData.note]).toEqual([true, 'call first']);
+    await act(async () => { expect(await result.current.save()).toBe(true); });
+    const sent = api.saveRecord.mock.calls[api.saveRecord.mock.calls.length - 1][1];
+    expect(sent.note).toBe('call first');
+    expect('customer' in sent).toBe(false);
+  });
+
+  it('a refused bill-to or ship-to pick is not sent again by the next save', async () => {
+    const { result } = await load('order', { id: 144, version: 1, status: 'planned', customer: 5613, totals: { total: 0 }, lines: [] }, orderLayout);
+    act(() => result.current.startEdit());
+    api.saveRecord.mockRejectedValueOnce({ response: { data: { message: 'Not theirs' } } });
+    act(() => result.current.pickPartyFrom('ship_to', 'contact', 9));
+    await waitFor(() => expect(toasts[toasts.length - 1]?.message).toBe('Save failed: Not theirs'));
+    await waitFor(() => expect('_party_from' in result.current.editData).toBe(false));
+    expect(result.current.hasChanges).toBe(false);
+  });
+
   it('tells the person what the party pick repriced (106 rule 5)', async () => {
     api.saveRecord.mockResolvedValue({ messages: [{ repriced: [{ line: 1, old: 100, new: 75 }, { line: 2, old: 100, new: 75 }], kept: [{ line: 3, why: 'fixed' }], price_level: 'wholesale' }] });
     const record = { id: 22, version: 1, status: 'planned', totals: { total: 0 }, lines: [] };

@@ -340,7 +340,7 @@ export function useRecordForm(opts: RecordFormOptions) {
     // (readme 106 rule 3; Bill, 2026-11-07: "the quote reloads with that customer's values").
     const party = partyOf(modelName);
     if (withLines && (field === party || field === `${party}_id`) && Number(value) > 0) {
-      partyPicked.current = party;
+      partyPicked.current = field;
     }
   }, [modelName, withLines]);
   const partyPicked = useRef<string | null>(null);
@@ -453,19 +453,32 @@ export function useRecordForm(opts: RecordFormOptions) {
     }
   }, [editData, data, saveBlocked, modelName, dispatch, fetchData, onAfterSave, preview]);
 
+  // A pick is saved by itself, so a refused one is put back as the record has it; other unsaved edits stay. Left on
+  // the form, it showed the new customer's number over the old one's name, and every later save sent it and was
+  // refused again (live test 2026-12-31).
+  const savePick = useCallback(async (field: string, message: string) => {
+    if (await save({ keepEditing: true, report: false, message })) return;
+    setEditData((prev: any) => {
+      if (!prev) return prev;
+      const back = { ...prev };
+      if (data && field in data) back[field] = data[field]; else delete back[field];
+      return back;
+    });
+  }, [save, data]);
+
   // The party pick is on the edit copy now: save it and stay in edit on the reloaded record.
   useEffect(() => {
     if (!partyPicked.current || !editData) return;
-    const party = partyPicked.current;
+    const field = partyPicked.current;
     partyPicked.current = null;
-    save({ keepEditing: true, report: false, message: `${party === 'vendor' ? 'Vendor' : 'Customer'} applied` });
-  }, [editData, save]);
+    savePick(field, `${partyOf(modelName) === 'vendor' ? 'Vendor' : 'Customer'} applied`);
+  }, [editData, savePick, modelName]);
 
   useEffect(() => {
     if (!partyFromPicked.current || !editData?._party_from) return;
     partyFromPicked.current = false;
-    save({ keepEditing: true, report: false, message: `${String(editData._party_from.role).replace('_', '-')} applied` });
-  }, [editData, save]);
+    savePick('_party_from', `${String(editData._party_from.role).replace('_', '-')} applied`);
+  }, [editData, savePick]);
 
   const addRecord = useAddRecord();
   const addNew = useCallback(() => addRecord(modelName), [addRecord, modelName]);
