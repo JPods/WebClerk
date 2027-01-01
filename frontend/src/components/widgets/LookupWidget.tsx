@@ -27,10 +27,15 @@ export const nameOf = (rec: any, display?: string): string =>
   || asText(rec?.display_name) || asText(rec?.attention) || asText(rec?.name) || asText(rec?.company)
   || asText(rec?.email) || asText(rec?.ida) || (rec?.id ? `#${rec.id}` : "");   // a document is its ida; its company snapshot comes after
 
-/** A record in a row of a search, in two parts: its ida, then its name or title. */
+/** A record in a row of a search, in two parts: its ida, then its name or title. A document is named by the company it
+ *  is for, and the person there; a customer, vendor or other org by its company, which is its display_name; a contact's
+ *  display_name is the person. */
 export const idaOf = (rec: any): string => asText(rec?.ida) || `#${rec?.id}`;
-export const titleOf = (rec: any): string =>
-  asText(rec?.name) || asText(rec?.attention) || asText(rec?.display_name) || asText(rec?.subject) || asText(rec?.title) || asText(rec?.description);
+export const titleOf = (rec: any): string => {
+  const party = rec?.company && typeof rec.company === "object" ? asText(rec.company.name) : "";
+  if (party) return [...new Set([party, asText(rec.attention)])].filter(Boolean).join(", ");
+  return asText(rec?.name) || asText(rec?.display_name) || asText(rec?.attention) || asText(rec?.subject) || asText(rec?.title) || asText(rec?.description);
+};
 /** The two as one line: "1082-so, Dana Conrad". */
 export const idaAndTitle = (rec: any): string => [idaOf(rec), titleOf(rec)].filter(Boolean).join(", ");
 
@@ -134,7 +139,7 @@ export const LookupWidget: React.FC<WidgetProps> = ({ name, value: v, onChange, 
       <input name={name} className={className || s} value={displayName || query}
         onChange={handleInput}
         onFocus={() => { if (displayName) { setQuery(byIda ? "" : displayName); setDisplayName(""); } }}
-        onBlur={() => { if (byIda && !query && v) setDisplayName(shown(v)); }}
+        onBlur={() => { if (byIda && v) { clearTimeout(timerRef.current); setQuery(""); setDisplayName(shown(v)); } }}
         placeholder={`search ${model}...`} disabled={disabled} />
       {open && (results.length > 0 || ((query.length >= 2 || asId(query)) && !loading)) && (
         <div className="db-lookup-dropdown">
