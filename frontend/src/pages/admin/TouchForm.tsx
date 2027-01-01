@@ -1,6 +1,7 @@
 /* LastChecked: 2026-08-17 | WhereUsed: TouchBar (dialog), ActionFloatingWindow (inline) | WhoCreated: Bill+Claude */
 import React, { useState, useEffect, useCallback } from 'react';
 import { getRecord } from '@/api/wcapi';
+import { mailtoLink } from '@/utils/safeHref';
 import { LookupWidget } from '@/components/widgets/LookupWidget';
 import { ContactPanel } from '@/apps/common/components/panels/ContactPanel';
 import type { RefContact } from '@/apps/common/components/panels/ContactPanel';
@@ -356,12 +357,8 @@ export const TouchForm: React.FC<TouchFormProps> = ({ mode, ctx, fontSize = 12, 
             return <a href={`sms:${toContact.phone}${qs}`} className="touch-copy-badge" title="Text">💬</a>;
           })()}
           {toContact.email && (() => {
-            const p = new URLSearchParams();
-            if (subject) p.set('subject', subject);
             const body = selectedTemplate ? resolveTokens(selectedTemplate.body) : '';
-            if (body) p.set('body', body);
-            const qs = p.toString();
-            return <a href={`mailto:${toContact.email}${qs ? '?' + qs : ''}`} target="_blank" className="touch-copy-badge" title="Email">✉ {toContact.email}</a>;
+            return <a href={mailtoLink(toContact.email, { subject, body })} target="_blank" className="touch-copy-badge" title="Email">✉ {toContact.email}</a>;
           })()}
         </div>
         {/* Template selector */}
@@ -407,13 +404,8 @@ export const TouchForm: React.FC<TouchFormProps> = ({ mode, ctx, fontSize = 12, 
               className="touch-form-btn touch-form-btn--save" style={{ width: '100%', textAlign: 'center', textDecoration: 'none', display: 'block' }}>💬 Text {phone}</a>;
           }
           if (channel === 'email' && email) {
-            const p = new URLSearchParams();
-            if (subject) p.set('subject', subject);
-            const tplBody = selectedTemplate ? resolveTokens(selectedTemplate.body) : '';
-            if (tplBody) p.set('body', tplBody);
-            else if (summary) p.set('body', summary);
-            const qs = p.toString();
-            return <a href={`mailto:${email}${qs ? '?' + qs : ''}`} target="_blank"
+            const body = (selectedTemplate ? resolveTokens(selectedTemplate.body) : '') || summary;
+            return <a href={mailtoLink(email, { subject, body })} target="_blank"
               className="touch-form-btn touch-form-btn--save" style={{ width: '100%', textAlign: 'center', textDecoration: 'none', display: 'block' }}>✉ Send to {email}</a>;
           }
           return null;

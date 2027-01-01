@@ -73,3 +73,11 @@ it('the full dialog\'s two parties are the same lookup, labelled by their fields
   await waitFor(() => expect(box('contact_id').value).toBe('Bob Stone'));
   expect(screen.getByText(/bob@example.com/)).toBeTruthy();
 });
+
+it('the Email links write a space in the subject as %20: a mail program shows a + as a plus sign', async () => {
+  render(<TouchForm mode="inline" ctx={{ ...ctx, defaultSubject: 'Order 1+1 is ready' }} onClose={() => undefined} />);
+  await waitFor(() => expect(box('contact_id').value).toBe('Ada Lovelace'));
+  fireEvent.change(screen.getByDisplayValue('☎ Call'), { target: { value: 'email' } });
+  const links = [...document.querySelectorAll('a[href^="mailto:"]')].map((a) => a.getAttribute('href'));
+  expect(links).toEqual(Array(2).fill('mailto:ada@example.com?subject=Order%201%2B1%20is%20ready'));
+});

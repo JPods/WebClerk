@@ -11,3 +11,10 @@ export function safeHref(stored: unknown): string | undefined {
     return undefined;
   }
 }
+
+/** A mail link with its subject and body. A mailto address writes a space as %20: the + that URLSearchParams
+ *  writes is a plus sign to a mail program. */
+export function mailtoLink(email: string, parts: { subject?: string; body?: string }): string {
+  const query = Object.entries(parts).filter(([, text]) => text).map(([name, text]) => `${name}=${encodeURIComponent(text!)}`);
+  return `mailto:${email}${query.length ? `?${query.join('&')}` : ''}`;
+}
