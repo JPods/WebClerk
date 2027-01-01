@@ -9,7 +9,7 @@
  * kinds this login's role views: a rep is shown quotes, orders and invoices, and no payments tab.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { getRecord, getRecords } from '@/api/wcapi';
+import { getRecord, getRecords, RecordNotFound } from '@/api/wcapi';
 import { useWindowManager } from '@/context/WindowManagerContext';
 import { usePermissions } from '@/context/PermissionsContext';
 import { formatCurrency } from '@/utils/stringUtils';
@@ -63,9 +63,10 @@ async function ancestorsOf(record: Rec, views: (model: string) => boolean): Prom
   const found: { model: string; rec: Rec }[] = [];
   let model = record.parent_model, id = record.parent_id;
   for (let hops = 0; model && id && views(model) && hops < 5; hops++) {
-    // One this login does not see (another rep's quote) is not found: the chain ends there.
+    // One this login does not see (another rep's quote), or that was deleted, is not found: the chain ends there. The
+    // server answers both with no record, which getRecord throws as RecordNotFound (live test 2027-01-01).
     const resp: any = await getRecord(model, id).catch((err: any) => {
-      if (err?.response?.status === 404) return null;
+      if (err instanceof RecordNotFound) return null;
       throw err;
     });
     const rec = resp?.record || resp;

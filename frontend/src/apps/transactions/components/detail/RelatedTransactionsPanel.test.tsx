@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 
 const { getRecords, getRecord, hidden } = vi.hoisted(() => ({ getRecords: vi.fn(), getRecord: vi.fn(), hidden: { models: [] as string[] } }));
-vi.mock('@/api/wcapi', () => ({ getRecords, getRecord }));
+vi.mock('@/api/wcapi', async (real) => ({ RecordNotFound: (await real<any>()).RecordNotFound, getRecords, getRecord }));
 vi.mock('@/context/WindowManagerContext', () => ({ useWindowManager: () => ({ ensureWindow: vi.fn() }) }));
 vi.mock('@/hooks/usePanelAdd', () => ({ usePanelOpen: () => ({ openWindow: vi.fn() }) }));
 vi.mock('@/apps/common/components/CollapsiblePanel', () => ({ PanelFrame: ({ children, status }: any) => <div>{status.error || children}</div> }));
@@ -12,6 +12,7 @@ vi.mock('@/apps/common/components/panels/DbColumns', () => ({ DbColumns: ({ data
 const viewRefusal = (m: string) => (hidden.models.includes(m) ? `Your role does not view ${m} records.` : null);
 const access = { loading: false, viewRefusal };
 vi.mock('@/context/PermissionsContext', () => ({ usePermissions: () => access }));
+import { RecordNotFound } from '@/api/wcapi';
 import RelatedTransactionsPanel from './RelatedTransactionsPanel';
 
 const REP = ['purchase', 'workorder', 'receipt', 'cash'];
@@ -40,8 +41,9 @@ it('an employee is asked for every kind', async () => {
   expect(asked()).toEqual(['cash', 'invoice', 'order', 'purchase', 'quote', 'receipt', 'workorder']);
 });
 
-it('a source the login does not see ends the chain; the rest is shown', async () => {
-  getRecord.mockRejectedValue(Object.assign(new Error('404'), { response: { status: 404 } }));
+// The order of a void invoice was deleted: the panel said "order 157 was not found" and offered Try again (2027-01-01).
+it('a source that was deleted, or that the login does not see, ends the chain; the rest is shown', async () => {
+  getRecord.mockRejectedValue(new RecordNotFound('quote', 3));
   render(<RelatedTransactionsPanel modelName="order" record={{ id: 1, parent_model: 'quote', parent_id: 3 }} />);
   expect(await screen.findByText('I-9')).toBeTruthy();
 });
