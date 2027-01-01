@@ -1,5 +1,5 @@
 /* LastChecked: 2026-08-16 | WhereUsed: Window frame for all content | Theme: --wc-* variables */
-import { ReactNode } from "react";
+import { ReactNode, useEffect, useRef } from "react";
 import { WindowInFront } from "@/context/WindowInFrontContext";
 import { useAppSelector } from "../store/hooks";
 import { useWindowManager } from "../context/WindowManagerContext";
@@ -41,6 +41,16 @@ export default function MacWindowChrome({ path, children, onActivate, x, y, widt
 
   const showSpinner = isActive && isApiLoading;
 
+  // The windows behind stay drawn, so what was typed in them is kept; they are inert, so no key or Tab reaches them.
+  // The window that comes to the front takes the keyboard from the one that had it. A field it focused itself, and the
+  // side menu or a dialog, keep it. After "+ Add" typing went into the hidden record underneath (live walk 2027-01-01).
+  const contentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isActive) return;
+    const at = document.activeElement;
+    if (!at || at === document.body || at.closest("[inert]")) contentRef.current?.focus({ preventScroll: true });
+  }, [isActive]);
+
   const baseStyle = maximized
     ? {
         position: "absolute" as const,
@@ -70,7 +80,7 @@ export default function MacWindowChrome({ path, children, onActivate, x, y, widt
         onActivate?.();
       }}
     >
-      <div className="relative flex-1 overflow-auto"
+      <div ref={contentRef} tabIndex={-1} inert={!isActive} className="relative flex-1 overflow-auto outline-none"
         style={{ backgroundColor: 'var(--wc-window-bg)', color: 'var(--wc-text)' }}>
         <WindowPathProvider value={path}>
         <WindowInFront.Provider value={isActive}>{children}</WindowInFront.Provider>

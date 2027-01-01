@@ -22,6 +22,7 @@ import type { FormLibraryEntry } from '@/api/wcapi';
 import type { PrintedList } from '@/pages/admin/printedList';
 import { openUniversalPrint } from '@/components/print/UniversalPrint';
 import { safeHref } from '@/utils/safeHref';
+import { useWindowInFront } from '@/context/WindowInFrontContext';
 import { refusalMessage } from '@/hooks/useRecordForm';
 import { fetchPrintLayout } from '@/hooks/usePrintLayout'; // fallback for reports without config.form
 import PrintLayoutDesigner from '@/components/print/PrintLayoutDesigner';
@@ -132,6 +133,7 @@ const ReportsDialog: React.FC<Props> = ({
   canCreateReports = true,
 }) => {
   const dispatch = useDispatch();
+  const inFront = useWindowInFront();
   const [reports, setReports] = useState<ReportRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadedModel, setLoadedModel] = useState('');
@@ -373,7 +375,7 @@ const ReportsDialog: React.FC<Props> = ({
 
   // ---- Keyboard: Escape, Enter, Arrow keys ----
   useEffect(() => {
-    if (!open) return;
+    if (!open || !inFront) return;              // Enter in the window in front must not run a report left open behind it
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { onClose(); return; }
       if (e.key === 'ArrowDown') {
@@ -389,7 +391,7 @@ const ReportsDialog: React.FC<Props> = ({
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [open, onClose, selectedIndex, filteredReports.length, executeReport]);
+  }, [open, inFront, onClose, selectedIndex, filteredReports.length, executeReport]);
 
   if (!open) return null;
 

@@ -122,6 +122,24 @@ it('Cmd+Z in the page in front leaves the edits of a list behind it', async () =
   expect(h.discarded).toEqual([]);
 });
 
+// The list behind "+ Add"'s new window answered the keys meant for the new record (live walk 2027-01-01).
+it('a list behind another window answers none of its keys: no Save, print, model picker or close', async () => {
+  h.db = list('customer', 5611); h.reports = {};
+  const at = (front: boolean) => <WindowInFront.Provider value={front}><DataBrowser /></WindowInFront.Provider>;
+  const press = () => { for (const key of [{ key: 's', metaKey: true }, { key: 'p', metaKey: true }, { key: 'Escape' }]) fireEvent.keyDown(document.body, key); };
+  const { rerender } = render(at(false));
+  await screen.findByText('form of customer 5611');
+  press();
+  expect(h.saved).toEqual([]);
+  expect(h.reports.open).toBeFalsy();
+  expect(h.db.setSelectedId).not.toHaveBeenCalled();
+  rerender(at(true));                        // in front again, it does
+  press();
+  expect(h.saved).toEqual(['customer 5611']);
+  expect(h.reports.open).toBeTruthy();
+  expect(h.db.setSelectedId).toHaveBeenCalledWith(null);
+});
+
 // Beside a list nothing typed was saved before a command, whichever it was (live test 2027-01-01).
 it.each([true, false])('Workflow beside a list saves the edits of the form shown first, and is told when they are refused (taken: %s)', async (taken) => {
   h.db = list('order', 157); h.taken = taken;

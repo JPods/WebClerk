@@ -472,6 +472,7 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
 
   // Keyboard shortcuts
   React.useEffect(() => {
+    if (!inFront) return;                       // a list kept behind another window does not answer its keys
     const handler = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       // Don't intercept when typing in inputs/textareas
@@ -520,9 +521,9 @@ const DataBrowser: React.FC<{ defaultModel?: string }> = ({ defaultModel }) => {
         addRecord();
         return;
       }
-      // Cmd+Z = discard changes (only when dirty, not in input, and not from a page in front of this one)
+      // Cmd+Z = discard changes (only when dirty, not in input)
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        if (inFront && (db.isDirty || detailIsEditing)) {
+        if (db.isDirty || detailIsEditing) {
           e.preventDefault();
           discardEdits();
         }

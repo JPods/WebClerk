@@ -12,6 +12,7 @@
  */
 import { useEffect, useCallback, useRef, useState } from 'react';
 import { getRecords } from '@/api/wcapi';
+import { useWindowInFront } from '@/context/WindowInFrontContext';
 
 interface ReportRecord {
   id: number;
@@ -43,6 +44,7 @@ export function useReportShortcuts({
   const [reports, setReports] = useState<ReportRecord[]>([]);
   const [loaded, setLoaded] = useState(false);
   const reportsRef = useRef<ReportRecord[]>([]);
+  const inFront = useWindowInFront();          // a page kept behind another does not answer its keys
 
   // Keep ref in sync for use in event handler
   useEffect(() => { reportsRef.current = reports; }, [reports]);
@@ -73,7 +75,7 @@ export function useReportShortcuts({
 
   // Keyboard handler
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
-    if (!enabled) return;
+    if (!enabled || !inFront) return;
     const isMac = navigator.platform.includes('Mac');
     const mod = isMac ? e.metaKey : e.ctrlKey;
 
@@ -95,7 +97,7 @@ export function useReportShortcuts({
         }
       }
     }
-  }, [enabled, onPrintPrimary, onOpenSelector]);
+  }, [enabled, inFront, onPrintPrimary, onOpenSelector]);
 
   useEffect(() => {
     if (!enabled) return;

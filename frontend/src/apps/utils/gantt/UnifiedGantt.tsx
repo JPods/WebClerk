@@ -39,6 +39,7 @@ import {
   updateTaskFormState,
 } from "../shared/taskFormUtils";
 import { formatDt } from '@/utils/fieldFormatters';
+import { useWindowInFront } from '@/context/WindowInFrontContext';
 
 import { getProjectColor } from "./GanttProjectSelector";
 import { intoPrintWindow } from "@/components/print/UniversalPrint";
@@ -1459,7 +1460,9 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
   }, [redoStack, refetchActions]);
   
   // Keyboard shortcut for undo/redo
+  const inFront = useWindowInFront();
   useEffect(() => {
+    if (!inFront) return;                       // a chart kept behind another window does not answer its keys
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "z") {
         e.preventDefault();
@@ -1477,7 +1480,7 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
     
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleUndo, handleRedo]);
+  }, [inFront, handleUndo, handleRedo]);
   
   const isLoading = isLoadingProjects || isLoadingActions;
   const error = projectsError || actionsError;
