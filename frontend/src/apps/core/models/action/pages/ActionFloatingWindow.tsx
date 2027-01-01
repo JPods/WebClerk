@@ -45,10 +45,10 @@ export const ActionFloatingWindow: React.FC<Props> = ({ actionId, onClose, onSav
   }, [actionId, onClose, onSaved]);
 
   const handleSave = useCallback(async () => {
-    await actionsRef.current?.save();
-    onSaved?.();
-    onClose();
-  }, [onClose, onSaved]);
+    // A refused save leaves the window open, with the change and the reason (live test 2027-01-01). The record
+    // itself tells onSaved when the save is taken.
+    if (await actionsRef.current?.save()) onClose();
+  }, [onClose]);
 
   const handleCancel = useCallback(() => {
     actionsRef.current?.cancel();

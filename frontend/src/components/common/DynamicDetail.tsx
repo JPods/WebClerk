@@ -174,7 +174,8 @@ const DEFAULT_LAYOUTS: Record<string, typeof DEFAULT_ACTION_LAYOUT> = {
 // ── Component ───────────────────────────────────────────────────────
 
 export interface DynamicDetailActions {
-  save: () => void;
+  /** True when the server took the save. */
+  save: () => Promise<boolean>;
   cancel: () => void;
   startEdit: () => void;
   fontUp: () => void;
@@ -595,8 +596,8 @@ function DynamicDetail({
   }, [data, fieldRegistry, extractValue]);
 
   // Save handler — uses generic saveRecord for all models
-  const handleSave = useCallback(async (quiet?: boolean) => {
-    if (quiet && refused?.values === JSON.stringify(values)) return;
+  const handleSave = useCallback(async (quiet?: boolean): Promise<boolean> => {
+    if (quiet && refused?.values === JSON.stringify(values)) return false;
     setSaving(true);
     try {
       // Only what the person changed: the path carries the model and id, and an untouched
@@ -649,10 +650,12 @@ function DynamicDetail({
       setRefused(null);
       if (!quiet) setEditing(false);
       onSaved?.();
+      return true;
     } catch (e: any) {
       const why = refusedFrom(e, "Save failed").message;
       setRefused({ values: JSON.stringify(values), why });
       dispatch(showToast({ message: why, type: "error" }));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -684,7 +687,7 @@ function DynamicDetail({
   useEffect(() => {
     if (!actionsRef) return;
     actionsRef.current = {
-      save: () => { void handleSave(); },
+      save: () => handleSave(),
       cancel: () => setEditing(false),
       startEdit: () => setEditing(true),
       fontUp: () => setFontScale(s => s + 1),
@@ -778,6 +781,7 @@ function DynamicDetail({
 
   if (!data) return <div className="py-4 text-center db-font-xs db-text-dim">Loading...</div>;
 
+  const notTaken = refused?.values === JSON.stringify(values) ? refused.why : '';
   const disabled = !editing;
   const usedFields = new Set(layout.rows.flatMap((r: any) => r.fields));
   const availableFields = Object.keys(fieldRegistry).filter(f => !usedFields.has(f));
@@ -785,9 +789,9 @@ function DynamicDetail({
   return (
     <div ref={formRef} onBlur={autoSave ? () => queueAutoSave(150) : undefined}
       className="space-y-1.5" style={{ fontSize: fontSize === 0 ? 'inherit' : `calc(var(--db-font-size, 13px) + ${fontSize}px)` }}>
-      {autoSave && (
+      {(autoSave || notTaken) && (
         <div className="db-font-xs db-text-dim" data-wc="autosave-state" aria-live="polite">
-          {saving ? 'saving…' : refused?.values === JSON.stringify(values) ? `not saved: ${refused.why}` : savedAt ? `saved ${new Date(savedAt).toLocaleTimeString()}` : 'changes save as you make them'}
+          {saving ? 'saving…' : notTaken ? `not saved: ${notTaken}` : savedAt ? `saved ${new Date(savedAt).toLocaleTimeString()}` : 'changes save as you make them'}
         </div>
       )}
       {/* Toolbar — hidden when parent controls it via actionsRef */}
