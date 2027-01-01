@@ -1,6 +1,6 @@
 /* LastChecked: 2026-03-14 | WhereUsed: TODO(wc3-schema-audit) | WhoCreated: Unknown */
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPath, useLocation, useNavigate } from "react-router-dom";
 import { windowHolding } from "@/routes/openPages";
 
 export type WindowEntry = {
@@ -179,9 +179,18 @@ export const WindowManagerProvider: React.FC<{ children: React.ReactNode }> = ({
 export const WindowManagerNavigationSync: React.FC = () => {
   const navigate = useNavigate();
   const { setNavigate } = useWindowManager();
-  
+  // Where the browser is. Going there again wrote a second history entry: a side-menu click took two presses of Back,
+  // and Back itself wrote one and lost Forward (click test 2027-01-01).
+  const here = createPath(useLocation());
+  const at = useRef(here);
+  useLayoutEffect(() => { at.current = here; }, [here]);
+
   useEffect(() => {
-    setNavigate(navigate);
+    setNavigate((path) => {
+      if (path === at.current) return;
+      at.current = path;                            // a second call in the same click comes before the page is drawn again
+      navigate(path);
+    });
   }, [navigate, setNavigate]);
   
   return null;
