@@ -27,17 +27,16 @@ import {
   DEFAULT_LANGUAGE_ORDER,
   DIFFICULTY_OPTIONS,
   FALLBACK_COLUMN_ID,
-  PRIORITY_TO_VALUE,
   PROGRESS_OPTIONS,
   createInitialTaskFormState,
   createTranslationEntry,
   extendNumericOptionStrings,
   getLanguageLabel,
   normalizeLanguageCode,
-  priorityOptions,
   toTimestampMilliseconds,
   updateTaskFormState,
 } from "../shared/taskFormUtils";
+import { priorityColor as priorityColorOf, priorityLabel, usePriorityOptions } from '../shared/priority';
 import { formatDt } from '@/utils/fieldFormatters';
 import { useWindowInFront } from '@/context/WindowInFrontContext';
 
@@ -668,9 +667,6 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
 
   // Color map — computed directly, no DOM manipulation needed
   const taskColorMap = useMemo(() => {
-    const priorityColors: Record<string, string> = {
-      low: '#e2e8f0', medium: '#93c5fd', high: '#f97316', critical: '#ef4444',
-    };
     const statusColors: Record<string, string> = {
       open: '#94a3b8', 'in-progress': '#3b82f6', active: '#3b82f6',
       complete: '#22c55e', done: '#22c55e', 'on-hold': '#9ca3af',
@@ -687,8 +683,7 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
       let color: string;
 
       if (colorMode === 'priority') {
-        const p = (task as GanttMappedTask).priority || 'medium';
-        color = priorityColors[p] || priorityColors.medium;
+        color = priorityColorOf((task as GanttMappedTask).priority);
       } else if (colorMode === 'status') {
         const s = ((task as GanttMappedTask).columnId || 'open').toLowerCase().replace(/\s+/g, '_');
         color = statusColors[s] || statusColors.open;
@@ -873,11 +868,11 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
         },
         priority: {
           mode: "update",
-          value: PRIORITY_TO_VALUE[state.priority],
+          value: Number(state.priority),
         },
         difficulty: {
           mode: "update",
-          value: Number(state.difficulty) || PRIORITY_TO_VALUE[state.priority],
+          value: Number(state.difficulty),
         },
         status: {
           mode: "update",
@@ -1178,15 +1173,11 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
     }
     
     // Color maps matching GanttTaskTemplate
-    const svgPriorityColors: Record<string, string> = {
-      low: '#e2e8f0', medium: '#93c5fd', high: '#f97316', critical: '#ef4444',
-    };
     const svgStatusColors: Record<string, string> = {
       open: '#94a3b8', 'in-progress': '#3b82f6', active: '#3b82f6',
       complete: '#22c55e', done: '#22c55e', 'on-hold': '#9ca3af', onhold: '#9ca3af',
       blocked: '#ef4444', cancelled: '#6b7280', canceled: '#6b7280', draft: '#d1d5db',
     };
-    const svgPriorityLabel: Record<string, string> = { low: 'L', medium: 'M', high: 'H', critical: '!' };
 
     // Generate SVG content
     let svgContent = `<?xml version="1.0" encoding="UTF-8"?>
@@ -1234,12 +1225,11 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
     ganttData.tasks.forEach((task, index) => {
       const mapped = task as GanttMappedTask;
       const y = headerHeight + index * rowHeight;
-      const priority = mapped.priority || 'medium';
       const status = (mapped.columnId || 'open').toLowerCase().replace(/\s+/g, '_');
       const progress = typeof task.progress === 'number' ? Math.round(task.progress * 100) : 0;
-      const priorityColor = svgPriorityColors[priority] || svgPriorityColors.medium;
+      const priorityColor = priorityColorOf(mapped.priority);
       const statusColor = svgStatusColors[status] || svgStatusColors.open;
-      const pLabel = svgPriorityLabel[priority] || 'M';
+      const pLabel = mapped.priority ?? '–';
       const isMilestone = task.start instanceof Date && task.end instanceof Date &&
         (task.end.getTime() - task.start.getTime()) <= 86400000;
 
@@ -1485,6 +1475,9 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
   const isLoading = isLoadingProjects || isLoadingActions;
   const error = projectsError || actionsError;
   
+  // The names of the priorities, read once there is an Action to show
+  const priorityOptions = usePriorityOptions(ganttData.tasks.length > 0);
+
   // Bottom list columns — use the action model's standard fields
   const actionListColumns = useMemo(() => {
     return ['ida', 'action_en', 'status', 'kanban_column', 'priority', 'percent_complete', 'dt_start', 'dt_deadline', 'assigned_to_name', 'project_name'];
@@ -2125,6 +2118,7 @@ export const UnifiedGantt: React.FC<UnifiedGanttProps> = ({
                         assigned_to_name: (t as GanttMappedTask).assignee || '',
                         project_name: (t as GanttMappedTask).projectName || '',
                         action_en: t.text || '',
+                        priority: priorityLabel(priorityOptions, (t as GanttMappedTask).priority),
                         status: (t as GanttMappedTask).columnId || '',
                         dt_start: t.start instanceof Date ? formatDt(t.start, 'date') : '',
                         dt_deadline: t.end instanceof Date ? formatDt(t.end, 'date') : '',

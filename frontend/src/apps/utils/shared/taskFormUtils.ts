@@ -1,5 +1,5 @@
 /* LastChecked: 2026-03-14 | WhereUsed: TODO(wc3-schema-audit) | WhoCreated: Unknown */
-import type { TaskPriority } from "../kanban/type/kanban";
+import { MEDIUM_PRIORITY } from "./priority";
 import type { TranslationFormEntry, TaskFormEditableField, TaskFormFieldValue, TaskFormState } from "../kanban/taskFormTypes";
 
 export const DEFAULT_LANGUAGE_ORDER = ["en", "ar", "bn", "es"] as const;
@@ -9,20 +9,6 @@ export const PROGRESS_OPTIONS = [0, 5, 30, 50, 70, 90, 100] as const;
 export const DEFAULT_DIFFICULTY = DIFFICULTY_OPTIONS[2];
 export const DEFAULT_PROGRESS = PROGRESS_OPTIONS[0];
 export const FALLBACK_COLUMN_ID = "column-uncategorized";
-
-export const priorityOptions: TaskPriority[] = [
-  "low",
-  "medium",
-  "high",
-  "critical",
-];
-
-export const PRIORITY_TO_VALUE: Record<TaskPriority, number> = {
-  low: 1,
-  medium: 2,
-  high: 3,
-  critical: 4,
-};
 
 export const getLanguageLabel = (code: string): string => {
   const labels: Record<string, string> = {
@@ -112,8 +98,7 @@ export const createInitialTaskFormState = (
   translations: [createTranslationEntry("en")],
   columnId,
   projectId: undefined,
-  priority: "medium",
-  priority_value: 2, // medium
+  priority: String(MEDIUM_PRIORITY),
   dt_start: "",
   dt_deadline: "",
   dt_completed: "",

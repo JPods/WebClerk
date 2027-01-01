@@ -356,7 +356,7 @@ COACHING = {
             'action': 'What needs to be done. The task description.',
             'description': 'Detailed description — context, requirements, acceptance criteria.',
             'kanban_column': 'backlog → todo → in-progress → review → done. Drag in Kanban view.',
-            'priority': 'Higher number = higher priority. 1 = low, 5 = urgent.',
+            'priority': '1 is the highest, 6 the lowest.',
             'difficulty': 'Estimated complexity. 1 = simple, 5 = very complex.',
             'status': 'open = active. complete = done. cancelled = abandoned.',
             'percent_complete': '0-100. Update as work progresses.',
@@ -378,10 +378,10 @@ COACHING = {
         },
         'warnings': [],
         'code_examples': [
-            {'title': 'List open tasks', 'language': 'javascript', 'code': "await getRecords('action', { kanban_column: 'in-progress', ordering: '-priority' });"},
+            {'title': 'List open tasks', 'language': 'javascript', 'code': "await getRecords('action', { kanban_column: 'in-progress', ordering: 'priority' });"},
         ],
         'api_reference': {
-            'list': "GET /wcapi/get/?model_name=action&kanban_column=Backlog&ordering=-priority",
+            'list': "GET /wcapi/get/?model_name=action&kanban_column=Backlog&ordering=priority",
         },
     },
 
@@ -433,7 +433,7 @@ COACHING = {
             'name': 'Project name. Shows in Kanban board headers and action dropdowns.',
             'purpose': 'What this project is for — sprint, initiative, client project, etc.',
             'status': 'active = in progress. complete = finished. on-hold = paused.',
-            'priority': 'Higher number = more important. Affects action sorting.',
+            'priority': '1 is the highest.',
             'dt_start': 'When this project begins or began.',
             'dt_end': 'Target completion date.',
             'percent_complete': 'Overall progress. Calculated from action completion or set manually.',

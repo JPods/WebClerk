@@ -121,7 +121,7 @@ def _tell_stuck_stock(count: int, details: list) -> None:
             'save of a document with lines. Check that the worker is running, and read the server log for the '
             f'Pending ids below.\n\n{rows}' + (f'\n- and {count - len(details)} more' if count > len(details) else ''))
     if action is None:
-        open_admin_action(source='inventory', title=title, description=body, priority=4,
+        open_admin_action(source='inventory', title=title, description=body, priority=1,
                           refs={'stuck_stock': facts})
     else:
         save_record(as_system, {'id': action.pk, 'action': {'en': title}, 'description': {'en': body},

@@ -11,7 +11,7 @@
  *   left stripe: status color
  *
  * Four dimensions, zero clutter:
- *   Top stripe — priority (red=critical, orange=high, yellow=medium, green=low)
+ *   Top stripe — priority (apps/utils/shared/priority: red is 1, the highest)
  *   Left stripe — status (blue=active, green=done, red=blocked, gray=hold)
  *   Bottom bar — percent complete (filled portion of bar)
  *   Person name — right-aligned in their assigned color
@@ -21,15 +21,7 @@ import { formatDt } from '@/utils/fieldFormatters';
 import type { GanttMappedTask, AssignedUser } from "./ganttDataMapper";
 import { useStaffBadgePrefsOptional } from "../../../context/StaffBadgePrefsContext";
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
-
-// ── Priority colors (top stripe + badge) ──
-// low = white/no fill, medium = light blue, high = orange, critical = red
-const priorityStripeColors: Record<string, string> = {
-  low:      "#e2e8f0",  // very light gray (near white)
-  medium:   "#93c5fd",  // light blue
-  high:     "#f97316",  // orange
-  critical: "#ef4444",  // red
-};
+import { priorityColor as priorityColorOf, priorityLabel, usePriorityOptions } from '../shared/priority';
 
 // ── Status colors (left stripe) ──
 const statusStripeColors: Record<string, string> = {
@@ -104,11 +96,6 @@ const getAssigneeInitials = (user: AssignedUser, badgePrefsContext: any): string
   return getInitials(user.name);
 };
 
-// Priority short labels
-const priorityShortLabel: Record<string, string> = {
-  low: "L", medium: "M", high: "H", critical: "!",
-};
-
 // Module-level flags readable by template instances (avoids prop drilling through SVAR)
 let _criticalPathHighlight = false;
 let _assigneeFilter: string | null = null;
@@ -145,14 +132,14 @@ interface GanttTaskTemplateProps {
 
 export const GanttTaskTemplate: FC<GanttTaskTemplateProps> = ({ data }) => {
   const task = data as GanttMappedTask;
-  const priority = task.priority || "medium";
+  const priority = priorityLabel(usePriorityOptions(), task.priority);
   const status = (task.columnId || "open").toLowerCase().replace(/\s+/g, '_');
   const percentComplete = task.percentComplete || task.progress || 0;
   const firstAssigned = task.assignedTo?.[0];
   const badgePrefsContext = useStaffBadgePrefsOptional();
   const [emphasized, setEmphasized] = useState(false);
 
-  const priorityColor = priorityStripeColors[priority] || priorityStripeColors.medium;
+  const priorityColor = priorityColorOf(task.priority);
   const statusColor = statusStripeColors[status] || statusStripeColors.open;
 
   const assigneeColor = firstAssigned
@@ -416,7 +403,7 @@ export const GanttTaskTemplate: FC<GanttTaskTemplateProps> = ({ data }) => {
           }}
           title={`Priority: ${priority}`}
         >
-          {priorityShortLabel[priority] || "M"}
+          {task.priority ?? "–"}
         </span>
 
         {/* Task Text */}

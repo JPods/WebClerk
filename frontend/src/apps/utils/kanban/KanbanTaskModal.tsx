@@ -2,9 +2,10 @@
 import { DtWidget } from "@/components/widgets";
 import { ChangeEvent, FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import type { KanbanTask, TaskPriority } from "./type/kanban";
+import type { KanbanTask } from "./type/kanban";
 import type { TaskFormEditableField, TaskFormState, TranslationFormEntry, TaskAttachment, TaskFormFieldValue } from "./taskFormTypes";
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
+import type { SelectOption } from '@/utils/fieldBehaviorsOf';
 
 interface LanguageOption {
   value: string;
@@ -37,7 +38,7 @@ interface KanbanTaskModalProps {
   onFieldChange: (field: TaskFormEditableField, value: TaskFormFieldValue) => void;
   columnOptions: Array<{ id: string; title: string }>;
   projectOptions?: Array<{ id: string; name?: string; intent?: string }>;
-  priorityOptions: TaskPriority[];
+  priorityOptions: SelectOption[];
   difficultyOptions: string[];
   progressOptions: string[];
   assigneeOptions?: AssigneeOption[];
@@ -74,6 +75,7 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
   formState,
   onFieldChange,
   columnOptions,
+  priorityOptions,
   assigneeOptions = [],
   projectOptions = [],
   translations,
@@ -323,21 +325,6 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
     return "30";
   }, [derivedStatusFromColumn, normalizedPercentComplete]);
 
-  const priorityToNumeric: Record<TaskPriority, number> = {
-    low: 1,
-    medium: 2,
-    high: 3,
-    critical: 4,
-  };
-
-  const numericToPriority: Record<number, TaskPriority> = {
-    1: "low",
-    2: "medium",
-    3: "high",
-    4: "critical",
-  };
-
-  const currentPriorityNumeric = priorityToNumeric[formState.priority] ?? 2;
   const difficultyStops = useMemo(
     () => [10, 20, 30, 40, 50, 60, 70, 75, 80, 85, 90, 95, 100],
     [],
@@ -656,34 +643,13 @@ export const KanbanTaskModal: React.FC<KanbanTaskModalProps> = ({
           )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between db-font-sm font-medium" style={{ color: 'var(--db-text)' }}>
-                <span>priority</span>
-                <span className="db-font-xs db-text-muted">
-                  {formState.priority}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={4}
-                step={1}
-                value={currentPriorityNumeric}
-                onChange={(e) => {
-                  const next = Number(e.target.value) || currentPriorityNumeric;
-                  const mapped = numericToPriority[next] ?? formState.priority;
-                  onFieldChange("priority", mapped as TaskPriority);
-                }}
-                disabled={isSaving}
-                className="w-full accent-indigo-600"
-              />
-              <div className="flex justify-between db-font-xs db-text-muted">
-                <span>Low</span>
-                <span>Medium</span>
-                <span>High</span>
-                <span>Critical</span>
-              </div>
-            </div>
+            <label className="block space-y-2 db-font-sm font-medium" style={{ color: 'var(--db-text)' }}>
+              <span>priority</span>
+              <select data-wc="select" className="w-full" value={formState.priority} disabled={isSaving}
+                onChange={(e) => onFieldChange("priority", e.target.value)}>
+                {priorityOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </label>
 
             <div className="space-y-2">
               <div className="flex items-center justify-between db-font-sm font-medium" style={{ color: 'var(--db-text)' }}>

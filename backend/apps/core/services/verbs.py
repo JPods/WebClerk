@@ -738,6 +738,6 @@ def _open_fault_action(ctx: HookContext, point: str, layer: str, message: str) -
         description=(f'{message}\n\nThe {ctx.verb} of {ctx.model_key} '
                      f'#{getattr(ctx.obj, "pk", None)} was kept. This action stays '
                      f'open until the hook is fixed.'),
-        priority=4,                         # critical
+        priority=1,                         # the highest
         refs={'hook_fault': {'key': key, 'point': point, 'layer': layer,
                              'record_id': getattr(ctx.obj, 'pk', None)}})

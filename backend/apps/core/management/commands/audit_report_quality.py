@@ -301,7 +301,7 @@ class Command(BaseCommand):
                     action={'en': f'Fix {len(model_issues)} report description(s) for {model}'},
                     description={'en': desc},
                     status='open',
-                    priority=2,  # 1=low, 2=medium, 3=high, 4=urgent
+                    priority=3,  # medium (1 is the highest)
                     kanban_column='Backlog',
                     refs={
                         'keywords': {

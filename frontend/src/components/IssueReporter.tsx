@@ -26,10 +26,9 @@ import {
 } from "lucide-react";
 import {
   ISSUE_CATEGORIES,
-  PRIORITY_OPTIONS,
   type IssueCategory,
-  type IssuePriority,
 } from "../apps/support/services/issueApi";
+import { MEDIUM_PRIORITY, usePriorityOptions } from "../apps/utils/shared/priority";
 import { useConsoleCapture } from "../hooks/useConsoleCapture";
 import { createRecord, submitToWchq } from "@/api/wcapi";
 import { useSelector } from "react-redux";
@@ -53,7 +52,8 @@ export function IssueReporter() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<IssueCategory>("bug");
-  const [priority, setPriority] = useState<IssuePriority>(2);
+  const [priority, setPriority] = useState(MEDIUM_PRIORITY);
+  const priorityOptions = usePriorityOptions(isOpen);
   const [component, setComponent] = useState("");
   const [steps, setSteps] = useState("");
   const [expected, setExpected] = useState("");
@@ -68,7 +68,7 @@ export function IssueReporter() {
     setTitle("");
     setDescription("");
     setCategory("bug");
-    setPriority(2);
+    setPriority(MEDIUM_PRIORITY);
     setComponent("");
     setSteps("");
     setExpected("");
@@ -314,10 +314,10 @@ export function IssueReporter() {
                   <div className="relative">
                     <select data-wc="select"
                       value={priority}
-                      onChange={(e) => setPriority(Number(e.target.value) as IssuePriority)}
+                      onChange={(e) => setPriority(Number(e.target.value))}
                       className="w-full appearance-none rounded-lg border border-slate-300 bg-white px-2 py-2 pr-7 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
                     >
-                      {PRIORITY_OPTIONS.map((p) => (
+                      {priorityOptions.map((p) => (
                         <option key={p.value} value={p.value}>{p.label}</option>
                       ))}
                     </select>

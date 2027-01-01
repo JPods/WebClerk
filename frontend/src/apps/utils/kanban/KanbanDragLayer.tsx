@@ -5,6 +5,7 @@ import clsx from "clsx";
 import type { KanbanTask } from "./type/kanban";
 import { DRAG_TYPE_TASK, type DragItem } from "./dndTypes";
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
+import { priorityLabel, priorityTint, usePriorityOptions } from '../shared/priority';
 
 const layerStyles: CSSProperties = {
   position: "fixed",
@@ -45,6 +46,7 @@ interface KanbanDragLayerProps {
     isDragging: monitor.isDragging(),
       sourceOffset: monitor.getSourceClientOffset(),
   }));
+  const priorityOptions = usePriorityOptions(isDragging);
 
   if (!isDragging || itemType !== DRAG_TYPE_TASK || !item) {
     return null;
@@ -66,19 +68,11 @@ interface KanbanDragLayerProps {
                 <p className="db-font-xs line-clamp-2" style={{ color: 'var(--db-text-muted)' }}>{task.description}</p>
               )}
             </div>
-            {task.priority && (
+            {task.priority != null && (
               <span
-                className={clsx(
-                  "inline-flex rounded-full px-2.5 py-1 db-font-xs font-semibold",
-                  {
-                    "bg-[var(--db-badge-green-bg)] text-[var(--db-badge-green-text)]": task.priority === "low",
-                    "bg-[var(--db-badge-gold-bg)] text-[var(--db-badge-gold-text)]": task.priority === "medium",
-                    "db-tint-orange": task.priority === "high",
-                    "bg-[var(--db-badge-red-bg)] text-[var(--db-badge-red-text)]": task.priority === "critical",
-                  }
-                )}
+                className={clsx("inline-flex rounded-full px-2.5 py-1 db-font-xs font-semibold", priorityTint(task.priority))}
               >
-                {task.priority}
+                {priorityLabel(priorityOptions, task.priority)}
               </span>
             )}
           </div>

@@ -9,7 +9,7 @@ import { ActionFloatingWindow } from "../../core/models/action/pages/ActionFloat
 import { ProjectContactManager } from "./ProjectContactManager";
 import type { DragItem, DropResult } from "./dndTypes";
 import { DRAG_TYPE_TASK } from "./dndTypes";
-import type { BoardData, KanbanColumn as KanbanColumnType, KanbanTask, TaskPriority } from "./type/kanban";
+import type { BoardData, KanbanColumn as KanbanColumnType, KanbanTask } from "./type/kanban";
 import { getRecords, manageAction, saveRecord, refusedFrom } from "@/api/wcapi";
 import { makeIn } from "@/services/madeIn";
 import { createBoardDataFromApi, createEmptyBoardData, extractKanbanItems } from "./kanbanDataMapper";
@@ -19,13 +19,8 @@ import LoadingSpinner from "@/components/common/LoadingSpinner";
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
 import { formatDt } from '@/utils/fieldFormatters';
 import { useAppSelector } from '@/store/hooks';
+import { countByPriority, priorityTint, usePriorityOptions } from '../shared/priority';
 
-const priorityPalette: Record<TaskPriority, string> = {
-  low: "bg-[var(--db-badge-green-bg)] text-[var(--db-badge-green-text)]",
-  medium: "bg-[var(--db-badge-gold-bg)] text-[var(--db-badge-gold-text)]",
-  high: "db-tint-orange",
-  critical: "bg-[var(--db-badge-red-bg)] text-[var(--db-badge-red-text)]",
-};
 
 
 
@@ -1482,20 +1477,8 @@ const KanbanBoardPage: React.FC = () => {
     return Array.from(new Set(options)).sort((a, b) => a - b);
   }, [columns.length]);
 
-  const prioritySummary = useMemo(() => {
-    const base: Record<TaskPriority, number> = {
-      low: 0,
-      medium: 0,
-      high: 0,
-      critical: 0,
-    };
-
-    Object.values(board.tasks).forEach((task) => {
-      if (typeof task.priority === 'string') base[task.priority] += 1;
-    });
-
-    return base;
-  }, [board.tasks]);
+  const priorityOptions = usePriorityOptions(Object.keys(board.tasks).length > 0);
+  const priorityCounts = useMemo(() => countByPriority(Object.values(board.tasks), priorityOptions), [board.tasks, priorityOptions]);
 
   const totalTasks = useMemo(() => Object.keys(board.tasks).length, [board.tasks]);
 
@@ -1595,12 +1578,12 @@ const KanbanBoardPage: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {(Object.keys(prioritySummary) as TaskPriority[]).map((priority) => (
-          <div key={priority} className={clsx("flex gap-2 items-center justify-between rounded-full px-3 py-1 db-font-xs font-semibold", priorityPalette[priority])}>
-            <p className="db-font-xs font-medium uppercase tracking-wide" style={{ color: 'var(--db-text)' }}>{priority}</p>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 xl:grid-cols-6">
+        {priorityCounts.map(({ value, label, count }) => (
+          <div key={value} data-wc={`kanban-priority-${value || 'none'}`} className={clsx("flex gap-2 items-center justify-between rounded-full px-3 py-1 db-font-xs font-semibold", priorityTint(value))}>
+            <p className="db-font-xs font-medium uppercase tracking-wide" style={{ color: 'var(--db-text)' }}>{label}</p>
             <div className="flex items-center gap-2">
-              <span className="text-3xl font-semibold" style={{ color: 'var(--db-text)' }}>{prioritySummary[priority]}</span>
+              <span className="text-3xl font-semibold" style={{ color: 'var(--db-text)' }}>{count}</span>
               <span className="db-font-xs font-medium" style={{ color: 'var(--db-text-dim)' }}>/ {totalTasks} tasks</span>
             </div>
           </div>

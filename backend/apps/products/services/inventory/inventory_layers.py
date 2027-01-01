@@ -947,7 +947,7 @@ def _create_deficit_alert(item: Item, deficit_qty: Decimal, batch_id: str, reaso
             )},
             status='open',
             kanban_column='Backlog',
-            priority=3,            # high (1 low … 4 urgent)
+            priority=2,            # high (1 is the highest)
         ), model_key='action')
     except Exception:
         # Never blocks the stock move; said out loud (Axiom 6) — it was silently

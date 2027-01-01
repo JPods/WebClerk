@@ -67,7 +67,7 @@ WHY = 'set by an agent'
 #: most, under what one save may send for a field, so a form that sends the cost back whole is
 #: not refused either).
 MOST_ENTRIES = 50
-PRIORITY = 3            # high (1 low … 4 critical)
+PRIORITY = 2            # high (1 is the highest)
 
 
 def _is_agent_login(actor) -> bool:

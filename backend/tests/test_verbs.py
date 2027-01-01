@@ -297,7 +297,7 @@ def test_a_failing_after_hook_keeps_the_save_and_opens_one_critical_action():
     assert any('the hook is broken' in m for m in first.messages)
     faults = Action.objects.filter(refs__hook_fault__key='item~save_post:code')
     assert faults.count() == 1, 'one open action per failing hook, not one per save'
-    assert faults.get().priority == 4
+    assert faults.get().priority == 1
 
 
 def test_a_failing_user_after_hook_keeps_the_save_and_rolls_back_what_it_wrote(registry):
@@ -322,7 +322,7 @@ def test_a_failing_user_after_hook_keeps_the_save_and_rolls_back_what_it_wrote(r
     assert not (item.metadata or {}).get('review'), 'the allowed set was rolled back with it'
     assert any("set 'name' not allowed" in m for m in result.messages)
     faults = Action.objects.filter(refs__hook_fault__key='item~save_post:user')
-    assert faults.count() == 1 and faults.get().priority == 4
+    assert faults.count() == 1 and faults.get().priority == 1
 
 
 def test_a_hook_made_record_runs_its_own_hook_once_and_no_deeper(registry):

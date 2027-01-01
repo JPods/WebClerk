@@ -34,8 +34,8 @@ export interface GanttMappedTask extends GanttTask {
   percentComplete?: number;
   columnId?: string;
   columnTitle?: string;
-  priority?: string;
-  priorityValue?: number;
+  /** 1 is the highest (apps/utils/shared/priority). */
+  priority?: number;
   assignee?: string;
   assignedTo?: AssignedUser[];
   apiId: string;
@@ -63,19 +63,6 @@ export interface GanttDataset {
   tasks: GanttMappedTask[];
   links: GanttLink[];
 }
-
-// Priority mapping
-const PRIORITY_LABELS: Record<number, string> = {
-  1: "low",
-  2: "medium",
-  3: "high",
-  4: "critical",
-};
-
-const mapPriorityLabel = (value?: number | null): string => {
-  if (typeof value !== "number") return "medium";
-  return PRIORITY_LABELS[value] ?? "medium";
-};
 
 // Date parsing utilities
 // Normalizes dates to midday to prevent timezone-related day shifts
@@ -332,8 +319,7 @@ export const mapApiActionToGanttTask = (
     projectName,
     columnId: action.kanban_column || undefined,
     columnTitle: action.kanban_column || undefined,
-    priority: mapPriorityLabel(action.priority),
-    priorityValue: typeof action.priority === "number" ? action.priority : undefined,
+    priority: typeof action.priority === "number" ? action.priority : undefined,
     assignee: action.assigned_to?.[0]?.attention,
     assignedTo: Array.isArray(action.assigned_to) ? action.assigned_to.map((a: any) => ({
       id: a.id ?? a.contact_id,

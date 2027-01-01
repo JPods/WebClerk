@@ -4,7 +4,6 @@ import type {
   KanbanColumn as KanbanColumnType,
   KanbanTask,
   LocalizedTextMap,
-  TaskPriority,
 } from "./type/kanban";
 
 export interface ApiKanbanAssignment {
@@ -113,14 +112,6 @@ const PREFERRED_COLUMN_GROUPS: string[][] = [
 ];
 
 const normalizeColumnKey = (input: string): string => input.trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
-
-const mapPriorityValue = (value?: number | null): TaskPriority => {
-  if (typeof value !== "number") return "medium";
-  if (value >= 4) return "critical";
-  if (value >= 3) return "high";
-  if (value >= 2) return "medium";
-  return "low";
-};
 
 const slugifyColumn = (rawTitle: string): string => {
   const cleaned = rawTitle
@@ -517,10 +508,9 @@ export const createBoardDataFromApi = (items: ApiKanbanItem[]): BoardData => {
         item.description_bn ??
         item.description_es ??
         undefined,
-      priority: mapPriorityValue(item.priority),
+      priority: item.priority ?? undefined,
       project_name: item.project_name ?? undefined,
       project_id: item.project_id ?? undefined,
-      priority_value: item.priority ?? undefined,
       difficulty: item.difficulty ?? undefined,
       status: typeof item.status === "string" ? item.status : undefined,
       dt_deadline: normalizeDate(item.dt_deadline),

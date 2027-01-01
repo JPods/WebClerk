@@ -201,7 +201,8 @@ def file_small_sting(actor: Actor, *, complaint: str, severity=3, model_name: st
     with transaction.atomic():
         # 1. The complaint, as the person filing it.
         saved = save_record(actor, {
-            'model_name': 'action', 'status': 'open', 'priority': severity,
+            'model_name': 'action', 'status': 'open',
+            'priority': 6 - severity,       # severity 5 is the worst, priority 1 the highest
             'action': f'Small-Sting: {complaint[:100]}', 'description': complaint,
             'contact_id': payee_id,
         }, server_set={'ida': ida, 'metadata': {

@@ -8,12 +8,12 @@ import type {
   BoardData,
   KanbanColumn as KanbanColumnType,
   KanbanTask,
-  TaskPriority,
 } from "./type/kanban";
 import type { DragItem, DropResult } from "./dndTypes";
 import { DRAG_TYPE_TASK } from "./dndTypes";
 import { ApiKanbanItem, createBoardDataFromApi } from "./kanbanDataMapper";
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
+import { countByPriority, priorityTint, usePriorityOptions } from '../shared/priority';
 
 const rawKanbanData: ApiKanbanItem[] = [
   {
@@ -234,13 +234,6 @@ const rawKanbanData: ApiKanbanItem[] = [
 
 const initialBoardState = createBoardDataFromApi(rawKanbanData);
 
-const priorityPalette: Record<TaskPriority, string> = {
-  low: "bg-[var(--db-badge-green-bg)] text-[var(--db-badge-green-text)]",
-  medium: "bg-[var(--db-badge-gold-bg)] text-[var(--db-badge-gold-text)]",
-  high: "db-tint-orange",
-  critical: "bg-[var(--db-badge-red-bg)] text-[var(--db-badge-red-text)]",
-};
-
 interface OnDragEndArgs {
   item: DragItem;
   result: DropResult | null;
@@ -335,37 +328,8 @@ const KanbanBoardDataPage: React.FC = () => {
     return Array.from(new Set(options)).sort((a, b) => a - b);
   }, [columns.length]);
 
-  const prioritySummary = useMemo(() => {
-    const base: Record<TaskPriority, number> = {
-      low: 0,
-      medium: 0,
-      high: 0,
-      critical: 0,
-    };
-    Object.values(board.tasks).forEach((task: KanbanTask) => {
-      // Map numeric or string priority to TaskPriority
-      let priority: TaskPriority = 'medium';
-      if (typeof (task as any).priority === 'string') {
-        priority = (task as any).priority;
-      } else if (typeof (task as any).priority === 'number') {
-        switch ((task as any).priority) {
-          case 1: priority = 'low'; break;
-          case 2: priority = 'medium'; break;
-          case 3: priority = 'high'; break;
-          case 4: priority = 'critical'; break;
-        }
-      } else if ((task as any).priority_value) {
-        switch ((task as any).priority_value) {
-          case 1: priority = 'low'; break;
-          case 2: priority = 'medium'; break;
-          case 3: priority = 'high'; break;
-          case 4: priority = 'critical'; break;
-        }
-      }
-      base[priority] += 1;
-    });
-    return base;
-  }, [board.tasks]);
+  const priorityOptions = usePriorityOptions();
+  const priorityCounts = useMemo(() => countByPriority(Object.values(board.tasks), priorityOptions), [board.tasks, priorityOptions]);
 
   const statusSummary = useMemo(() => {
     const summary: Record<string, number> = {};
@@ -428,20 +392,20 @@ const KanbanBoardDataPage: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {(Object.keys(prioritySummary) as TaskPriority[]).map((priority) => (
+        {priorityCounts.map(({ value, label, count }) => (
           <div
-            key={priority}
+            key={value}
             style={{ border: '1px solid var(--db-border)', background: 'var(--db-surface)' }}
             className="rounded-2xl p-5 shadow-sm"
           >
-            <p className="db-font-xs font-medium uppercase tracking-wide" style={{ color: 'var(--db-text-muted)' }}>{priority}</p>
+            <p className="db-font-xs font-medium uppercase tracking-wide" style={{ color: 'var(--db-text-muted)' }}>{label}</p>
             <div className="mt-3 flex items-baseline gap-2">
-              <span className="text-3xl font-semibold" style={{ color: 'var(--db-text)' }}>{prioritySummary[priority]}</span>
+              <span className="text-3xl font-semibold" style={{ color: 'var(--db-text)' }}>{count}</span>
               <span className="db-font-xs font-medium" style={{ color: 'var(--db-text-dim)' }}>/ {totalTasks} tasks</span>
             </div>
             <span
               className={`mt-4 inline-flex items-center rounded-full px-3 py-1 db-font-xs font-semibold ${
-                priorityPalette[priority]
+                priorityTint(value)
               }`}
             >
               Priority lane

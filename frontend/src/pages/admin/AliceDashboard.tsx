@@ -22,6 +22,8 @@ function askAlice(question: string) {
 import { formatDt } from '@/utils/fieldFormatters';
 import { consoleCapture, type ConsoleEntry } from '@/utils/consoleCapture';
 import { useAppSelector } from '@/store/hooks';
+import ValueLabel from '@/components/common/ValueLabel';
+import { priorityColor } from '@/apps/utils/shared/priority';
 import { useWindowManager } from '@/context/WindowManagerContext';
 
 const AliceQuiz = React.lazy(() => import('./AliceQuiz'));
@@ -134,7 +136,7 @@ export default function AliceDashboard() {
         })));
 
         // User's actions (open, assigned to them)
-        const aRes = await getRecords('action', { kanban_column: 'Backlog', ordering: '-priority', limit: 20 }) as any;
+        const aRes = await getRecords('action', { kanban_column: 'Backlog', ordering: 'priority', limit: 20 }) as any;
         setActions(aRes?.results || []);
 
         // Training documents
@@ -351,15 +353,13 @@ export default function AliceDashboard() {
           <div className="space-y-2">
             {actions.map((action: any) => (
               <div key={action.id} className="flex items-center gap-3 p-3 border border-gray-200 dark:border-gray-700 rounded-lg">
-                <div className={`w-2 h-2 rounded-full ${
-                  action.priority >= 3 ? 'bg-red-500' : action.priority === 2 ? 'bg-yellow-500' : 'bg-gray-400'
-                }`} />
+                <div className="w-2 h-2 rounded-full" style={{ background: priorityColor(action.priority) }} />
                 <div className="flex-1">
                   <div className="text-sm font-medium text-gray-800 dark:text-gray-200">
                     {typeof action.action === 'object' ? action.action.en : action.action}
                   </div>
                   <div className="text-[10px] text-gray-500">
-                    {action.project_name} · {action.kanban_column} · Priority {action.priority}
+                    {action.project_name} · {action.kanban_column} · Priority <ValueLabel model="action" field="priority" value={action.priority} />
                   </div>
                 </div>
                 {action.percent_complete > 0 && (

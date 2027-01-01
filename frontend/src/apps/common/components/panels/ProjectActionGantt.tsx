@@ -14,6 +14,7 @@ import { usePanelRecords } from '@/hooks/usePanelRecords';
 import { usePanelFrame } from '@/apps/common/components/CollapsiblePanel';
 import { formatDt } from '@/utils/fieldFormatters';
 import { getUI } from '@/utils/contactUI';
+import { priorityColor } from '@/apps/utils/shared/priority';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -28,7 +29,7 @@ interface GanttAction {
   dt_deadline: number;
   dt_completed?: number;
   percent_complete: number;
-  priority: number;
+  priority: number | null;
   difficulty: number;
   kanban_column: string;
   assigned_to: string;
@@ -50,13 +51,6 @@ const DAY_MS = 86_400_000;
 const ROW_HEIGHT = 32;
 const LABEL_WIDTH = 200;
 const MIN_BAR_WIDTH = 8;
-
-const PRIORITY_COLORS: Record<number, string> = {
-  1: '#ef4444',  // critical — red
-  2: '#f59e0b',  // high — amber
-  3: '#3b82f6',  // normal — blue
-  4: '#6b7280',  // low — gray
-};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -210,7 +204,7 @@ function toGanttActions(rows: any[]): GanttAction[] {
       dt_deadline: parseEpoch(r.dt_deadline) || parseEpoch(r.dt_end),
       dt_completed: parseEpoch(r.dt_completed),
       percent_complete: r.percent_complete || 0,
-      priority: typeof r.priority === 'number' ? r.priority : 2,
+      priority: typeof r.priority === 'number' ? r.priority : null,
       difficulty: r.difficulty || 4,
       kanban_column: r.kanban_column || 'Backlog',
       assigned_to: Array.isArray(r.assigned_to)
@@ -376,7 +370,7 @@ export default function ProjectActionGantt({ projectId }: ProjectActionGanttProp
                 color: a.isCritical ? 'var(--db-text)' : 'var(--db-text-muted)',
                 cursor: 'pointer',
               }}
-                title={`${a.action} — P${a.priority} ${a.kanban_column}${a.slack > 0 ? ` (${a.slack}d slack)` : ''}`}
+                title={`${a.action} — P${a.priority ?? '–'} ${a.kanban_column}${a.slack > 0 ? ` (${a.slack}d slack)` : ''}`}
               >
                 {a.action}
               </span>
@@ -456,7 +450,7 @@ export default function ProjectActionGantt({ projectId }: ProjectActionGanttProp
                   const widthPct = Math.max(0.5, ((end - start) / rangeMs) * 100);
                   const color = a.isCritical
                     ? '#ef4444'
-                    : (PRIORITY_COLORS[a.priority] || '#3b82f6');
+                    : priorityColor(a.priority);
                   const isDone = a.kanban_column === 'Complete';
 
                   return (
@@ -474,7 +468,7 @@ export default function ProjectActionGantt({ projectId }: ProjectActionGanttProp
                         cursor: 'pointer',
                         minWidth: MIN_BAR_WIDTH,
                       }}
-                      title={`${a.action}\nP${a.priority} | ${a.kanban_column} | ${a.percent_complete}%\n${fmtDate(start)} → ${fmtDate(end)}${a.slack > 0 ? `\n${a.slack}d slack` : ''}${a.isCritical ? '\nCRITICAL PATH' : ''}`}
+                      title={`${a.action}\nP${a.priority ?? '–'} | ${a.kanban_column} | ${a.percent_complete}%\n${fmtDate(start)} → ${fmtDate(end)}${a.slack > 0 ? `\n${a.slack}d slack` : ''}${a.isCritical ? '\nCRITICAL PATH' : ''}`}
                     >
                       {/* Progress fill */}
                       {a.percent_complete > 0 && (

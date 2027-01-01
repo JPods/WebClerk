@@ -10,6 +10,7 @@ import { formatDt } from '@/utils/fieldFormatters';
 import type { GanttTask } from './gantt.types';
 import type { GanttMappedTask } from './ganttDataMapper';
 import { getProjectColor, type ProjectOption } from './GanttProjectSelector';
+import { priorityColor as priorityColorOf } from '../shared/priority';
 
 // Helper to format date for display
 const formatDateShort = (date: Date | null | undefined): string => {
@@ -47,18 +48,15 @@ const renderPrintTodayLine = (minDate: Date, totalDays: number) => {
 
 // Shared print bar renderer — matches on-screen GanttTaskTemplate encoding
 const printBarColors = {
-  priority: { low: '#e2e8f0', medium: '#93c5fd', high: '#f97316', critical: '#ef4444' } as Record<string, string>,
   status: { open: '#94a3b8', 'in-progress': '#3b82f6', active: '#3b82f6', complete: '#22c55e', done: '#22c55e', 'on-hold': '#9ca3af', onhold: '#9ca3af', blocked: '#ef4444', cancelled: '#6b7280', canceled: '#6b7280', draft: '#d1d5db' } as Record<string, string>,
-  priorityLabel: { low: 'L', medium: 'M', high: 'H', critical: '!' } as Record<string, string>,
 };
 
 const renderPrintBar = (task: GanttMappedTask, barLeft: number, barWidth: number, height: number) => {
-  const priority = task.priority || 'medium';
   const status = (task.columnId || 'open').toLowerCase().replace(/\s+/g, '_');
   const progress = typeof task.progress === 'number' ? Math.round(task.progress * 100) : (task.percentComplete || 0);
-  const priorityColor = printBarColors.priority[priority] || printBarColors.priority.medium;
+  const priorityColor = priorityColorOf(task.priority);
   const statusColor = printBarColors.status[status] || printBarColors.status.open;
-  const pLabel = printBarColors.priorityLabel[priority] || 'M';
+  const pLabel = esc(String(task.priority ?? '–'));
   const assignee = task.assignedTo?.[0];
   const initials = assignee?.name ? (assignee.name.trim().split(/\s+/).length > 1
     ? assignee.name.trim().split(/\s+/).map((w: string) => w[0]).join('').toUpperCase().slice(0, 2)

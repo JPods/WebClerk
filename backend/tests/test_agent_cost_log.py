@@ -84,7 +84,7 @@ def test_the_admins_are_told_by_one_standing_action_however_many_records_change(
         _set(people['agent'], it, 'item', cost={'standard': 3})
     action = _standing().get()
     assert [p['id'] for p in action.assigned_to] == [people['admin'].pk, people['owner'].pk]   # role admin and the superuser who is a person (Q664)          # the admins, as a hook fault's is
-    assert action.priority == 3 and action.kanban_column == 'Backlog'
+    assert action.priority == 2 and action.kanban_column == 'Backlog'
     said = action.description['en']
     assert '/wcapi/item/?cost__log__isnull=false' in said                         # how to list them
     assert '/wcapi/serial/?config__cost_log__isnull=false' in said
@@ -305,9 +305,9 @@ def test_a_failing_after_hook_still_opens_its_action_the_same_way(people):
     """The mechanism is shared, not copied: the hook fault's action comes from the same function."""
     from apps.core.services import verbs
     pk = verbs.open_admin_action(source='hook', title='Fix the user after hook at item.save.post',
-                                 description='x', priority=4, refs={'hook_fault': {'key': 'k'}})
+                                 description='x', priority=1, refs={'hook_fault': {'key': 'k'}})
     action = Action.objects.get(pk=pk)
-    assert action.priority == 4 and [p['id'] for p in action.assigned_to] == [people['admin'].pk, people['owner'].pk]   # role admin and the superuser who is a person (Q664)
+    assert action.priority == 1 and [p['id'] for p in action.assigned_to] == [people['admin'].pk, people['owner'].pk]   # role admin and the superuser who is a person (Q664)
     import inspect
     assert 'open_admin_action(' in inspect.getsource(verbs._open_fault_action)
     assert 'open_admin_action(' in inspect.getsource(cost_log._tell_admins)

@@ -1,6 +1,4 @@
 /* LastChecked: 2026-03-14 | WhereUsed: TODO(wc3-schema-audit) | WhoCreated: Unknown */
-export type TaskPriority = "low" | "medium" | "high" | "critical";
-
 export type TranslationFormEntry = {
   id: string;
   language: string;
@@ -52,7 +50,8 @@ export type TaskFormState = BaseModelFields &
     columnId: string;
     assigned_to?: TaskAssignee[];
     projectId?: string;
-    priority: TaskPriority;
+    /** The number, as the select holds it. */
+    priority: string;
     dt_start: string;
     dt_deadline: string;
     dt_completed: string;
@@ -62,7 +61,6 @@ export type TaskFormState = BaseModelFields &
     percent_complete: string;
     status_code?: string;
     is_active?: boolean;
-    priority_value?: TaskPriority | number;
     difficulty_value?: string;
     progress_value?: string;
     attachments?: TaskAttachment[];

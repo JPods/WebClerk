@@ -387,7 +387,7 @@ def flag_below_margin(item, result: PriceResolution, customer_id: Optional[int] 
             )},
             status='open',
             kanban_column='Backlog',
-            priority=1,            # low
+            priority=5,            # low (1 is the highest)
         ), model_key='action')
     except Exception:
         # Never blocks the price; said out loud (Axiom 6).

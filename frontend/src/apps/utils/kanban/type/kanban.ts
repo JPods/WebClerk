@@ -1,7 +1,5 @@
 /* LastChecked: 2026-03-14 | WhereUsed: TODO(wc3-schema-audit) | WhoCreated: Unknown */
 
-export type TaskPriority = "low" | "medium" | "high" | "critical";
-
 export interface LocalizedTextMap {
   [languageCode: string]: string;
 }
@@ -68,9 +66,9 @@ export interface KanbanTask {
   remarks?: string;
   title?: string;
   description?: string;
-  priority?: number | TaskPriority;
+  /** 1 is the highest (apps/utils/shared/priority). */
+  priority?: number;
   difficulty?: number;
-  priority_value?: number;
   linkage?: number;
   sequence?: number;
   is_active?: boolean;

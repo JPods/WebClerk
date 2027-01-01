@@ -3,31 +3,18 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDrag, useDrop } from "react-dnd";
 import { getEmptyImage } from "react-dnd-html5-backend";
 import clsx from "clsx";
-import type { KanbanTask, TaskPriority } from "./type/kanban";
+import type { KanbanTask } from "./type/kanban";
 import { DRAG_TYPE_TASK, type DragItem, type DropResult } from "./dndTypes";
 import { withDevIdentifier } from '@/components/common/DevIdentifier';
 import { formatDt } from '@/utils/fieldFormatters';
 import ClockButton from '@/components/clock/ClockButton';
+import { priorityLabel, priorityTint, usePriorityOptions } from '../shared/priority';
 
 export interface MoveToProjectOption {
   id: string;
   name: string;
   group: string; // "same-parent" | "nearby" | "other"
 }
-
-const priorityStyles: Record<TaskPriority, string> = {
-  low: "bg-[var(--db-badge-green-bg)] text-[var(--db-badge-green-text)]",
-  medium: "bg-[var(--db-badge-gold-bg)] text-[var(--db-badge-gold-text)]",
-  high: "db-tint-orange",
-  critical: "bg-[var(--db-badge-red-bg)] text-[var(--db-badge-red-text)]",
-};
-
-const priorityLabel: Record<TaskPriority, string> = {
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  critical: "Critical",
-};
 
 interface TaskCardProps {
   task: KanbanTask;
@@ -95,10 +82,7 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({ task, columnId, index, onD
 
   drag(drop(ref));
 
-  const wc3PriorityRaw = task.priority_value ?? 0;
-  const wc3Priority: TaskPriority = wc3PriorityRaw >= 4 ? "critical" : wc3PriorityRaw >= 3 ? "high" : wc3PriorityRaw >= 2 ? "medium" : "low";
-  const priorityClass = priorityStyles[wc3Priority];
-  const priorityText = priorityLabel[wc3Priority];
+  const priorityText = priorityLabel(usePriorityOptions(), task.priority);
 
   const progressLabel = useMemo(() => {
     const pct = task.percent_complete;
@@ -195,7 +179,7 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({ task, columnId, index, onD
             )}
           </div>
         </div>
-        <span className={clsx("shrink-0 rounded-full px-3 py-1 db-font-xs font-semibold", priorityClass)}>{priorityText}</span>
+        <span className={clsx("shrink-0 rounded-full px-3 py-1 db-font-xs font-semibold", priorityTint(task.priority))}>{priorityText}</span>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3 db-font-xs" style={{ color: 'var(--db-text-muted)' }}>

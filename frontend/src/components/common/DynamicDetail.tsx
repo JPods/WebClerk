@@ -23,6 +23,7 @@
  * hardcoded FIELD_REGISTRIES (legacy), or auto-inferred from record data.
  */
 import { fieldBehaviorsOf, labelOfValue, selectOptionsOf } from '@/utils/fieldBehaviorsOf';
+import { SHIPPED_PRIORITIES } from '@/apps/utils/shared/priority';
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { getRecord, refusedFrom, saveRecord } from "../../api/wcapi";
 import { getWidget, WIDGETS } from "../widgets";
@@ -117,14 +118,7 @@ const ACTION_FIELDS: Record<string, FieldConfig> = {
   },
   priority: {
     type: "select", label: "priority",
-    options: [
-      { value: 1, label: "1 - Highest" },
-      { value: 2, label: "2 - High" },
-      { value: 3, label: "3 - Medium" },
-      { value: 4, label: "4 - Normal" },
-      { value: 5, label: "5 - Low" },
-      { value: 6, label: "6 - Lowest" },
-    ],
+    options: SHIPPED_PRIORITIES,
   },
   difficulty: {
     type: "select", label: "difficulty",
