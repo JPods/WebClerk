@@ -506,7 +506,7 @@ const LineCardRenderer: React.FC<LineCardRendererProps> = ({ section, data, isEd
         </div>
       )}
       {seesMargin && lc.activePanel === 'margin' && (
-        <MarginPanel lines={lines} selectedIds={lc.selectedLineIds} isSellSide={lc.isSellSide} />
+        <MarginPanel lines={lines} selectedIds={lc.selectedLineIds} isSellSide={lc.isSellSide} posted={data?.posted_cost} />
       )}
       {lc.showCommission && isSellSide && (
         <div className="border-t border-purple-200 max-h-[300px] overflow-y-auto" style={{ background: 'var(--db-surface, #fff)' }}>

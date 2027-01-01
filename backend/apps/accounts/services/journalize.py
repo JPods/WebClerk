@@ -324,22 +324,32 @@ def _taken_short(parent_model: str, line_ids) -> list:
     return [(deficit, cost) for deficit, cost in taken.values() if cost]
 
 
-def _invoice_cost_of_goods(lines):
-    """(movements, {item_id: cost}) for an invoice's lines: each unposted movement of theirs at its
+def cost_parts(lines, *, posted: bool = False) -> tuple:
+    """(movements, [(line id, item id, cost)]) for an invoice's lines: each movement of theirs at its
     layer's fixed landed cost (issued out is cost, given back is negative cost), plus what each line
     took short, at the deficit's unit cost: what is still open, and what a receipt filled since and
-    left to this invoice (inventory_layers.left_to_the_document)."""
+    left to this invoice (inventory_layers.left_to_the_document). The movements not yet posted, or
+    with ``posted`` those that are (posted_cost.py reads back what this posted)."""
     InventoryMovement = dj_apps.get_model('products', 'InventoryMovement')
     line_ids = [l.pk for l in lines]
+    marked = {'dt_journaled__gt': 0} if posted else {'dt_journaled': 0}
     movements = list(InventoryMovement.objects.select_related('inventory_layer').filter(
-        parent_model='invoiceline', parent_id__in=line_ids, dt_journaled=0))
-    cost: dict = {}
+        parent_model='invoiceline', parent_id__in=line_ids, **marked))
+    parts = []
     for move in movements:
         unit = Decimal(str(((move.inventory_layer.cost if move.inventory_layer else {}) or {}).get('landed') or 0))
-        cost[move.item_id] = cost.get(move.item_id, Decimal('0')) - Decimal(str(move.quantity)) * unit
+        parts.append((move.parent_id, move.item_id, -Decimal(str(move.quantity)) * unit))
     for deficit, short in _taken_short('invoiceline', line_ids):
-        item_id = int(deficit.record_id)
-        cost[item_id] = cost.get(item_id, Decimal('0')) + short
+        parts.append((int(deficit.changes['parent_id']), int(deficit.record_id), short))
+    return movements, parts
+
+
+def _invoice_cost_of_goods(lines):
+    """(movements, {item_id: cost}) an invoice posts: its unposted cost_parts, each item's rounded once."""
+    movements, parts = cost_parts(lines)
+    cost: dict = {}
+    for _line_id, item_id, amount in parts:
+        cost[item_id] = cost.get(item_id, Decimal('0')) + amount
     return movements, {k: v.quantize(Decimal('0.01')) for k, v in cost.items()}
 
 

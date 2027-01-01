@@ -19,6 +19,7 @@ import { formatCurrency, formatPercent } from '@/utils/stringUtils';
 import { given } from '@/utils/given';
 import { useFormatting } from '@/context/FormattingContext';
 import { usePermissions } from '@/context/PermissionsContext';
+import { costNote, type PostedCost } from '@/apps/transactions/utils/postedCost';
 
 /** The parent document's value and what is left unfilled on it — served by the GET as
  *  parent_summary (Bill, 2026-11-08: "it is ok to have in financials the order value and unfilled
@@ -34,6 +35,8 @@ interface FinancialsPanelProps {
   totals?: TransactionTotals | null;
   currency?: string;
   parent?: ParentSummary | null;
+  /** A journalized invoice's cost and margin from the ledger, in place of its lines' cost. */
+  posted?: PostedCost | null;
 }
 
 
@@ -80,6 +83,7 @@ const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
   totals: totalsProp,
   currency = "USD",
   parent = null,
+  posted = null,
 }) => {
   const fmt = useFormatting();
   const { canViewField } = usePermissions();
@@ -92,7 +96,8 @@ const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
   const totals = totalsProp ?? ({} as TransactionTotals);
   // WC3-aligned: margin lives on the totals envelope
   const balance = given(totals.balance);
-  const marginPercent = totals.margin_pc ?? undefined;
+  const { cost, margin, margin_pc } = posted ?? totals;
+  const marginPercent = margin_pc ?? undefined;
   const marginTrend =
     marginPercent !== undefined
       ? marginPercent >= 20
@@ -166,11 +171,12 @@ const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
           />
           <StatBox
             label="Total Cost"
-            value={formatCurrency(totals.cost, fmt)}
+            value={formatCurrency(cost, fmt)}
+            sublabel={costNote(posted)}
           />
           <StatBox
             label="Margin $"
-            value={formatCurrency(totals.margin, fmt)}
+            value={formatCurrency(margin, fmt)}
             trend={marginTrend}
           />
           <StatBox

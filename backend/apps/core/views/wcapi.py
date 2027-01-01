@@ -1241,6 +1241,10 @@ class WCAPIGetView(APIView):
                 # parent's on the child's Financials (Bill, 2026-11-08). Served, never stored.
                 from apps.transactions.services.parent_summary import parent_summary
                 payload["parent_summary"] = parent_summary(obj, Actor.from_request(request))
+            if self._normalize_model_key(model_key) == 'invoice':
+                # Once it is journalized its margin is worked from the ledger's cost (Q918). Served, never stored.
+                from apps.accounts.services.posted_cost import posted_cost_for
+                payload["posted_cost"] = posted_cost_for(Actor.from_request(request), obj)
             from apps.transactions.services.browser_totals import TOTALS_MODELS, calc_context
             # Beside the record, not on it: may this person edit it (save.may_edit), and what its own state
             # locks (journal_lock.py), which the form shows as not enterable.

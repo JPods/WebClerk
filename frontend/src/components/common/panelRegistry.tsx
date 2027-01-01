@@ -323,6 +323,7 @@ const registry: Record<string, PanelRenderer> = {
       currency: ctx.data.currency,
       // The parent's value and what is left on it, labelled as the parent's (Bill, 2026-11-08).
       parent: ctx.data.parent_summary ?? null,
+      posted: ctx.data.posted_cost ?? null,
     }));
   },
 

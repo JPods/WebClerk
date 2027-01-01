@@ -40,7 +40,7 @@ import { useWindowPath } from '@/context/WindowPathContext';
 import type { TransactionLine } from '@/apps/transactions/types/transactionTypes';
 
 /** Keys the screen shows but the document does not store; never sent on save. */
-export const DISPLAY_ONLY_KEYS = ['customer_config', 'customer_company', 'parent_summary', 'calc_context'] as const;
+export const DISPLAY_ONLY_KEYS = ['customer_config', 'customer_company', 'parent_summary', 'posted_cost', 'calc_context'] as const;
 
 /** What the browser reports of its preview at save; the server says if what it saved differs
  *  (browser_totals.check_preview). */

@@ -7,12 +7,15 @@ import React from 'react';
 import { formatCurrency, formatPercent } from '@/utils/stringUtils';
 import { given, sumGiven } from '@/utils/given';
 import { lineKey } from '../../utils/lineHelpers';
+import { costNote, type PostedCost } from '../../utils/postedCost';
 import { DbColumns, type DbColumnDef } from '@/apps/common/components/panels/DbColumns';
 
 interface MarginPanelProps {
   lines: any[];
   selectedIds: Set<number>;
   isSellSide: boolean;
+  /** A journalized invoice's cost from the ledger, in place of its lines' cost. */
+  posted?: PostedCost | null;
 }
 
 
@@ -40,7 +43,7 @@ const COLUMNS: DbColumnDef<MarginRow>[] = [
     render: (r) => <span style={marginStyle(r.margin)}>{r.margin ? formatCurrency(r.margin) : '—'}</span> },
 ];
 
-const MarginPanel: React.FC<MarginPanelProps> = ({ lines, selectedIds, isSellSide }) => {
+const MarginPanel: React.FC<MarginPanelProps> = ({ lines, selectedIds, isSellSide, posted }) => {
   // Build margin rows from lines
   const rows: MarginRow[] = React.useMemo(() => {
     return lines.map((line, idx) => {
@@ -48,13 +51,15 @@ const MarginPanel: React.FC<MarginPanelProps> = ({ lines, selectedIds, isSellSid
       const description = line.item?.description || line.description || '—';
       const qty = given(line.quantity?.active);
       const price = given(line.totals?.amount);
-      const cost = isSellSide ? given(line.totals?.cost) : price; // exec-side: cost is the primary value
-      const margin = lessGiven(price, cost);
+      const inLedger = posted?.lines?.[String(line.id)];
+      const cost = posted ? inLedger?.cost
+        : isSellSide ? given(line.totals?.cost) : price; // exec-side: cost is the primary value
+      const margin = posted ? inLedger?.margin : lessGiven(price, cost);
       const id = lineKey(line, idx);        // as the grid's selection names it
 
       return { id, itemCode, description, qty, price, cost, margin };
     });
-  }, [lines, isSellSide]);
+  }, [lines, isSellSide, posted]);
 
   // Selection-aware totals
   const activeRows = selectedIds.size > 0
@@ -62,9 +67,12 @@ const MarginPanel: React.FC<MarginPanelProps> = ({ lines, selectedIds, isSellSid
     : rows;
 
   const totalPrice = sumGiven(activeRows.map((r) => r.price));
-  const totalCost = sumGiven(activeRows.map((r) => r.cost));
-  const totalMargin = lessGiven(totalPrice, totalCost);
-  const marginPct = totalPrice === undefined || totalMargin === undefined ? undefined
+  // The whole invoice's posted cost is the server's, also when the ledger does not tell it by line.
+  const whole = selectedIds.size > 0 ? null : posted;
+  const totalCost = whole ? whole.cost : sumGiven(activeRows.map((r) => r.cost));
+  const totalMargin = whole ? whole.margin : lessGiven(totalPrice, totalCost);
+  const marginPct = whole ? whole.margin_pc
+    : totalPrice === undefined || totalMargin === undefined ? undefined
     : totalPrice > 0 ? (totalMargin / totalPrice) * 100 : 0;
   const selectionNote = selectedIds.size > 0
     ? `Totals for ${selectedIds.size} selected line${selectedIds.size > 1 ? 's' : ''}.`
@@ -90,7 +98,7 @@ const MarginPanel: React.FC<MarginPanelProps> = ({ lines, selectedIds, isSellSid
             <div className="font-bold" style={{ color: 'var(--db-text)' }}>{formatCurrency(totalPrice)}</div>
           </div>
           <div>
-            <div style={{ color: 'var(--db-text-muted)' }}>cost</div>
+            <div style={{ color: 'var(--db-text-muted)' }}>cost{posted ? `, ${costNote(posted)}` : ''}</div>
             <div className="font-bold" style={{ color: 'var(--db-text)' }}>{formatCurrency(totalCost)}</div>
           </div>
           <div>
