@@ -120,6 +120,17 @@ it('asks the server for this person\'s open Actions, and counts all of them, not
   expect(screen.getByRole('button', { name: 'My Actions (31)' })).toBeTruthy();
 });
 
+describe('the Documents tab', () => {
+  it('says how a file is added and checked, and does not offer cloud storage as working', async () => {
+    await open('library');
+    expect(screen.getByRole('heading', { name: 'Documents' })).toBeTruthy();
+    expect(screen.getByText('Quarantine:')).toBeTruthy();
+    expect(screen.getByText('Cloud storage:').closest('li')?.textContent).toContain('not available yet');
+    expect(screen.getByRole('link', { name: 'Held documents' }).getAttribute('href')).toBe('/held-documents');
+    expect(screen.queryByText('Cloud Transfer')).toBeNull();
+  });
+});
+
 describe('the Quiz tab', () => {
   it('is not offered with no questions, whatever the address asks for', async () => {
     h.quizzes = [{ id: 4, name: 'alice-employee-qa-empty', config: { questions: [] } }];

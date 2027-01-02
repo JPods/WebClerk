@@ -124,6 +124,15 @@ function DocSection({ id, title, subtitle }: { id: number; title: string; subtit
   );
 }
 
+/** What happens to an uploaded file, in order. Say only what the code does. */
+const DOCUMENT_STEPS = [
+  { name: 'Quarantine', desc: 'every upload is held first. No one can open it there.' },
+  { name: 'Checks', desc: 'a virus scan when the scanner is running, programs refused, images rebuilt, PDFs that carry code refused. A file that no check could cover waits.' },
+  { name: 'Approval', desc: 'Athena reviews what passed, every 15 minutes, and clears or rejects it. No person clears a file.' },
+  { name: 'Local storage', desc: 'a cleared file moves to permanent storage in the data folder and can be opened by those who may see its Document.' },
+  { name: 'Cloud storage', desc: 'not available yet.' },
+];
+
 /** The published Documents this installation holds, by name. No document is named in code. */
 function HeldDocuments() {
   const [docs, setDocs] = useState<any[] | null>(null);
@@ -195,7 +204,7 @@ export default function AliceDashboard() {
     ...(quizSets.length ? [{ tab: 'quiz', label: 'Quiz', desc: 'Commerce knowledge quiz from Alice' }] : []),
     { tab: 'data-quality', label: 'Data Quality', desc: '10 tasks — phone, email, dedup, address, OCR' },
     { tab: 'import', label: 'Import Data', desc: 'File → Alice analysis → mapping → Athena → bundle' },
-    { tab: 'library', label: 'Library', desc: 'File upload, Celery pipeline, cloud transfer' },
+    { tab: 'library', label: 'Documents', desc: 'How to add files, how they are checked, where they are kept' },
     { tab: 'reference', label: 'Reference', desc: 'Documents this installation holds, how to extend Alice, MCP guide' },
     { tab: 'parades', label: 'Parades', desc: 'Review all layouts: panel, form, detail, list, card' },
   ];
@@ -604,17 +613,21 @@ export default function AliceDashboard() {
         </Suspense>
       )}
 
-      {/* ═══ Library ═══ */}
+      {/* ═══ Documents: how files come in, are checked and are kept ═══ */}
       {activeTab === 'library' && (
         <div className="p-4 space-y-4 text-sm">
-          <h3 className="text-lg font-bold text-gray-800 dark:text-gray-200">Library Management</h3>
+          <h3 className="text-lg font-bold text-gray-800 dark:text-gray-200">Documents</h3>
           <p className="text-gray-500 text-xs">
-            Alice manages file uploads, local storage, and secure cloud transfer via Celery tasks.
+            Add a file from the Action it belongs to: open the Action, go to its <strong>files</strong> tab and choose the file.
+            Orders, invoices, items, contacts and projects take files the same way. Each file gets a Document record, linked to the record it was added to.
+          </p>
+          <p className="text-gray-500 text-xs">
+            The file itself is kept outside the WebClerk database, in this installation's data folder. The Document record holds its name, its checksum and where it is.
           </p>
 
           {/* Upload */}
           <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-            <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3">Upload Files</h4>
+            <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3">Upload without a record</h4>
             <div className="flex gap-2 items-center">
               <input type="file" multiple
                 className="text-xs text-gray-600 dark:text-gray-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-blue-50 file:text-blue-700 dark:file:bg-blue-900/40 dark:file:text-blue-400 hover:file:bg-blue-100"
@@ -631,7 +644,7 @@ export default function AliceDashboard() {
                         headers: { 'Content-Type': 'multipart/form-data' },
                       });
                     }
-                    alert(`${files.length} file(s) uploaded successfully.`);
+                    alert(`${files.length} file(s) received. Each is held until it is checked and cleared.`);
                   } catch {
                     alert('Upload failed.');
                   }
@@ -639,62 +652,27 @@ export default function AliceDashboard() {
               />
             </div>
             <p className="mt-2 text-[10px] text-gray-400">
-              Photos, videos, PDFs, spreadsheets. Each file becomes a Document record.
-              Small files (&lt;5MB) stored inline. Larger files stored on filesystem.
+              Photos, videos, PDFs, spreadsheets. A file added here is linked to no Action or other record.
             </p>
           </div>
 
-          {/* Celery Tasks */}
+          {/* What happens to a file: upload_view, document_sanitizer, athena_pass */}
           <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-            <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3">Alice Celery Tasks — Library Pipeline</h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {[
-                { name: 'Virus Scan', beat: 'Every 1 min', desc: 'Scan new uploads. status → scanned or virus_detected.', status: 'active' },
-                { name: 'Thumbnail Generation', beat: 'Every 1 min', desc: 'Generate 200×200 thumbnails for images and video first-frames.', status: 'active' },
-                { name: 'Cloud Transfer', beat: 'Async', desc: 'Upload verified files to secure cloud library. Set path.remote_url.', status: 'active' },
-                { name: 'Transfer Verify', beat: 'Every 2 min', desc: 'Checksum match: local == remote. Trigger cleanup on match.', status: 'active' },
-                { name: 'Local Cleanup', beat: 'Async', desc: 'Delete local copy after verified transfer. status → archived.', status: 'active' },
-                { name: 'Failed Monitor', beat: 'Every 5 min', desc: 'Find stuck transfers (> 2 hours). Retry or write FAULT file.', status: 'active' },
-                { name: 'Dedup Scan', beat: 'Every 5 min', desc: 'Catch duplicates that slipped past upload-time checksum check.', status: 'active' },
-              ].map((task) => (
-                <div key={task.name} className="border border-gray-200 dark:border-gray-700 rounded-lg p-3 bg-white dark:bg-gray-800">
-                  <div className="flex justify-between items-start mb-1">
-                    <span className="font-semibold text-gray-800 dark:text-gray-200 text-xs">{task.name}</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300">
-                      {task.beat}
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-gray-500 dark:text-gray-400">{task.desc}</p>
-                </div>
+            <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3">What happens to a file</h4>
+            <ol className="space-y-2 text-xs text-gray-600 dark:text-gray-400 list-decimal list-inside">
+              {DOCUMENT_STEPS.map((step) => (
+                <li key={step.name}><strong className="text-gray-800 dark:text-gray-200">{step.name}:</strong> {step.desc}</li>
               ))}
-            </div>
+            </ol>
+            <p className="mt-3 text-xs">
+              <a href="/held-documents" className="text-blue-600 dark:text-blue-400 underline">Held documents</a>
+              <span className="text-gray-500"> lists what is waiting or refused, and why.</span>
+            </p>
           </div>
 
-          {/* Status Lifecycle */}
-          <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-            <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3">Document Status Lifecycle</h4>
-            <div className="flex items-center gap-1 text-xs flex-wrap">
-              {['uploaded', 'scanned', 'transferring', 'archived'].map((step, i) => (
-                <React.Fragment key={step}>
-                  {i > 0 && <span className="text-gray-300 dark:text-gray-600">→</span>}
-                  <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-400 font-medium">
-                    {step}
-                  </span>
-                </React.Fragment>
-              ))}
-              <span className="ml-4 text-gray-300 dark:text-gray-600">|</span>
-              <span className="px-3 py-1 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400 font-medium ml-2">
-                virus_detected
-              </span>
-            </div>
-          </div>
-
-          {/* Sovereignty note */}
           <div className="p-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
             <p className="text-xs text-green-700 dark:text-green-300">
-              <strong>Sovereignty:</strong> Files belong to the user, not WebClerk. Cloud transfer is convenience, not dependency.
-              Local-only mode works indefinitely. Users can export or permanently delete files at any time.
-              No vendor lock-in. Encrypted at rest. Signed URLs for access — no permanent public links.
+              <strong>Your files are yours.</strong> They stay on your own installation. WebClerk does not copy them to a cloud; include the data folder in your backups.
             </p>
           </div>
 
