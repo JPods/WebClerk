@@ -278,7 +278,8 @@ def model_json(name: str) -> dict:
 
     ``example``: each field's defaults. ``schema``: each field's own model_json_schema, a list's as
     an array of its class. ``undefined``: the JSON fields no class describes, by name only.
-    ``columns``: the model's other fields, as Django declares them. Reads no record.
+    ``columns``: the model's other fields, as Django declares them. ``help``: what the model says each
+    JSON field is for (its help_text), defined or not; a field that says nothing is not in it. Reads no record.
     """
     from django.db.models import JSONField
     from pydantic import TypeAdapter
@@ -288,11 +289,13 @@ def model_json(name: str) -> dict:
     if key is None:
         raise LookupError(f'not in MODEL_REGISTRY: {name}')
     meta = get_model_meta(key)
-    example, schema, undefined, columns = {}, {}, [], []
+    example, schema, undefined, columns, says = {}, {}, [], [], {}
     for f in meta.import_model()._meta.concrete_fields:
         if not isinstance(f, JSONField):
             columns.append({'name': f.attname, 'type': f.get_internal_type(), 'description': str(f.help_text)})
             continue
+        if f.help_text:
+            says[f.name] = str(f.help_text)
         cls = schema_for(key, f.name)
         if cls is None:
             undefined.append(f.name)
@@ -303,7 +306,7 @@ def model_json(name: str) -> dict:
             example[f.name] = cls().model_dump(mode='json', by_alias=True)
             schema[f.name] = cls.model_json_schema()
     return {'model': name, 'label': meta.singular, 'example': example, 'schema': schema,
-            'undefined': undefined, 'columns': columns}
+            'undefined': undefined, 'columns': columns, 'help': says}
 
 
 def canonical_key(name: str):

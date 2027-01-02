@@ -70,6 +70,8 @@ def test_json_fields_the_role_may_not_view_are_counted_and_not_named():
     whole = fl.model_json('setting')
     assert found['withheld'] == len(whole['schema']) - len(found['schema']) > 0
     assert set(found['example']) == set(found['schema'])
+    assert set(found['help']) <= set(found['schema']) | set(found['undefined'])
+    assert not (set(whole['schema']) - set(found['schema'])) & set(found['help'])
     assert _data(_client('admin'), model='setting')['withheld'] == 0
 
 

@@ -135,7 +135,7 @@ class SystemDispatchView(APIView):
                                 message=f'There is no model named "{name}" that your role may view.')
         found = model_json(name)
         found['withheld'] = sum(not _reachable(k, allowed) for k in found['schema'])
-        for part in ('example', 'schema'):
+        for part in ('example', 'schema', 'help'):
             found[part] = {k: v for k, v in found[part].items() if _reachable(k, allowed)}
         found['columns'] = [c for c in found['columns'] if _reachable(c['name'], allowed)]
         return api_response(data=found)
