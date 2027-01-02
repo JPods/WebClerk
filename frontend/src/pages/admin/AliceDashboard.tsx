@@ -7,6 +7,7 @@
  * Route: /alice-dashboard
  */
 import React, { useCallback, useEffect, useMemo, useState, Suspense } from 'react';
+import { Link } from 'react-router';
 import { getRecord, getRecords, mayEditRecord, saveRecord, createRecord } from '@/api/wcapi';
 import { everyRecord } from '@/api/everyRecord';
 import { createAliceNote } from '@/apps/support/services/aiApi';
@@ -21,7 +22,6 @@ function askAlice(question: string) {
   });
 }
 import { safeHref } from '@/utils/safeHref';
-import { formatDt } from '@/utils/fieldFormatters';
 import { consoleCapture, type ConsoleEntry } from '@/utils/consoleCapture';
 import { useAppSelector } from '@/store/hooks';
 import ValueLabel from '@/components/common/ValueLabel';
@@ -130,7 +130,7 @@ const DOCUMENT_STEPS = [
   { name: 'Checks', desc: 'a virus scan when the scanner is running, programs refused, images rebuilt, PDFs that carry code refused. A file that no check could cover waits.' },
   { name: 'Approval', desc: 'Athena reviews what passed, every 15 minutes, and clears or rejects it. No person clears a file.' },
   { name: 'Local storage', desc: 'a cleared file moves to permanent storage in the data folder and can be opened by those who may see its Document.' },
-  { name: 'Cloud storage', desc: 'not available yet; planned for 3.1, with check-out of files for use away from the cloud.' },
+  { name: 'Cloud storage', desc: 'not available yet; planned for 3.1, see below.' },
 ];
 
 /** The published Documents this installation holds, by name. No document is named in code. */
@@ -167,7 +167,6 @@ export default function AliceDashboard() {
   /** How many there are; `actions` holds the first of them. */
   const [actionTotal, setActionTotal] = useState(0);
   const [trainingDocs, setTrainingDocs] = useState<any[]>([]);
-  const [consoleEntries, setConsoleEntries] = useState<ConsoleEntry[]>([]);
   const [consoleSummary, setConsoleSummary] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [askText, setAskText] = useState('');
@@ -190,25 +189,21 @@ export default function AliceDashboard() {
   const llmConfig = aiAgents[aiIndex]?.config || null;
   const setLlmConfig = (config: any) =>
     setAiAgents((list) => list.map((a, i) => (i === aiIndex ? { ...a, config } : a)));
-  /** Only a person whose log Alice takes is offered to send it. */
-  const maySendConsole = consoleCapture.mayReport();
-
-  // The one list of tabs: the Table of Contents and the row of tabs are both drawn from it.
-  const tabs: { tab: string; label: string; desc: string }[] = [
+  // The one list of tabs: the Table of Contents and the row of tabs are both drawn from it. One with `to` opens that page.
+  const tabs: { tab: string; label: string; desc: string; to?: string }[] = [
     { tab: 'coaching', label: 'Coaching Tips', desc: 'Alice coaching tips per model' },
-    { tab: 'console', label: 'Console', desc: `Browser console capture${maySendConsole ? ' + send to Alice' : ''}` },
     { tab: 'actions', label: 'My Actions', desc: 'Open actions assigned to you' },
     { tab: 'training', label: 'Flow', desc: `${FLOWCHART_COUNT} flowcharts + training documents` },
-    { tab: 'health', label: 'System Health', desc: 'Console health, open actions, training progress' },
+    { tab: 'flight-simulator', label: 'Flight Simulator', desc: 'Practice real transactions, step by step', to: '/flight-simulator' },
+    { tab: 'health', label: 'Health', desc: 'The system (browser errors, open actions) and the data (phone, email, dedup, address)' },
     ...(mayEditAgents ? [{ tab: 'llm', label: 'LLM Config', desc: 'Each internal agent: model, endpoint, prompt' }] : []),
     ...(quizSets.length ? [{ tab: 'quiz', label: 'Quiz', desc: 'Commerce knowledge quiz from Alice' }] : []),
-    { tab: 'data-quality', label: 'Data Quality', desc: '10 tasks — phone, email, dedup, address, OCR' },
     { tab: 'import', label: 'Import Data', desc: 'File → Alice analysis → mapping → Athena → bundle' },
     { tab: 'library', label: 'Documents', desc: 'How to add files, how they are checked, where they are kept' },
     { tab: 'reference', label: 'Reference', desc: 'Documents this installation holds, how to extend Alice, MCP guide' },
     { tab: 'parades', label: 'Parades', desc: 'Review all layouts: panel, form, detail, list, card' },
   ];
-  const activeTab = tabs.some((t) => t.tab === chosenTab) ? chosenTab : 'coaching';     // an address may name a tab not offered
+  const activeTab = tabs.some((t) => t.tab === chosenTab && !t.to) ? chosenTab : 'coaching';     // an address may name a tab not offered
 
   // Load data
   useEffect(() => {
@@ -248,29 +243,15 @@ export default function AliceDashboard() {
     readQuizSets().then(setQuizSets).catch((err) => console.error('[AliceQuiz] Failed to load quiz sets:', err));
   }, []);
 
-  // Refresh console entries periodically
+  // The browser's errors, counted by the capture main.tsx starts; refreshed for the Health tab
   useEffect(() => {
     const refresh = () => {
-      setConsoleEntries(consoleCapture.getEntries());
       setConsoleSummary(consoleCapture.getSummary());
     };
     refresh();
     const interval = setInterval(refresh, 3000);
     return () => clearInterval(interval);
   }, []);
-
-  // Send console to Alice
-  const handleSendConsole = useCallback(async () => {
-    const sent = await consoleCapture.sendToAlice(`User: ${user?.email || 'unknown'}, Tab: ${activeTab}`);
-    alert(sent ? 'Console log sent to Alice.' : 'The console log was not sent to Alice.');
-  }, [user, activeTab]);
-
-  // Start/stop capture
-  const [captureActive, setCaptureActive] = useState(false);
-  const toggleCapture = useCallback(() => {
-    if (captureActive) { consoleCapture.stop(); setCaptureActive(false); }
-    else { consoleCapture.start(); setCaptureActive(true); }
-  }, [captureActive]);
 
   const tabBtn = (tab: string, label: string) => (
     <button key={tab}
@@ -295,22 +276,6 @@ export default function AliceDashboard() {
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Alice Dashboard</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Coaching, monitoring, and training for {user?.email || 'you'}.</p>
         </div>
-        <div className="flex gap-2">
-          <button onClick={toggleCapture}
-            className={`px-3 py-1.5 text-xs font-medium rounded border transition ${
-              captureActive ? 'bg-green-100 text-green-700 border-green-300' : 'text-gray-600 border-gray-300 hover:bg-gray-100'
-            }`}>
-            {captureActive ? '● Capturing' : 'Start Capture'}
-          </button>
-          {maySendConsole && <button onClick={handleSendConsole}
-            className="px-3 py-1.5 text-xs font-medium rounded border border-blue-300 text-blue-600 hover:bg-blue-50">
-            Send to Alice
-          </button>}
-          <button onClick={() => consoleCapture.clear()}
-            className="px-3 py-1.5 text-xs font-medium rounded border border-gray-300 text-gray-500 hover:bg-gray-100">
-            Clear
-          </button>
-        </div>
       </div>
 
       {/* Table of Contents */}
@@ -320,7 +285,13 @@ export default function AliceDashboard() {
           <span className="ml-2 text-xs text-gray-400">{tabs.length} tabs · {FLOWCHART_COUNT} flowcharts · complete system reference</span>
         </summary>
         <div className="p-4 border-t border-gray-200 dark:border-gray-700 grid grid-cols-2 md:grid-cols-3 gap-3 text-xs">
-          {tabs.map((item) => (
+          {tabs.map((item) => (item.to ? (
+            <Link key={item.tab} to={item.to}
+              className="text-left p-2 rounded border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800">
+              <div className="font-medium text-gray-800 dark:text-gray-200">{item.label}</div>
+              <div className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">{item.desc}</div>
+            </Link>
+          ) : (
             <button key={item.tab} onClick={() => setActiveTab(item.tab)}
               className={`text-left p-2 rounded border transition ${
                 activeTab === item.tab
@@ -330,13 +301,15 @@ export default function AliceDashboard() {
               <div className="font-medium text-gray-800 dark:text-gray-200">{item.label}</div>
               <div className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">{item.desc}</div>
             </button>
-          ))}
+          )))}
         </div>
       </details>
 
       {/* Tabs */}
       <div className="flex border-b border-gray-200 dark:border-gray-700 mb-6">
-        {tabs.map((t) => tabBtn(t.tab, t.label))}
+        {tabs.map((t) => (t.to
+          ? <Link key={t.tab} to={t.to} className="px-4 py-2 text-xs font-medium border-b-2 -mb-px border-transparent text-gray-500 hover:text-gray-700">{t.label}</Link>
+          : tabBtn(t.tab, t.label)))}
       </div>
 
       {/* Tab content */}
@@ -382,37 +355,6 @@ export default function AliceDashboard() {
             );
           })}
           {(!coaching || coaching.length === 0) && <p className="text-sm text-gray-500">No coaching content loaded.</p>}
-        </div>
-      )}
-
-      {/* ═══ Console ═══ */}
-      {activeTab === 'console' && (
-        <div>
-          <div className="flex gap-4 mb-4 text-xs text-gray-500">
-            <span>Total: {consoleSummary?.total || 0}</span>
-            <span className="text-red-500">Errors: {consoleSummary?.errors || 0}</span>
-            <span className="text-yellow-600">Warnings: {consoleSummary?.warns || 0}</span>
-            <span>{captureActive ? '● Capturing active' : '○ Capture stopped'}</span>
-          </div>
-          <div className="bg-gray-900 rounded-lg p-4 max-h-96 overflow-auto font-mono text-xs">
-            {consoleEntries.length === 0 && (
-              <div className="text-gray-500">
-                {captureActive ? 'No console entries yet. Interact with the app to generate logs.' : 'Click "Start Capture" to begin logging console output.'}
-              </div>
-            )}
-            {consoleEntries.map((entry, i) => (
-              <div key={i} className={`py-0.5 ${
-                entry.level === 'error' ? 'text-red-400' :
-                entry.level === 'warn' ? 'text-yellow-400' : 'text-gray-300'
-              }`}>
-                <span className="text-gray-600">{formatDt(entry.dt, 'datetime')}</span>{' '}
-                <span className={entry.level === 'error' ? 'text-red-500' : entry.level === 'warn' ? 'text-yellow-500' : 'text-blue-400'}>
-                  [{entry.level.toUpperCase()}]
-                </span>{' '}
-                {entry.args.join(' ').slice(0, 300)}
-              </div>
-            ))}
-          </div>
         </div>
       )}
 
@@ -490,20 +432,19 @@ export default function AliceDashboard() {
         </div>
       )}
 
-      {/* ═══ System Health ═══ */}
+      {/* ═══ Health: the system ═══ */}
       {activeTab === 'health' && (
         <div className="grid grid-cols-2 gap-4">
           <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-            <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Console Health</h3>
+            <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Browser errors</h3>
             <div className="space-y-1 text-xs">
               <div className="flex justify-between"><span>Total entries</span><span>{consoleSummary?.total || 0}</span></div>
               <div className="flex justify-between text-red-500"><span>Errors</span><span>{consoleSummary?.errors || 0}</span></div>
               <div className="flex justify-between text-yellow-600"><span>Warnings</span><span>{consoleSummary?.warns || 0}</span></div>
-              <div className="flex justify-between"><span>Capture</span><span>{captureActive ? 'Active' : 'Stopped'}</span></div>
             </div>
           </div>
           <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-            <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Last 5 Console Events</h3>
+            <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Last 5 browser messages</h3>
             <div className="space-y-1 text-[10px] font-mono">
               {(consoleSummary?.last5 || []).map((e: ConsoleEntry, i: number) => (
                 <div key={i} className={e.level === 'error' ? 'text-red-500' : e.level === 'warn' ? 'text-yellow-600' : 'text-gray-500'}>
@@ -521,6 +462,52 @@ export default function AliceDashboard() {
             <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Training Progress</h3>
             <div className="text-2xl font-bold text-green-600">{trainingDocs.length}</div>
             <div className="text-xs text-gray-500">documents available</div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══ Health: the data ═══ */}
+      {activeTab === 'health' && (
+        <div className="p-4 space-y-4 text-sm">
+          <h3 className="text-lg font-bold text-gray-800 dark:text-gray-200">Data Quality — Automated Tasks</h3>
+          {/* What the tasks are. No Run button here: no request to the server would start one. */}
+          <p className="text-gray-500 text-xs">Three-tier processing: algorithms → Alice LLM → general LLM.</p>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {[
+              { name: 'Phone Normalization', desc: 'Strip to digits + country code. Display formatted per nation.', schedule: 'On import + weekly', tier: 1 },
+              { name: 'Email Scrubbing', desc: 'Detect garbled emails, OCR errors, concatenated phone+email. Move invalid to config.scrubbed.', schedule: 'On import + weekly', tier: 1 },
+              { name: 'Zip/Postal Formatting', desc: 'Normalize to digits (US) or standard format per country.', schedule: 'On import + weekly', tier: 1 },
+              { name: 'Dedup Scan', desc: 'Find duplicate records by name, email, phone, or company. Score and group for review.', schedule: 'On import + monthly', tier: 1 },
+              { name: 'Email Validation', desc: 'ZeroBounce or other provider — validate deliverability, set health_rating.', schedule: 'On demand + quarterly', tier: 1 },
+              { name: 'Address Verification', desc: 'SmartyStreets/USPS — standardize and verify mailing addresses.', schedule: 'On demand', tier: 1 },
+              { name: 'OCR Pattern Learning', desc: 'Learn card reader garble patterns from this installation\'s data.', schedule: 'After dedup merges', tier: 2 },
+              { name: 'Company → Email Mapping', desc: 'Learn which email domain each company uses for smart dedup suggestions.', schedule: 'Nightly', tier: 2 },
+              { name: 'Name Fuzzy Matching', desc: 'Bill/William, Bob/Robert, nicknames. Suggest merges Alice\'s LLM recognizes.', schedule: 'Monthly', tier: 2 },
+              { name: 'Unknown Format Resolution', desc: 'New country formats, unknown domains. Calls general LLM when Alice is unsure.', schedule: 'On flag only', tier: 3 },
+            ].map((task, i) => (
+              <div key={i} className="border border-gray-200 dark:border-gray-700 rounded-lg p-3 bg-white dark:bg-gray-800">
+                <div className="flex justify-between items-start mb-1">
+                  <span className="font-semibold text-gray-800 dark:text-gray-200">{task.name}</span>
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                    task.tier === 1 ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300' :
+                    task.tier === 2 ? 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300' :
+                    'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300'
+                  }`}>Tier {task.tier}</span>
+                </div>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">{task.desc}</p>
+                <div className="flex justify-between items-center">
+                  <span className="text-[10px] text-gray-400">{task.schedule}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-4 p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
+            <p className="text-xs text-yellow-700 dark:text-yellow-300">
+              <strong>The rule:</strong> Tier 1 always runs silently. Tier 2 runs on what Tier 1 can't resolve. Tier 3 never runs without asking.
+              Every transformation preserves the original in <code>config</code>. Nothing is lost. Every action is reversible.
+            </p>
           </div>
         </div>
       )}
@@ -676,6 +663,16 @@ export default function AliceDashboard() {
             </p>
           </div>
 
+          {/* Cloud storage and check-out: planned for 3.1 (Bill, Q944), not built. Link the storage Connection itself once one can be made. */}
+          <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4 text-xs text-gray-600 dark:text-gray-400 space-y-2">
+            <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300">Cloud storage and check-out: planned for 3.1</h4>
+            <p>None of this works yet. It is what is planned.</p>
+            <p><strong className="text-gray-800 dark:text-gray-200">Your own storage:</strong> you rent it, in your own name, from any provider that supports the S3 standard. A Connection record will hold where it is and how to reach it, and a test button will show that it works.</p>
+            <p><strong className="text-gray-800 dark:text-gray-200">What is sent:</strong> only files Athena has cleared, encrypted before they leave. The local copy is kept, so you can work off the cloud.</p>
+            <p><strong className="text-gray-800 dark:text-gray-200">Check-out:</strong> a person will take a file to work on away from the cloud, and the Document will say who has it and until when. It will come back through quarantine and approval as a new version.</p>
+            <p><a href="/db/connection" className="text-blue-600 dark:text-blue-400 underline">Your Connection records</a> are where outside services are set up. There is none for storage yet.</p>
+          </div>
+
           {/* Parent linkage */}
           <details className="border border-gray-200 dark:border-gray-700 rounded-lg">
             <summary className="p-3 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800">
@@ -700,52 +697,6 @@ export default function AliceDashboard() {
               </div>
             </div>
           </details>
-        </div>
-      )}
-
-      {/* ═══ Data Quality ═══ */}
-      {activeTab === 'data-quality' && (
-        <div className="p-4 space-y-4 text-sm">
-          <h3 className="text-lg font-bold text-gray-800 dark:text-gray-200">Data Quality — Automated Tasks</h3>
-          {/* What the tasks are. No Run button here: no request to the server would start one. */}
-          <p className="text-gray-500 text-xs">Three-tier processing: algorithms → Alice LLM → general LLM.</p>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {[
-              { name: 'Phone Normalization', desc: 'Strip to digits + country code. Display formatted per nation.', schedule: 'On import + weekly', tier: 1 },
-              { name: 'Email Scrubbing', desc: 'Detect garbled emails, OCR errors, concatenated phone+email. Move invalid to config.scrubbed.', schedule: 'On import + weekly', tier: 1 },
-              { name: 'Zip/Postal Formatting', desc: 'Normalize to digits (US) or standard format per country.', schedule: 'On import + weekly', tier: 1 },
-              { name: 'Dedup Scan', desc: 'Find duplicate records by name, email, phone, or company. Score and group for review.', schedule: 'On import + monthly', tier: 1 },
-              { name: 'Email Validation', desc: 'ZeroBounce or other provider — validate deliverability, set health_rating.', schedule: 'On demand + quarterly', tier: 1 },
-              { name: 'Address Verification', desc: 'SmartyStreets/USPS — standardize and verify mailing addresses.', schedule: 'On demand', tier: 1 },
-              { name: 'OCR Pattern Learning', desc: 'Learn card reader garble patterns from this installation\'s data.', schedule: 'After dedup merges', tier: 2 },
-              { name: 'Company → Email Mapping', desc: 'Learn which email domain each company uses for smart dedup suggestions.', schedule: 'Nightly', tier: 2 },
-              { name: 'Name Fuzzy Matching', desc: 'Bill/William, Bob/Robert, nicknames. Suggest merges Alice\'s LLM recognizes.', schedule: 'Monthly', tier: 2 },
-              { name: 'Unknown Format Resolution', desc: 'New country formats, unknown domains. Calls general LLM when Alice is unsure.', schedule: 'On flag only', tier: 3 },
-            ].map((task, i) => (
-              <div key={i} className="border border-gray-200 dark:border-gray-700 rounded-lg p-3 bg-white dark:bg-gray-800">
-                <div className="flex justify-between items-start mb-1">
-                  <span className="font-semibold text-gray-800 dark:text-gray-200">{task.name}</span>
-                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                    task.tier === 1 ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300' :
-                    task.tier === 2 ? 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300' :
-                    'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300'
-                  }`}>Tier {task.tier}</span>
-                </div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">{task.desc}</p>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-gray-400">{task.schedule}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-4 p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
-            <p className="text-xs text-yellow-700 dark:text-yellow-300">
-              <strong>The rule:</strong> Tier 1 always runs silently. Tier 2 runs on what Tier 1 can't resolve. Tier 3 never runs without asking.
-              Every transformation preserves the original in <code>config</code>. Nothing is lost. Every action is reversible.
-            </p>
-          </div>
         </div>
       )}
 
@@ -796,7 +747,7 @@ export default function AliceDashboard() {
           <p><strong>Improve column widths:</strong> Alice watches what column widths users set and refines her recommendations. The column_widths Setting (purpose="wc:ui") is synced from WCHQ.</p>
           <p><strong>Configure her LLM:</strong> Use the LLM Config tab to set Alice's AI provider, model, endpoint, and system prompt. Local Ollama models work offline. Cloud providers (OpenAI, Anthropic) need API keys.</p>
           <p><strong>Ask Alice questions:</strong> Use the "Ask Alice" input below. Questions are saved as pending items. Alice reviews and responds during her coaching cycle. Over time, she learns what users need help with.</p>
-          <p><strong>Capture console logs:</strong> Click "Start Capture" to log browser console output.{maySendConsole && ' Click "Send to Alice" to share errors and warnings. Alice uses this to identify common problems and coach proactively.'}</p>
+          <p><strong>Browser errors:</strong> Errors and warnings in an admin's browser go to Alice by themselves, once a minute. Alice uses them to identify common problems and coach proactively.</p>
           <p><strong>Connect external APIs via MCP:</strong> Alice can connect to external services through MCP (Model Context Protocol) servers. See the MCP guide below.</p>
         </div>
       </div>

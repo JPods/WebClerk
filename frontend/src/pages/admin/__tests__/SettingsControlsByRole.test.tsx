@@ -65,7 +65,7 @@ describe('the Alice page', () => {
 
   it('offers no agent settings where the server refuses the save', async () => {
     show(<AliceDashboard />);
-    await screen.findAllByText('Data Quality');
+    await screen.findAllByText('Health');
     expect(screen.queryByText('LLM Config')).toBeNull();
     expect(screen.queryByText('AI Agents')).toBeNull();
   });
@@ -79,7 +79,7 @@ describe('the Alice page', () => {
 
   it('shows no Run Now, which nothing answers', async () => {
     show(<AliceDashboard />);
-    fireEvent.click((await screen.findAllByText('Data Quality'))[0]);
+    fireEvent.click((await screen.findAllByText('Health'))[0]);
     expect(await screen.findByText('Phone Normalization')).toBeTruthy();
     expect(screen.queryAllByText('Run Now')).toHaveLength(0);
   });

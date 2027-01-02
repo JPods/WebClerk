@@ -2,7 +2,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 const h = vi.hoisted(() => ({ getRecord: vi.fn(), getRecords: vi.fn(), createRecord: vi.fn(), ensureWindow: vi.fn(), quizzes: [] as unknown[] }));
 vi.mock('@/api/wcapi', async (real) => ({ ...(await real<object>()), getRecord: h.getRecord, getRecords: h.getRecords,
@@ -10,17 +10,17 @@ vi.mock('@/api/wcapi', async (real) => ({ ...(await real<object>()), getRecord: 
 vi.mock('@/store/hooks', () => ({ useAppSelector: (pick: (s: unknown) => unknown) => pick({ auth: { user: { id: 1, email: 'a@example.com' } } }) }));
 vi.mock('@/context/WindowManagerContext', () => ({ useWindowManager: () => ({ ensureWindow: h.ensureWindow, activateWindow: vi.fn() }) }));
 import AliceDashboard from './AliceDashboard';
+import { MemoryRouter } from 'react-router';
 import { consoleCapture } from '@/utils/consoleCapture';
 
-const said: string[] = [];
 const as = (role: string) => vi.mocked(localStorage.getItem).mockImplementation((key) => (key === 'userProfile' ? JSON.stringify({ id: 1, role }) : null));
 const open = async (tab = '') => {
   window.history.replaceState({}, '', `/alice-dashboard${tab && `?tab=${tab}`}`);
-  render(<AliceDashboard />);
+  render(<MemoryRouter><AliceDashboard /></MemoryRouter>);
   await screen.findByText('Alice Dashboard');
 };
 beforeEach(() => {
-  said.length = 0; h.quizzes = []; h.ensureWindow.mockReset();
+  h.quizzes = []; h.ensureWindow.mockReset();
   h.createRecord.mockReset().mockResolvedValue({});
   h.getRecord.mockReset().mockResolvedValue({ record: { id: 13, body: 'Every dollar gets its own Cash record.' } });
   h.getRecords.mockReset().mockImplementation(async (model: string, params: any) => {
@@ -31,7 +31,6 @@ beforeEach(() => {
       { id: 'gl-02', title: 'Export', body: 'b', link: '/tools/journal_formatter.html', link_label: 'Open Journal Formatter' }] } } }] };
     return { results: [] };
   });
-  vi.stubGlobal('alert', (words: string) => { said.push(words); });
 });
 afterEach(() => { cleanup(); vi.mocked(localStorage.getItem).mockReset(); vi.unstubAllGlobals(); });
 
@@ -64,7 +63,15 @@ it('names the same tabs in the Table of Contents as in the row of tabs', async (
   const contents = screen.getByText('Table of Contents').closest('details')!;
   const names = within(contents).getAllByRole('button').map((b) => b.firstElementChild!.textContent);
   for (const name of names) expect(screen.getAllByRole('button').filter((b) => !contents.contains(b) && b.textContent === name)).toHaveLength(1);
-  expect(within(contents).getByText(new RegExp(`^${names.length} tabs`))).toBeTruthy();
+  const pages = within(contents).getAllByRole('link');
+  expect(within(contents).getByText(new RegExp(`^${names.length + pages.length} tabs`))).toBeTruthy();
+});
+
+it('opens the Flight Simulator from the row of tabs and from the Table of Contents (Bill, 2027-01-02)', async () => {
+  await open('flight-simulator');
+  const links = screen.getAllByRole('link', { name: /^Flight Simulator/ });
+  expect(links.map((a) => a.getAttribute('href'))).toEqual(['/flight-simulator', '/flight-simulator']);
+  expect(screen.getByText('Open Journal Formatter')).toBeTruthy();     // it is a page, not a tab an address can name
 });
 
 it('shows the reference on its own tab alone; on every other tab only Ask Alice follows what the tab is for', async () => {
@@ -128,6 +135,8 @@ describe('the Documents tab', () => {
     expect(screen.getByText('Cloud storage:').closest('li')?.textContent).toContain('not available yet');
     expect(screen.getByRole('link', { name: 'Held documents' }).getAttribute('href')).toBe('/held-documents');
     expect(screen.queryByText('Cloud Transfer')).toBeNull();
+    expect(screen.getByText(/planned for 3\.1$/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Your Connection records' }).getAttribute('href')).toBe('/db/connection');
   });
 });
 
@@ -146,22 +155,23 @@ describe('the Quiz tab', () => {
   });
 });
 
-describe('Send to Alice', () => {
-  it('is not offered to a person whose log she does not take', async () => {
+it('shows the system and the data under one Health tab, with no Console or Data Quality tab', async () => {
+  await open('health');
+  expect(screen.getByText('Browser errors')).toBeTruthy();
+  expect(screen.getByText('Phone Normalization')).toBeTruthy();
+  for (const gone of ['Console', 'System Health', 'Data Quality', 'Start Capture', 'Send to Alice']) expect(screen.queryByText(gone)).toBeNull();
+});
+
+describe('browser errors go to Alice without a tab', () => {
+  it('not from a person whose log she does not take', async () => {
     as('sales');
-    await open('console');
-    expect(screen.getByText(/Start Capture|Stop Capture/, { selector: 'button' })).toBeTruthy();
-    expect(screen.queryByText('Send to Alice')).toBeNull();
     expect(await consoleCapture.sendToAlice('x')).toBe(false);
     expect(h.createRecord).not.toHaveBeenCalled();
   });
-  it('says it was sent when it was, and not when the server failed', async () => {
+  it('from an admin, and says whether they arrived', async () => {
     as('admin');
-    await open('console');
-    fireEvent.click(screen.getByText('Send to Alice'));
-    await waitFor(() => expect(said).toEqual(['Console log sent to Alice.']));
+    expect(await consoleCapture.sendToAlice('x')).toBe(true);
     h.createRecord.mockRejectedValue(new Error('down'));
-    fireEvent.click(screen.getByText('Send to Alice'));
-    await waitFor(() => expect(said[1]).toBe('The console log was not sent to Alice.'));
+    expect(await consoleCapture.sendToAlice('x')).toBe(false);
   });
 });
