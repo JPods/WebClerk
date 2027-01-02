@@ -5,7 +5,7 @@
  * Read only. The record comes through the ordinary GET, so the login's role decides what it holds; its values live in
  * this component alone and go with it.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getRecord, getRecords, refusedFrom, type JsonSchema, type ModelJson } from '@/api/wcapi';
 import { shapeOf } from '@/components/widgets/JsonSchemaTree';
 import { JsonTree, type JsonTreeProps } from '@/components/widgets/JsonTreeWidget';
@@ -75,12 +75,14 @@ function Side({ title, note, data, openPaths, children }: {
   );
 }
 
+export interface ShownRecord { values: Values; fileName: string }
+
 interface Props {
   model: string;
   /** The record the address names; null for the newest. */
   id: string | null;
-  modelButton: ReactNode;
-  modelList: ReactNode;
+  /** What the page's Copy and Save take: the record on the right, or null. */
+  onShown: (shown: ShownRecord | null) => void;
   /** The newest record, shown because the address named none. */
   onFound: (id: number) => void;
   onPick: (id: number) => void;
@@ -89,7 +91,7 @@ interface Props {
 
 interface Read { of: string; record?: Values; none?: boolean; error?: string }
 
-export function JsonModelView({ model, id, modelButton, modelList, onFound, onPick, onLeave }: Props) {
+export function JsonModelView({ model, id, onShown, onFound, onPick, onLeave }: Props) {
   const { found, error } = useModelJson(model);
   const [view, setView] = useState<'example' | 'schema'>('example');
   const [read, setRead] = useState<Read>({ of: '' });
@@ -125,12 +127,15 @@ export function JsonModelView({ model, id, modelButton, modelList, onFound, onPi
   }, [model, id]);
 
   const { record, none, error: refused } = read.of === model ? read : {} as Read;
-  const ordered = record && found ? inDefinedOrder(record, found) : null;
+  const ordered = useMemo(() => (record && found ? inDefinedOrder(record, found) : null), [record, found]);
+  useEffect(() => {
+    onShown(ordered && record ? { values: ordered.values, fileName: `${model}-${record.ida || record.id}.json` } : null);
+    return () => onShown(null);
+  }, [ordered, record, model, onShown]);
 
   return (
     <>
       <div className="jt-toolbar">
-        {modelButton}
         <div className="jt-record-lookup">
           <LookupWidget key={model} name="record" model={model} value={record ?? null} mayAdd={false} byIda className="jt-record-input"
             onChange={(picked) => { if (picked) onPick(Number(picked)); }} />
@@ -145,7 +150,6 @@ export function JsonModelView({ model, id, modelButton, modelList, onFound, onPi
         <span className="jt-toolbar-divider" />
         <button className="jt-btn" onClick={onLeave} title="Back to the editor, with what was in it">No model</button>
       </div>
-      {modelList}
       <div className="jt-compare">
         <Side key={`${model}/${view}`} title={`${model} — ${view}`} data={found?.[view]} openPaths={openPaths}
           note={found && <>

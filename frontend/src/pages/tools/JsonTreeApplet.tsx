@@ -6,7 +6,8 @@
  * Side-by-side: code editor (left) + tree view (right).
  *
  * For staff (routes/openPages) it is a tab of the app, and a Model list turns it to a model's JSON definition beside
- * a record's values (JsonModelView), read only. The address holds the model and the record; the editor keeps its text
+ * a record's values (JsonModelView), read only, under the same toolbar: Copy and Save (a file) take the record shown, and
+ * the buttons that change the editor's text wait for the editor. The address holds the model and the record; the editor keeps its text
  * meanwhile, and nothing on the page is written to a record.
  */
 import React, { useState, useCallback, useEffect, useRef } from 'react';
@@ -20,7 +21,7 @@ import { useWindowPath } from '@/context/WindowPathContext';
 import { inStaffApp, isOpenPage } from '@/routes/openPages';
 import { useAppSelector } from '@/store/hooks';
 import { getUI } from '@/utils/contactUI';
-import { JsonModelView } from './JsonModelView';
+import { JsonModelView, type ShownRecord } from './JsonModelView';
 import './JsonTreeApplet.css';
 
 // ── Stats ────────────────────────────────────────────────────────────
@@ -110,6 +111,8 @@ export default function JsonTreeApplet() {
   const [picking, setPicking] = useState(false);
   const [modelNames, setModelNames] = useState<string[] | null>(null);
   const [listError, setListError] = useState('');
+  /** The record shown, as Copy and Save take it; null while there is none. */
+  const [shownRecord, setShownRecord] = useState<ShownRecord | null>(null);
 
   /** This tab's address becomes `next`. It is the app's only JSON tab (openPages.windowHolding). */
   const show = (next: string) => {
@@ -159,21 +162,22 @@ export default function JsonTreeApplet() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Actions
+  const text = !model ? code : shownRecord ? JSON.stringify(shownRecord.values, null, 2) : '';
   const doFormat = () => { try { setCode(JSON.stringify(JSON.parse(code), null, 2)); setError(''); } catch (e: any) { setError(e.message); } };
   const doMinify = () => { try { setCode(JSON.stringify(JSON.parse(code))); setError(''); } catch (e: any) { setError(e.message); } };
   const doValidate = () => { try { JSON.parse(code); setError(''); alert('Valid JSON'); } catch (e: any) { setError(e.message); } };
-  const doCopy = () => { navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1500); };
+  const doCopy = () => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); };
   const doClear = () => { setCode(''); setData({}); setError(''); setFilePath(''); };
   const doSample = () => { setCode(SAMPLE_TEXT); setData(SAMPLE); setError(''); setFilePath('sample.json'); };
 
   // Save as .json file
   const doSave = () => {
-    if (!code.trim()) return;
-    const blob = new Blob([code], { type: 'application/json' });
+    if (!text.trim()) return;
+    const blob = new Blob([text], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = filePath || 'data.json';
+    a.download = (model ? shownRecord?.fileName : filePath) || 'data.json';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -214,6 +218,7 @@ export default function JsonTreeApplet() {
 
   const stats = error ? null : jsonStats(data);
   const themeAttr = dark ? 'dark' : 'light';
+  const editorOnly = model ? { disabled: true, title: "This works on the editor's text. Choose No model to return to it." } : {};
   const modelButton = staff && (
     <>
       <button className="jt-btn" onClick={openPicker} aria-expanded={picking} title="Show a model's JSON definition beside a record's values">
@@ -255,30 +260,33 @@ export default function JsonTreeApplet() {
         </span>
       </header>
 
+      {/* Toolbar: the same one with a model and without (Bill, 2027-01-01: "We need both") */}
+      <div className="jt-toolbar" role="toolbar" aria-label="JSON">
+        <button className="jt-btn jt-btn--primary" onClick={doFormat} {...editorOnly}>Format</button>
+        <button className="jt-btn" onClick={doMinify} {...editorOnly}>Minify</button>
+        <button className="jt-btn" onClick={doValidate} {...editorOnly}>Validate</button>
+        <button className={`jt-btn ${copied ? 'jt-btn--copied' : ''}`} onClick={doCopy} disabled={!!model && !text}
+          title={model ? "Copy the record's values" : undefined}>
+          {copied ? 'Copied!' : 'Copy'}
+        </button>
+        <button className="jt-btn" onClick={doClear} {...editorOnly}>Clear</button>
+        <button className="jt-btn" onClick={doSample} {...editorOnly}>Sample</button>
+        <span className="jt-toolbar-divider" />
+        <button className="jt-btn" onClick={doSave} disabled={!!model && !text}
+          title={model ? "Save the record's values as a .json file on your computer" : 'Save as .json file'}>Save</button>
+        {staff && <span className="jt-toolbar-divider" />}
+        {modelButton}
+        {!model && error && <span className="jt-toolbar-error">{error}</span>}
+      </div>
+      {modelList}
+
       {model && (
-        <JsonModelView model={model} id={id} modelButton={modelButton} modelList={modelList}
+        <JsonModelView model={model} id={id} onShown={setShownRecord}
           onFound={(record) => show(recordAddress(record))} onPick={(record) => show(recordAddress(record))}
           onLeave={() => show('/json-tree')} />
       )}
 
-      {/* Toolbar */}
       {!model && <>
-      <div className="jt-toolbar">
-        <button className="jt-btn jt-btn--primary" onClick={doFormat}>Format</button>
-        <button className="jt-btn" onClick={doMinify}>Minify</button>
-        <button className="jt-btn" onClick={doValidate}>Validate</button>
-        <button className={`jt-btn ${copied ? 'jt-btn--copied' : ''}`} onClick={doCopy}>
-          {copied ? 'Copied!' : 'Copy'}
-        </button>
-        <button className="jt-btn" onClick={doClear}>Clear</button>
-        <button className="jt-btn" onClick={doSample}>Sample</button>
-        <span className="jt-toolbar-divider" />
-        <button className="jt-btn" onClick={doSave} title="Save as .json file">Save</button>
-        {staff && <span className="jt-toolbar-divider" />}
-        {modelButton}
-        {error && <span className="jt-toolbar-error">{error}</span>}
-      </div>
-      {modelList}
 
       {/* Drop zone */}
       <input ref={fileInputRef} type="file" accept=".json,.txt" style={{ display: 'none' }} onChange={onFileInput} />

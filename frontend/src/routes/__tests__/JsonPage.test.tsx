@@ -214,11 +214,11 @@ it('a model with no records says so', async () => {
   expect(keys(await side(/^term — example/))).toContain('totals');
 });
 
-it('both sides are read only: no editing, no editor buttons, and only reads are sent', async () => {
+it('both sides are read only: no editing, and only reads are sent', async () => {
   await open('/json-tree?model=order&id=168');
   const right = await side(/^SO-168, /);
   await side(/^order — example/);
-  for (const name of ['Format', 'Minify', 'Validate', 'Clear', 'Sample', 'Save', '+', '✕']) expect(screen.queryByRole('button', { name })).toBeNull();
+  for (const name of ['+', '✕']) expect(screen.queryByRole('button', { name })).toBeNull();
   expect(screen.queryByText(/Drop a .json file/)).toBeNull();
   fireEvent.click(within(right).getByText('Expand'));
   fireEvent.click(within(right).getByTitle('107'));
@@ -228,6 +228,35 @@ it('both sides are read only: no editing, no editor buttons, and only reads are 
   fireEvent.click(within(right).getByText('Copy'));
   expect(JSON.parse(write.mock.calls[0][0]).totals.total).toBe(107);
   expect(asked.filter((a) => a.url.includes('/order')).map((a) => a.method)).toEqual(['get']);
+});
+
+it('the toolbar stays with a model: Copy and Save take the record, and the editor\'s own buttons wait for the editor', async () => {
+  await open('/json-tree');
+  await editor();
+  const bar = () => screen.getByRole('toolbar', { name: 'JSON' });
+  const names = () => within(bar()).getAllByRole('button').map((b) => b.textContent);
+  const buttons = ['Format', 'Minify', 'Validate', 'Copy', 'Clear', 'Sample', 'Save'];
+  const off = () => (within(bar()).getAllByRole('button') as HTMLButtonElement[]).filter((b) => b.disabled).map((b) => b.textContent);
+  expect(names()).toEqual([...buttons, 'Model...']);
+  expect(off()).toEqual([]);
+  await pick('ord');
+  await side(/^SO-168, /);
+  expect(titleBar()).not.toBeNull();
+  expect(names()).toEqual([...buttons, 'Model: order']);
+  await waitFor(() => expect(off()).toEqual(['Format', 'Minify', 'Validate', 'Clear', 'Sample']));
+  const write = vi.fn(); Object.assign(navigator, { clipboard: { writeText: write } });
+  fireEvent.click(within(bar()).getByText('Copy'));
+  expect(JSON.parse(write.mock.calls[0][0]).totals.total).toBe(107);
+  const files: string[] = [];
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { files.push(this.download); });
+  Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} });
+  fireEvent.click(within(bar()).getByText('Save'));
+  click.mockRestore();
+  expect(files).toEqual(['order-SO-168.json']);
+  expect(asked.filter((a) => a.url.includes('/order')).every((a) => a.method === 'get')).toBe(true);
+  fireEvent.click(screen.getByText('No model'));
+  await editor();
+  expect(off()).toEqual([]);
 });
 
 it('going back to no model shows the text that was typed', async () => {
