@@ -158,7 +158,9 @@ describe('the Quiz tab', () => {
 it('shows the system and the data under one Health tab, with no Console or Data Quality tab', async () => {
   await open('health');
   expect(screen.getByText('Browser errors')).toBeTruthy();
-  expect(screen.getByText('Phone Normalization')).toBeTruthy();
+  expect(screen.getByText('Phone corrections')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Proposed corrections' }).getAttribute('href')).toBe('/db/alice_observation?layout=cleanup');
+  expect(screen.queryByText('Email Validation')).toBeNull();     // named as automated; nothing runs it
   for (const gone of ['Console', 'System Health', 'Data Quality', 'Start Capture', 'Send to Alice']) expect(screen.queryByText(gone)).toBeNull();
 });
 

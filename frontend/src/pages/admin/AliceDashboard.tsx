@@ -133,6 +133,15 @@ const DOCUMENT_STEPS = [
   { name: 'Cloud storage', desc: 'not available yet; planned for 3.1, see below.' },
 ];
 
+/** What Alice runs on the data, and when. Say only what the code does. */
+const DATA_TASKS = [
+  { name: 'Phone format', desc: 'A number typed in a form is stored in one format when it can be read, and the save says what it changed.', schedule: 'At each save' },
+  { name: 'Phone corrections', desc: 'For numbers already stored: proposes North American ones written as +1 and ten digits. Other countries are left alone.', schedule: 'Nightly' },
+  { name: 'Address corrections', desc: 'Proposes a US state as two letters, a US zip as 12345 or 12345-6789, and spaces at the ends removed.', schedule: 'Nightly' },
+  { name: 'Duplicate scan', desc: 'Flags customers, vendors, contacts and items that look like the same one, for a person to review. It merges nothing.', schedule: 'Weekly, Wednesday' },
+  { name: 'Health scoring', desc: 'Gives active records of the main models a health rating from 0 to 100. It writes the rating and no other data.', schedule: 'Nightly' },
+];
+
 /** The published Documents this installation holds, by name. No document is named in code. */
 function HeldDocuments() {
   const [docs, setDocs] = useState<any[] | null>(null);
@@ -195,7 +204,7 @@ export default function AliceDashboard() {
     { tab: 'actions', label: 'My Actions', desc: 'Open actions assigned to you' },
     { tab: 'training', label: 'Flow', desc: `${FLOWCHART_COUNT} flowcharts + training documents` },
     { tab: 'flight-simulator', label: 'Flight Simulator', desc: 'Practice real transactions, step by step', to: '/flight-simulator' },
-    { tab: 'health', label: 'Health', desc: 'The system (browser errors, open actions) and the data (phone, email, dedup, address)' },
+    { tab: 'health', label: 'Health', desc: 'The system (browser errors, open actions) and the data (phones, addresses, duplicates)' },
     ...(mayEditAgents ? [{ tab: 'llm', label: 'LLM Config', desc: 'Each internal agent: model, endpoint, prompt' }] : []),
     ...(quizSets.length ? [{ tab: 'quiz', label: 'Quiz', desc: 'Commerce knowledge quiz from Alice' }] : []),
     { tab: 'import', label: 'Import Data', desc: 'File → Alice analysis → mapping → Athena → bundle' },
@@ -470,45 +479,23 @@ export default function AliceDashboard() {
       {activeTab === 'health' && (
         <div className="p-4 space-y-4 text-sm">
           <h3 className="text-lg font-bold text-gray-800 dark:text-gray-200">Data Quality — Automated Tasks</h3>
-          {/* What the tasks are. No Run button here: no request to the server would start one. */}
-          <p className="text-gray-500 text-xs">Three-tier processing: algorithms → Alice LLM → general LLM.</p>
+          {/* Only what the code runs, and when (data_cleanup.py, dedup.py, health_scorer.py, settings.py). No Run button here: no request to the server would start one. */}
+          <p className="text-gray-500 text-xs">Alice's scans propose and flag. A person decides before a stored record is corrected or merged.</p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {[
-              { name: 'Phone Normalization', desc: 'Strip to digits + country code. Display formatted per nation.', schedule: 'On import + weekly', tier: 1 },
-              { name: 'Email Scrubbing', desc: 'Detect garbled emails, OCR errors, concatenated phone+email. Move invalid to config.scrubbed.', schedule: 'On import + weekly', tier: 1 },
-              { name: 'Zip/Postal Formatting', desc: 'Normalize to digits (US) or standard format per country.', schedule: 'On import + weekly', tier: 1 },
-              { name: 'Dedup Scan', desc: 'Find duplicate records by name, email, phone, or company. Score and group for review.', schedule: 'On import + monthly', tier: 1 },
-              { name: 'Email Validation', desc: 'ZeroBounce or other provider — validate deliverability, set health_rating.', schedule: 'On demand + quarterly', tier: 1 },
-              { name: 'Address Verification', desc: 'SmartyStreets/USPS — standardize and verify mailing addresses.', schedule: 'On demand', tier: 1 },
-              { name: 'OCR Pattern Learning', desc: 'Learn card reader garble patterns from this installation\'s data.', schedule: 'After dedup merges', tier: 2 },
-              { name: 'Company → Email Mapping', desc: 'Learn which email domain each company uses for smart dedup suggestions.', schedule: 'Nightly', tier: 2 },
-              { name: 'Name Fuzzy Matching', desc: 'Bill/William, Bob/Robert, nicknames. Suggest merges Alice\'s LLM recognizes.', schedule: 'Monthly', tier: 2 },
-              { name: 'Unknown Format Resolution', desc: 'New country formats, unknown domains. Calls general LLM when Alice is unsure.', schedule: 'On flag only', tier: 3 },
-            ].map((task, i) => (
-              <div key={i} className="border border-gray-200 dark:border-gray-700 rounded-lg p-3 bg-white dark:bg-gray-800">
-                <div className="flex justify-between items-start mb-1">
-                  <span className="font-semibold text-gray-800 dark:text-gray-200">{task.name}</span>
-                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                    task.tier === 1 ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300' :
-                    task.tier === 2 ? 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300' :
-                    'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300'
-                  }`}>Tier {task.tier}</span>
-                </div>
+            {DATA_TASKS.map((task) => (
+              <div key={task.name} className="border border-gray-200 dark:border-gray-700 rounded-lg p-3 bg-white dark:bg-gray-800">
+                <div className="font-semibold text-gray-800 dark:text-gray-200 mb-1">{task.name}</div>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">{task.desc}</p>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-gray-400">{task.schedule}</span>
-                </div>
+                <div className="text-[10px] text-gray-400">{task.schedule}</div>
               </div>
             ))}
           </div>
 
-          <div className="mt-4 p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
-            <p className="text-xs text-yellow-700 dark:text-yellow-300">
-              <strong>The rule:</strong> Tier 1 always runs silently. Tier 2 runs on what Tier 1 can't resolve. Tier 3 never runs without asking.
-              Every transformation preserves the original in <code>config</code>. Nothing is lost. Every action is reversible.
-            </p>
-          </div>
+          <p className="text-xs">
+            <a href="/db/alice_observation?layout=cleanup" className="text-blue-600 dark:text-blue-400 underline">Proposed corrections</a>
+            <span className="text-gray-500"> lists one change per line. An admin confirms or refuses each one; a refused change is not proposed again.</span>
+          </p>
         </div>
       )}
 

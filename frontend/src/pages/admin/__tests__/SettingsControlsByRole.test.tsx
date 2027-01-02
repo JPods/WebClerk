@@ -80,7 +80,7 @@ describe('the Alice page', () => {
   it('shows no Run Now, which nothing answers', async () => {
     show(<AliceDashboard />);
     fireEvent.click((await screen.findAllByText('Health'))[0]);
-    expect(await screen.findByText('Phone Normalization')).toBeTruthy();
+    expect(await screen.findByText('Phone corrections')).toBeTruthy();
     expect(screen.queryAllByText('Run Now')).toHaveLength(0);
   });
 });
