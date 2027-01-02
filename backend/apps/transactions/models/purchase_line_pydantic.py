@@ -32,6 +32,7 @@ class PurchaseLinePrefs(RecordPrefsBase):
 # -- .refs (inherits RefsBase) ----------------------------------------------
 
 class PurchaseLineRefs(RefsBase):
-    tags: list[str] = Field(default_factory=list)
-    keywords: list[str] = Field(default_factory=list)
-    source: Optional[SourceRef] = None
+    tags: list[str] = Field(default_factory=list, description="Words your company puts on this line to group and find it.")
+    keywords: list[str] = Field(default_factory=list,
+        description="Words WebClerk searches to find this line. Written by WebClerk.")
+    source: Optional[SourceRef] = Field(None, description="The record this line was made from.")

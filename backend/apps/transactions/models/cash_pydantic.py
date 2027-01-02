@@ -32,23 +32,36 @@ class CashConfig(ConfigBase):
 
 class CashFx(BaseModel):
     """Exchange gain or loss realised when this cash settled a foreign-currency invoice."""
-    captured_rate: float = 0
-    current_rate: float = 0
-    currency: str = ''
-    direction: str = ''                       # gain | loss
-    amount: float = 0
-    invoice_id: Optional[int] = None
+    captured_rate: float = Field(
+        0, description="Exchange rate held from when the document was made. WebClerk now keeps it for each invoice instead.")
+    current_rate: float = Field(
+        0, description="Exchange rate on the day the cash was posted. WebClerk now keeps it for each invoice instead.")
+    currency: str = Field(
+        '', description="Three-letter code of the other currency. WebClerk now keeps it for each invoice instead.")
+    direction: str = Field(
+        '', description="Whether the change in exchange rate was a gain or a loss for the company.")                       # gain | loss
+    amount: float = Field(
+        0, description="Money gained or lost because the exchange rate changed. Above 0 is a gain, below 0 is a loss.")
+    invoice_id: Optional[int] = Field(
+        None, description="Record number of the invoice. WebClerk now keeps a list of invoices instead.")
 
 
 class CashMetadata(MetadataBase):
     """System-written data on a Cash record."""
-    fx: Optional[CashFx] = None
-    gl_accounts: Optional[GlStage] = None
-    reconciliation: Optional[ReconciliationData] = None
-    gateway_metadata: dict = Field(default_factory=dict)
-    processing_fees: list[dict] = Field(default_factory=list)
-    audit_trail: list[AuditEntry] = Field(default_factory=list)
-    import_data: Optional[ImportProvenance] = None
+    fx: Optional[CashFx] = Field(
+        None, description="What was gained or lost on exchange rates when this cash was posted. Written by WebClerk.")
+    gl_accounts: Optional[GlStage] = Field(
+        None, description="The ledger accounts this cash posts to, and the amounts. Written by WebClerk.")
+    reconciliation: Optional[ReconciliationData] = Field(
+        None, description="Notes on matching this cash to the bank statement.")
+    gateway_metadata: dict = Field(default_factory=dict,
+        description="Meant for extra details from the card processor. WebClerk does not fill it in.")
+    processing_fees: list[dict] = Field(default_factory=list,
+        description="The card surcharge on this cash: its kind, rate (a percent), amount and the amount it was worked from.")
+    audit_trail: list[AuditEntry] = Field(default_factory=list,
+        description="What was done to this cash, by whom and when. Written by WebClerk.")
+    import_data: Optional[ImportProvenance] = Field(
+        None, description="Where this record came from, when it was brought in from another system.")
 
 
 # ── Cash .prefs ──────────────────────────────────────────────────
@@ -66,14 +79,20 @@ class CashPrefs(RecordPrefsBase):
 
 class CashRefsLinks(BaseModel):
     """Denormalized relationship cache. FKs are authoritative — these are for fast queries."""
-    customer_id: Optional[int] = None
-    vendor_id: Optional[int] = None
-    contact_id: Optional[int] = None
-    invoice_ids: list[int] = Field(default_factory=list)
-    receipt_ids: list[int] = Field(default_factory=list)
-    order_ids: list[int] = Field(default_factory=list)
-    contact: list = Field(default_factory=list)
-    item: list = Field(default_factory=list)
+    customer_id: Optional[int] = Field(
+        None, description="Meant for the customer. Not filled in: see the cash record's own customer.")
+    vendor_id: Optional[int] = Field(
+        None, description="Meant for the vendor. Not filled in: see the cash record's own vendor.")
+    contact_id: Optional[int] = Field(
+        None, description="Meant for the contact. Not filled in: see the cash record's own contact.")
+    invoice_ids: list[int] = Field(default_factory=list,
+        description="Meant for the invoices this cash paid. Not filled in here: what it paid is in the applications.")
+    receipt_ids: list[int] = Field(default_factory=list,
+        description="Meant for the receipts this cash paid. Not filled in here: what it paid is in the applications.")
+    order_ids: list[int] = Field(default_factory=list,
+        description="Meant for the orders this cash is for. WebClerk does not fill it in.")
+    contact: list = Field(default_factory=list, description="Contacts linked to this cash.")
+    item: list = Field(default_factory=list, description="Items linked to this cash.")
 
     class Config:
         extra = "forbid"
@@ -81,8 +100,9 @@ class CashRefsLinks(BaseModel):
 
 class CashRefs(RefsBase):
     """Relationship pointers on a Cash record."""
-    links: CashRefsLinks = Field(default_factory=CashRefsLinks)  # type: ignore[assignment]
-    source: Optional[SourceRef] = None
+    links: CashRefsLinks = Field(default_factory=CashRefsLinks,
+        description="Other records linked to this cash, grouped by kind.")  # type: ignore[assignment]
+    source: Optional[SourceRef] = Field(None, description="The record this cash was made from.")
 
 
 # ── Dual Pricing (Setting-level config) ───────────────────────────

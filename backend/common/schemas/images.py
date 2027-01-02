@@ -12,17 +12,18 @@ Sizes:
 """
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ImageFlags(BaseModel):
     """metadata.images on every record. Files live at media/images/<model>/<ida>/{tn,md,hr}.jpg;
     the flags say which sizes exist. source = "local" | "remote:<Supplier>" | "placeholder"
     | a supplier part key such as "adafruit:<pid>". Read by resolve_image."""
-    source: str = ""
-    tn: bool = False
-    md: bool = False
-    hr: bool = False
+    source: str = Field("",
+        description="Where the picture comes from: local, remote:<supplier>, placeholder, or a supplier's part key. Blank is no picture.")
+    tn: bool = Field(False, description="A thumbnail exists, up to 90 pixels, for lists and lines.")
+    md: bool = Field(False, description="A medium picture exists, 256 pixels, for cards and the catalog.")
+    hr: bool = Field(False, description="The full-size original exists, for the detail page and print.")
 
     class Config:
         extra = "forbid"

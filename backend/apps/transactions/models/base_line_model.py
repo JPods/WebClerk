@@ -458,7 +458,7 @@ def default_events() -> list:
 # consumed ({layers: [{layer_id, qty, unit_cost}], cost, short}); a count's carries the book,
 # the count and the variance. This per-line history is what the future trading-partner `flow`
 # feature builds on (Bill, 2026-09-26).
-EVENTS_HELP = "What happened to this line: one event per Pending applied to it"
+EVENTS_HELP = "Each time this line moved stock: when, how many and at what cost. WebClerk adds to it; no one edits it"
 
 
 def forecast_probability(transaction: Any) -> float:
@@ -512,7 +512,8 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
     # Stable, user-visible line sequence number.  Auto-assigned from
     # parent.line_increment on first save when left at 0.
     # Replaces the old item.line_number JSON key.
-    line_number = models.IntegerField(default=0, db_index=True)
+    line_number = models.IntegerField(default=0, db_index=True,
+        help_text="Number of the line on its document. WebClerk counts up by 10 to leave room between lines")
 
     # Line type — controls how this line's amount routes in totals.
     #   product    (default) → adds to subtotal, taxed at header rate
@@ -541,9 +542,11 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
         # An inventory adjustment's line, on a count workorder: what the item should be. It moves at Complete.
         ('restate', 'Restate'),
     ]
-    line_type = models.CharField(max_length=20, choices=LINE_TYPE_CHOICES, default='product', db_index=True)
+    line_type = models.CharField(max_length=20, choices=LINE_TYPE_CHOICES, default='product', db_index=True,
+        help_text="What the line is: product, commission, tax, shipping, discount or finance-charge; count, adjust, build, consume and scrap on work orders")
 
-    price_level = models.CharField(max_length=50, blank=True, null=True, db_column="price_level")
+    price_level = models.CharField(max_length=50, blank=True, null=True, db_column="price_level",
+        help_text="Price level the line was priced at: retail, wholesale, distributor or sample")
     # status inherited from BaseModel
 
     # FK-first: proper ForeignKey to Item for referential integrity.
@@ -553,24 +556,33 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
         'products.Item', on_delete=models.PROTECT,
         blank=True, null=True,
         db_column='item_id_fk', related_name='%(class)s_lines',
+        help_text="The item on this line. Empty when the line is not for an item in the catalog",
     )
 
     # The line whose backlog this line consumes. Only order_line (parent: quote_line)
     # and invoice_line (parent: order_line) set it; the child's type names the parent table.
     # BigInt, not FK: deleting a parent line must not delete its children.
     # Named parent_line_id because parent_id on a line means the header.
-    parent_line_id = models.BigIntegerField(blank=True, null=True, db_index=True)
+    parent_line_id = models.BigIntegerField(blank=True, null=True, db_index=True,
+        help_text="Record number of the line this one was made from, on the earlier document")
 
     # Common JSON fields (do NOT redeclare action/flow/source here; provided by BaseModel mixins)
-    item = models.JSONField(default=dict, blank=True, null=True)
-    quantity = models.JSONField(default=dict, blank=True, null=True)
-    cost = models.JSONField(default=dict, blank=True, null=True)
-    commission = models.JSONField(default=dict, blank=True, null=True)
-    tax = models.JSONField(default=dict, blank=True, null=True)
-    physical = models.JSONField(default=dict, blank=True, null=True)
+    item = models.JSONField(default=dict, blank=True, null=True,
+        help_text="The item as it reads on this line: its number, description and unit")
+    quantity = models.JSONField(default=dict, blank=True, null=True,
+        help_text="How many: the quantity on this document, what is left to fill, and what was canceled")
+    cost = models.JSONField(default=dict, blank=True, null=True,
+        help_text="What one unit costs the company, with any discount and extra charges")
+    commission = models.JSONField(default=dict, blank=True, null=True,
+        help_text="Commission on this line: who earns it and how much. WebClerk works it out on save")
+    tax = models.JSONField(default=dict, blank=True, null=True,
+        help_text="Tax typed on this line. Empty uses the document's rate")
+    physical = models.JSONField(default=dict, blank=True, null=True,
+        help_text="Weight, size and warehouse of the goods on this line")
     # Results of the line math, written only by the totals engine
     # (totals_compute.compute_totals). The header's totals.X = Σ line totals.X.
-    totals = models.JSONField(default=dict, blank=True, null=True)
+    totals = models.JSONField(default=dict, blank=True, null=True,
+        help_text="What the line adds up to: amount, discount, tax, shipping, cost and total. WebClerk works it out")
 
     class Meta:
         abstract = True
@@ -719,7 +731,7 @@ class BaseLineCore(HardDeleteOnly, BaseModel):
     # line type. Unlike the
     # party ids it is an assignment: chosen and editable within the role's edit list.
     assigned_to_id = models.BigIntegerField(null=True, blank=True, db_index=True,
-                                            help_text="Contact responsible for this line")
+                                            help_text="Record number of the person on our side who looks after this line")
 
     #: Party ids copied from the header onto the line; set by the sell and purchase bases.
     HEADER_PARTY_FIELDS: tuple = ()
@@ -899,15 +911,16 @@ class BaseSellLineModel(BaseLineCore):
     discount, tax, cost, margin, total — are written to line.totals by the totals
     engine (totals_compute.compute_totals). One source of truth.
     """
-    price = models.JSONField(default=dict, blank=True, null=True)
+    price = models.JSONField(default=dict, blank=True, null=True,
+        help_text="Selling price of one unit, with any discount on the line")
     # The header's customer and the rep who made the sale, on every line, so customers-by-item
     # and items-by-customer are one-table questions (Bill, 2026-09-23). Values, not foreign keys,
     # like the header's rep_id; stamped from the header on every save and cascaded when the
     # header changes — never entered. The rep is the seller's, kept with the sale.
     customer_id = models.BigIntegerField(null=True, blank=True, db_index=True,
-                                         help_text="The header's customer (derived)")
+                                         help_text="Record number of the customer. WebClerk copies it from the document")
     rep_id = models.BigIntegerField(null=True, blank=True, db_index=True,
-                                    help_text="The rep who made the sale (derived from the header)")
+                                    help_text="Record number of the rep who gets credit for the sale. WebClerk copies it from the document")
 
     HEADER_PARTY_FIELDS = ('customer_id', 'rep_id')
 

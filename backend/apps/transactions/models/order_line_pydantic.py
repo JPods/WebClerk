@@ -33,7 +33,9 @@ class OrderLinePrefs(RecordPrefsBase):
 # -- .refs (inherits RefsBase) ----------------------------------------------
 
 class OrderLineRefs(RefsBase):
-    tags: list[str] = Field(default_factory=list)
-    keywords: list[str] = Field(default_factory=list)
-    contacts: list[LineContact] = Field(default_factory=list)   # readme 109 P6
-    source: Optional[SourceRef] = None
+    tags: list[str] = Field(default_factory=list, description="Words your company puts on this line to group and find it.")
+    keywords: list[str] = Field(default_factory=list,
+        description="Words WebClerk searches to find this line. Written by WebClerk.")
+    contacts: list[LineContact] = Field(default_factory=list,
+        description="People named on this line, each with what they are to it.")   # readme 109 P6
+    source: Optional[SourceRef] = Field(None, description="The record this line was made from.")

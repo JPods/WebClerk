@@ -119,60 +119,60 @@ class Contact(StandardLinksMixin, BaseModel, AbstractBaseUser, PermissionsMixin)
     name_middle = models.CharField(max_length=100, blank=True, help_text="Middle name")
     name_prefix = models.CharField(max_length=20, blank=True, help_text="Title (Mr., Ms., Dr.)")
     name_suffix = models.CharField(max_length=20, blank=True, help_text="Suffix (Jr., Sr., III)")
-    attention = models.CharField(max_length=201, blank=True, help_text="Auto-filled attention line from first and last name")
+    attention = models.CharField(max_length=201, blank=True, help_text="Name to address mail to. Left blank, it is filled in from the first and last name")
 
-    email = models.EmailField(unique=True, null=True, blank=True, help_text="Primary email address — required for login, null for record-only contacts")
-    email_id = models.BigIntegerField(blank=True, null=True, help_text="Optional FK to primary email record if needed")
-    address_id = models.BigIntegerField(blank=True, null=True, help_text="Optional FK to primary address record if needed")
-    phone_id = models.BigIntegerField(blank=True, null=True, help_text="Optional FK to primary phone record if needed")
-    domain_id = models.BigIntegerField(blank=True, null=True, help_text="Optional FK to primary domain record if needed")
+    email = models.EmailField(unique=True, null=True, blank=True, help_text="Main email address, and the address the person signs in with. Blank is allowed for a contact who never signs in; no two contacts share one")
+    email_id = models.BigIntegerField(blank=True, null=True, help_text="The Email record that is this contact's main one. Kept by the system")
+    address_id = models.BigIntegerField(blank=True, null=True, help_text="The Address record that is this contact's main one. Kept by the system")
+    phone_id = models.BigIntegerField(blank=True, null=True, help_text="The Phone record that is this contact's main one. Kept by the system")
+    domain_id = models.BigIntegerField(blank=True, null=True, help_text="The Domain record (website or online account) that is this contact's main one. Kept by the system")
     # address_full, phone, domain removed — read from FK pointer records (PJPV)
-    company = models.CharField(max_length=200, blank=True, help_text="Company name")
+    company = models.CharField(max_length=200, blank=True, help_text="Company name. When the contact is linked to a customer, vendor, manufacturer or rep, it is copied from there on save")
     title = models.CharField(max_length=100, blank=True, help_text="Job title")
-    department = models.CharField(max_length=100, blank=True, help_text="Department")
+    department = models.CharField(max_length=100, blank=True, help_text="Department the person works in")
     
     # Business Fields — FK-first: proper ForeignKey for all org references.
     # A person can be associated with multiple orgs (vendor, manufacturer, customer, rep).
-    is_employee = models.BooleanField(default=False, help_text="Contact is an employee of this company")
+    is_employee = models.BooleanField(default=False, help_text="The person works for this company, not for a customer or vendor")
     customer = models.ForeignKey(
         'orgs.OrgBase', on_delete=models.SET_NULL,
         null=True, blank=True,
         db_column='customer_id', related_name='contacts_as_customer',
-        help_text="Associated customer org",
+        help_text="The customer this person belongs to. To take it off, use Workflow, Delink",
     )
     vendor = models.ForeignKey(
         'orgs.OrgBase', on_delete=models.SET_NULL,
         null=True, blank=True,
         db_column='vendor_id', related_name='contacts_as_vendor',
-        help_text="Associated vendor org",
+        help_text="The vendor this person belongs to. To take it off, use Workflow, Delink",
     )
     manufacturer = models.ForeignKey(
         'orgs.OrgBase', on_delete=models.SET_NULL,
         null=True, blank=True,
         db_column='manufacturer_id', related_name='contacts_as_manufacturer',
-        help_text="Associated manufacturer org",
+        help_text="The manufacturer this person belongs to. To take it off, use Workflow, Delink",
     )
     rep = models.ForeignKey(
         'orgs.OrgBase', on_delete=models.SET_NULL,
         null=True, blank=True,
         db_column='rep_id', related_name='contacts_as_rep',
-        help_text="Associated sales rep org",
+        help_text="The sales rep organization this person belongs to. To take it off, use Workflow, Delink",
     )
     # other_id removed — use refs for general-purpose relations (Q9 decision 2026-07-01)
     # company, title, department declared above (lines 114-116)
     # Source attribution — where did this contact come from?
     source_name = models.CharField(max_length=80, blank=True, default='', db_index=True,
-        help_text="How this contact originated: Facebook, Referral, Walk-in, Trade Show, etc.")
+        help_text="How we first met this contact, such as Referral, Walk-in, Trade Show or Facebook")
     # System Fields
     role = models.CharField(
         max_length=50, 
         choices=CONTACT_ROLE_CHOICES,
         default='user', 
-        help_text="User role in system"
+        help_text="What the person may see and do after signing in, such as sales, accounting, customer or vendor. The role user gives no access"
     )
-    is_active = models.BooleanField(default=True, help_text="User account is active")
-    is_staff = models.BooleanField(default=False, help_text="User can access admin")
-    dt_joined = models.BigIntegerField(default=now_ms, help_text="Account creation date (UTC epoch ms)")
+    is_active = models.BooleanField(default=True, help_text="Whether the person may sign in. Unticked, the contact stays on file but cannot sign in")
+    is_staff = models.BooleanField(default=False, help_text="Opens the staff screens and records up to the employee level. The role still decides which kinds of record")
+    dt_joined = models.BigIntegerField(default=now_ms, help_text="When the contact was made: UTC milliseconds, set by the system")
     # Override AbstractBaseUser.password to allow blank — contacts without login still need records
     password = models.CharField(max_length=128, blank=True, default='', help_text="Hashed password")
     

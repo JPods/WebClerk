@@ -59,18 +59,18 @@ class Cash(HardDeleteOnly, BaseModel):
         choices=CASH_TYPE_CHOICES,
         default='', blank=True,
         db_index=True,
-        help_text="Which way the money went: cash-in=received, cash-out=paid out. Blank only while there is no amount. Category tells the rest."
+        help_text="Which way the money went: cash-in was received, cash-out was paid out. Blank only while there is no amount"
     )
 
     # Where this cash was created — polymorphic parent
     parent_id = models.BigIntegerField(
         blank=True, null=True, db_index=True,
-        help_text="ID of the document where this cash was entered (order, invoice, customer)"
+        help_text="Record number of the document where this cash was entered"
     )
     parent_model = models.CharField(
         max_length=20, blank=True, default='',
         db_index=True,
-        help_text="Model of the parent document: order, invoice, customer, purchase"
+        help_text="Kind of document where this cash was entered: order, invoice, customer or purchase"
     )
 
     # Parent transaction references
@@ -81,9 +81,7 @@ class Cash(HardDeleteOnly, BaseModel):
         blank=True,
         related_name='cash_entries',
         db_column='invoice_id',
-        help_text="Invoice this cash applies to (AR — received). SET_NULL: deleting an "
-                  "invoice reverses its applications and the money returns to available; "
-                  "CASCADE deleted the customer's cash with the document."
+        help_text="The invoice this cash was received for. If the invoice is deleted, the cash stays and is free to use again"
     )
     purchase = models.ForeignKey(
         'transactions.Purchase',
@@ -92,8 +90,7 @@ class Cash(HardDeleteOnly, BaseModel):
         blank=True,
         related_name='cash_entries',
         db_column='purchase_id',
-        help_text="Purchase order this cash relates to. SET_NULL, as invoice: a cash "
-                  "record is money, and a document delete never deletes money."
+        help_text="The purchase this cash was paid for. If the purchase is deleted, the cash stays"
     )
     receipt = models.ForeignKey(
         'transactions.Receipt',
@@ -102,11 +99,11 @@ class Cash(HardDeleteOnly, BaseModel):
         blank=True,
         related_name='cash_entries',
         db_column='receipt_id',
-        help_text="Receipt this cash applies to (AP — cash-out). SET_NULL, as invoice."
+        help_text="The receipt this cash pays. If the receipt is deleted, the cash stays and is free to use again"
     )
     contact_id = models.BigIntegerField(
         null=True, blank=True, db_index=True,
-        help_text="Contact id (value, not FK — cash survives contact deletion)"
+        help_text="Record number of the person who paid or was paid"
     )
     customer = models.ForeignKey(
         'orgs.OrgBase',
@@ -115,7 +112,7 @@ class Cash(HardDeleteOnly, BaseModel):
         blank=True,
         related_name='cash_entries_as_customer',
         db_column='customer_id',
-        help_text="Customer org — cash received"
+        help_text="The customer who paid, or who was refunded"
     )
     vendor = models.ForeignKey(
         'orgs.OrgBase',
@@ -124,90 +121,90 @@ class Cash(HardDeleteOnly, BaseModel):
         blank=True,
         related_name='cash_entries_as_vendor',
         db_column='vendor_id',
-        help_text="Vendor org — cash paid out"
+        help_text="The vendor who was paid, or who refunded us"
     )
-    amount = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="How much money moved, always positive. type says which way.")
-    available = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="Amount remaining to apply. Starts = amount, decremented as applied to invoices.")
-    tendered = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="Amount physically tendered (cash scenarios). May exceed amount.")
-    change = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="Change returned. tendered - amount when tendered > amount.")
-    dt_cash = models.DateTimeField(null=True, blank=True, default=django_now, help_text="Date the cash moved")
+    amount = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="How much money moved, always positive. Type says which way it went")
+    available = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="Amount not yet used: amount less any card surcharge and less what has been applied to invoices or receipts")
+    tendered = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="Money handed over, which may be more than the amount")
+    change = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="Money given back: tendered less amount, when more was handed over")
+    dt_cash = models.DateTimeField(null=True, blank=True, default=django_now, help_text="When the money moved")
     method = models.CharField(
         max_length=100,
         blank=True,
-        help_text="How they paid: visa_3425, check-WellsFargo, cash, etc. Freehand or select list."
+        help_text="How it was paid, such as cash, a check and its bank, or a card. WebClerk sets it to card when a card is charged"
     )
-    terms = models.CharField(max_length=40, blank=True, default='', help_text="Term ida applied (N30, COD, ...)")
+    terms = models.CharField(max_length=40, blank=True, default='', help_text="Code of the payment terms, such as N30 or COD")
     category = models.CharField(
         max_length=100,
         blank=True,
         db_index=True,
-        help_text="Expense bucket (e.g. Office Supplies, Travel). Maps to GL via select_list in Setting."
+        help_text="What the money was for, such as standard, deposit, prepayment, refund or write-off. It decides the ledger account"
     )
-    reference_number = models.CharField(max_length=100, blank=True, help_text="Check number, transaction ID, etc.")
+    reference_number = models.CharField(max_length=100, blank=True, help_text="Check number or other number that identifies the payment")
 
     # Cash gateway integration fields
     gateway = models.CharField(
         max_length=20,
         choices=CASH_GATEWAY_CHOICES,
         default='manual',
-        help_text="Cash gateway used"
+        help_text="Who processed the card: spreedly, or manual when no card processor was used"
     )
     gateway_transaction_id = models.CharField(
         max_length=255,
         blank=True,
-        help_text="Transaction ID from the cash gateway"
+        help_text="The card processor's number for this payment. Set by WebClerk"
     )
     gateway_payment_intent_id = models.CharField(
         max_length=255,
         blank=True,
-        help_text="Payment intent ID from Stripe or equivalent"
+        help_text="The card processor's number for the request to pay. Each can be used once"
     )
     # status — inherited from CoreModel
     gateway_response = models.JSONField(
         null=True,
         blank=True,
-        help_text="Raw response from cash gateway"
+        help_text="What the card processor answered: whether the charge went through, and its message"
     )
     dt_processed = models.DateTimeField(
         null=True,
         blank=True,
-        help_text="When the cash was processed by gateway"
+        help_text="When the card was charged"
     )
     # The journal lock, as on every header (Bill, 2026-09-28: dt_journaled is the one mark).
     dt_journaled = models.BigIntegerField(default=0, db_index=True,
-        help_text="UTC epoch ms when journalized to GL. 0=editable, non-zero=locked.")
+        help_text="When the cash was posted to the ledger, UTC milliseconds. 0 means not posted; once posted, its money cannot be changed")
     reconciled = models.BooleanField(
         default=False,
-        help_text="Whether this cash has been reconciled"
+        help_text="Yes when the cash has been matched to the bank statement. It can no longer be canceled or voided"
     )
     dt_reconciliation = models.DateTimeField(
         null=True,
         blank=True,
-        help_text="When the cash was reconciled"
+        help_text="Meant for when the cash was matched to the bank statement. WebClerk does not fill it in"
     )
     fee_amount = models.DecimalField(
         max_digits=10,
         decimal_places=2,
         default=0,
-        help_text="Processing fee charged by gateway"
+        help_text="Card surcharge the customer paid, included in the amount. It is the company's income, not the customer's credit"
     )
 
     # Counterparty snapshot
     company = models.JSONField(default=dict, blank=True,
-        help_text="Counterparty snapshot: {id, ida, name, is_individual, attention, email, phone, domain, notes}")
+        help_text="Who paid or was paid: record number, account code, name and contact details, as they were then")
 
     # JSONB fields for lineage tracking and metadata
     refs = models.JSONField(
         default=default_refs,
         blank=True,
         null=True,
-        help_text="References to related transactions (invoices, orders, etc.)"
+        help_text="Other records this cash belongs with, such as orders and invoices"
     )
     metadata = models.JSONField(
         default=default_metadata,
         blank=True,
         null=True,
-        help_text="Additional metadata for reconciliation, gateway data, and audit trail"
+        help_text="Details WebClerk keeps about this cash: ledger accounts, surcharge, exchange gain or loss, and what was done to it"
     )
 
     class Meta:

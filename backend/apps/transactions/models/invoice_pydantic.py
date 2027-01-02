@@ -16,7 +16,8 @@ from common.schemas.transaction_envelopes import TransactionSignoff
 
 class InvoiceConfig(ConfigBase):
     """Invoice config. Signoff written by validate_status.py."""
-    signoff: Optional[TransactionSignoff] = None
+    signoff: Optional[TransactionSignoff] = Field(
+        None, description="Approval this document needs before its status can change. Written by WebClerk when an approval rule applies.")
 
 
 # -- .metadata (inherits MetadataBase) --------------------------------------
@@ -37,16 +38,17 @@ class CreditedInvoice(BaseModel):
     """The invoice a credit memo credits (refs.credits), written by invoice~credit_memo (credit_memo.py): a memo
     that has it took that invoice's reps and rates as they stood (credit_memo.credits_an_invoice). A memo made
     from an order or typed by hand has none."""
-    model: str = ''                           # 'invoice'
-    id: Optional[int] = None
-    ida: str = ''
+    model: str = Field('', description="Kind of record credited: invoice.")                           # 'invoice'
+    id: Optional[int] = Field(None, description="Record number of the invoice credited.")
+    ida: str = Field('', description="Number of the invoice credited, the one people read.")
 
 
 class InvoiceRefs(RefsBase):
-    credits: Optional[CreditedInvoice] = None
-    tags: list[str] = Field(default_factory=list)
-    keywords: list[str] = Field(default_factory=list)
-    source: Optional[SourceRef] = None
+    credits: Optional[CreditedInvoice] = Field(None, description="On a credit memo, the invoice it credits.")
+    tags: list[str] = Field(default_factory=list, description="Words your company puts on this invoice to group and find it.")
+    keywords: list[str] = Field(default_factory=list,
+        description="Words WebClerk searches to find this invoice. Written by WebClerk.")
+    source: Optional[SourceRef] = Field(None, description="The record this invoice was made from.")
 
 
 # -- Setting.config.defaults.fields (readme 106: each model's own defaults) ----

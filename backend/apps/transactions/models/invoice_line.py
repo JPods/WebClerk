@@ -10,6 +10,7 @@ class InvoiceLine(BaseSellLineModel):
         db_column="invoice_id",
         null=True,
         blank=True,
+        help_text="The invoice this line is on",
     )
     events = models.JSONField(default=default_events, blank=True, help_text=EVENTS_HELP)
 

@@ -427,7 +427,7 @@ class ServerWritten(models.Model):
     a journal's GL rows, a stock layer. They start at the level the door gives what a person makes, so whoever
     did the work, and every employee whose role reads the model, can open them (common/levels.py). Place it
     before the model's base. 0 on such a row is set by an admin, to hide it."""
-    security_level = models.IntegerField(default=NEW_RECORD_LEVEL, blank=True, db_index=True, help_text="Security level or classification")
+    security_level = models.IntegerField(default=NEW_RECORD_LEVEL, blank=True, db_index=True, help_text="Who may see the record: 0 admins only, 1 anyone, 2 customers, 3 reps and vendors, 4 employees, 9 admins. A higher number is seen by fewer people; the role must also allow this kind of record")
 
     class Meta:
         abstract = True
@@ -444,35 +444,40 @@ class CoreModel(models.Model):
 
     feature_flags = {"core", "comments"}
     #unique per data system.
-    id = models.BigAutoField(primary_key=True)
+    id = models.BigAutoField(primary_key=True,
+        help_text="The record's number in this database. Set by the system and never changed")
     # exchanged between data systems (if any). Nullable for safe backfill; generated in save() when missing.
-    uuid = models.UUIDField(editable=False, unique=True, null=True, blank=True)
+    uuid = models.UUIDField(editable=False, unique=True, null=True, blank=True,
+        help_text="The record's permanent identity, the same in every system it is exchanged with. Set once by the system")
     #soft id from external system (if any)
-    ida = models.CharField(max_length=40, blank=True, db_index=True)
-    dt_created = models.BigIntegerField(default=0, db_index=True)
-    dt_modified = models.BigIntegerField(default=0, db_index=True)
-    version = models.PositiveIntegerField(default=1)
+    ida = models.CharField(max_length=40, blank=True, db_index=True,
+        help_text="The number or code people know the record by, such as 1001-inv. Left blank, the system fills it in at the first save")
+    dt_created = models.BigIntegerField(default=0, db_index=True,
+        help_text="When the record was made: UTC milliseconds, set by the system. On an invoice, receipt or cash it is also the document date")
+    dt_modified = models.BigIntegerField(default=0, db_index=True,
+        help_text="When the record was last saved: UTC milliseconds, set by the system")
+    version = models.PositiveIntegerField(default=1,
+        help_text="Goes up by 1 at every save. The system uses it to refuse a save made from an out-of-date copy")
     # Unified active flag (subclasses can override default or help_text). Not all models currently
     # declare this; adding here allows a consistent queryset helper. If a concrete model already
     # defines is_active, its field overrides this definition (no duplicate schema field in migration).
-    is_active = models.BooleanField(default=True, db_index=True, help_text="Record is logically active")
-    security_level = models.IntegerField(default=0, blank=True, db_index=True, help_text="Security level or classification")
-    dt_approved = models.BigIntegerField(default=0, db_index=True, help_text="Epoch ms when record was approved; 0 = not approved")
+    is_active = models.BooleanField(default=True, db_index=True, help_text="Whether the record is in use. Unticked, it stays on file but is left out of pick lists")
+    security_level = models.IntegerField(default=0, blank=True, db_index=True, help_text="Who may see the record: 0 admins only, 1 anyone, 2 customers, 3 reps and vendors, 4 employees, 9 admins. A higher number is seen by fewer people; the role must also allow this kind of record")
+    dt_approved = models.BigIntegerField(default=0, db_index=True, help_text="When the record was approved: UTC milliseconds, set by the system; 0 is not approved")
     dt_completed = models.BigIntegerField(default=0, db_default=0, db_index=True,
-        help_text="Epoch ms when the record was completed (a document: complete, canceled, paid or voided); 0 = not completed")
+        help_text="When the record was completed: UTC milliseconds; 0 is not completed. On a document the system sets it when the status becomes complete, canceled, paid or void")
     # Every record can carry comments: comments.<channel> is a list of {user, mgs, time,
     # user_id} (comment_stamp.append_comment is the one writer). Declared here so a thin
     # model — Pending — has the standard behaviour with nothing of its own (Bill, 2026-09-25).
-    comments = models.JSONField(default=dict, blank=True, help_text="comments.<channel>: stamped entries")
-    times_used = models.BigIntegerField(default=0, db_index=True, help_text="Lifetime use count")
-    dt_last_used = models.BigIntegerField(default=0, db_index=True, help_text="Epoch ms of last use; 0 = never used")
-    purpose = models.CharField(max_length=255, blank=True, null=True, db_index=True, help_text="Why this record exists: team_memory, alice_pending, search, template, etc.")
-    status = models.CharField(max_length=50, blank=True, null=True, db_index=True, help_text="Current status of the record")
+    comments = models.JSONField(default=dict, blank=True, help_text="Dated comments in three groups: public (customers can read them), process (staff only) and partner")
+    times_used = models.BigIntegerField(default=0, db_index=True, help_text="How many times the record has been used. Most records are not counted and stay at 0")
+    dt_last_used = models.BigIntegerField(default=0, db_index=True, help_text="When the record was last used: UTC milliseconds; 0 is never. Most records are not tracked and stay at 0")
+    purpose = models.CharField(max_length=255, blank=True, null=True, db_index=True, help_text="What the record is for, in a word or two, such as sale, purchase, email-template or time-tracking")
+    status = models.CharField(max_length=50, blank=True, null=True, db_index=True, help_text="Where the record stands in its work. Each kind of record has its own choices")
     config = models.JSONField(
         default=dict,
         blank=True,
-        help_text="Application data container — form fields, type-specific content, user-managed data. "
-                  "Separate from metadata (system behavior) by design."
+        help_text="Settings and content that belong to this kind of record, beyond its columns"
     )
     # Legacy suffix style (dt_created / dt_modified) fully removed; ALWAYS use dt_created / dt_modified.
 
@@ -558,7 +563,8 @@ class LifecycleMixin(models.Model):
 
     feature_flags = {"lifecycle"}
     # status removed — now on CoreModel (canonical, max_length=50)
-    is_archived = models.BooleanField(default=False, db_index=True)
+    is_archived = models.BooleanField(default=False, db_index=True,
+        help_text="Put away: the record is kept but left out of lists and reports. Set by the system")
 
     class Meta:
         abstract = True
@@ -605,8 +611,7 @@ class ConfigMixin(models.Model):
     config = models.JSONField(
         default=dict,
         blank=True,
-        help_text="Application data container — form fields, type-specific content, user-managed data. "
-                  "Separate from metadata (system behavior) by design."
+        help_text="Settings and content that belong to this kind of record, beyond its columns"
     )
 
     class Meta:
@@ -627,7 +632,7 @@ class MetadataMixin(models.Model):
     """Historized + flag / versioning capable metadata envelope."""
 
     feature_flags = {"metadata"}
-    metadata = models.JSONField(default=default_metadata, help_text="Universal metadata envelope")
+    metadata = models.JSONField(default=default_metadata, help_text="What the system keeps about the record: history, scores, flags and where it came from")
 
     class Meta:
         abstract = True
@@ -821,7 +826,7 @@ class RefsMixin(models.Model):
     """Lightweight relationships & classification (keywords / tags / links)."""
 
     feature_flags = {"refs"}
-    refs = models.JSONField(default=default_refs, help_text="Keywords / tags / lightweight links")
+    refs = models.JSONField(default=default_refs, help_text="Links to other records, search words, and the record this one was made from")
 
     class Meta:
         abstract = True
@@ -841,7 +846,7 @@ class PrefsMixin(models.Model):
     """Per-record preference / settings envelope (experiment friendly)."""
 
     feature_flags = {"prefs"}
-    prefs = models.JSONField(default=default_prefs, blank=True, help_text="User preferences / settings")
+    prefs = models.JSONField(default=default_prefs, blank=True, help_text="What people add to the record: their own fields, tags and choices")
 
     class Meta:
         abstract = True
@@ -866,7 +871,7 @@ class ActionsMixin(models.Model):
     """
 
     feature_flags = {"actions"}
-    actions = models.JSONField(default=dict, blank=True, help_text="Next action metadata (searchable)")
+    actions = models.JSONField(default=dict, blank=True, help_text="A note of the next step on the record. WebClerk does not fill it in; to-dos are Action records")
 
     class Meta:
         abstract = True
@@ -882,7 +887,7 @@ class HealthMixin(models.Model):
     """Aggregated data quality score (single numeric rating for now)."""
 
     feature_flags = {"health"}
-    health_rating = models.IntegerField(default=0, help_text="Data quality rating (0-100)")
+    health_rating = models.IntegerField(default=0, help_text="Data quality from 0 to 100: how complete, recent and well linked the record is. Scored nightly by the system")
 
     class Meta:
         abstract = True

@@ -13,11 +13,10 @@ class Purchase(TransactionBaseModel):
     # Capital asset tracking — gate + envelope
     is_capital = models.BooleanField(
         default=False, db_index=True,
-        help_text="True if this purchase is a capital asset (balance sheet, not expense)")
+        help_text="Marks a purchase of something the company keeps and uses for years, such as equipment. WebClerk stores it but does not use it")
     capital_asset = models.JSONField(
         null=True, blank=True,
-        help_text="Capital asset details: asset_name, useful_life_months, salvage_value, "
-                  "depreciation_method, placed_in_service, location, serial_number, notes")
+        help_text="Details of the asset bought, such as its name, life and location. WebClerk stores them but does not use them")
 
     class Meta:
         db_table = "purchases"

@@ -47,31 +47,41 @@ class OrgBase(StandardLinksMixin, RelationshipStatsMixin, StatsMixin, BaseModel)
 		"gl_accounts": 1,
 	}
 
-	org_type = models.CharField(max_length=20, choices=OrgType.choices, db_index=True, blank=True, null=True)
+	org_type = models.CharField(max_length=20, choices=OrgType.choices, db_index=True, blank=True, null=True,
+		help_text="What this organization is to us: customer, vendor, rep, employee, manufacturer or other. Set by the system from the kind of record")
 	# What everyone calls it. An individual customer's company is their own name, and
 	# people are content with that — a neutral word for the rare case made the common one
 	# worse, and labels are the field names users read (Bill, 2026-09-20).
-	company = models.CharField(max_length=255, db_index=True)
+	company = models.CharField(max_length=255, db_index=True,
+		help_text="The name everyone uses. For an individual it is the person's own name. Required")
 	# Primary contact — value, not FK. Independent lifecycle.
 	# The org's contacts come from the contacts' own FK (orgs.services.contact_linking), served at GET.
 	contact_id = models.BigIntegerField(null=True, blank=True, db_index=True,
-		help_text="Primary contact id (value, not FK — no cascade)")
+		help_text="The primary contact, who must be one of this organization's contacts. Name, email, phone and address are copied from that contact")
 
-	attention = models.CharField(max_length=255, blank=True, null=True)  # optional attention line for mailing
+	attention = models.CharField(max_length=255, blank=True, null=True,
+		help_text="The person mail is addressed to. Copied from the primary contact when there is one: change it on the contact")  # optional attention line for mailing
 	# Rep assignment (Bill, 2026-09-20). A value, not a ForeignKey: a rep org is a
 	# reference, and deleting one must never cascade into the customers it served.
 	rep_id = models.BigIntegerField(null=True, blank=True, db_index=True,
-		help_text="Rep org assigned to this customer")
+		help_text="The sales rep for this customer. New documents start with this rep, who earns the commission")
 	attention_rep = models.CharField(max_length=255, blank=True, null=True,
-		help_text="The person at the rep, as attention names the person at the org")
-	address_id = models.IntegerField(blank=True, null=True)  # optional FK to an Address record for the primary address
-	email = models.EmailField(blank=True, null=True)  # optional primary email (could be denormalized from emails aspect)
-	email_id = models.IntegerField(blank=True, null=True)  # optional FK to an Email record for the primary email
-	phone_id = models.IntegerField(blank=True, null=True)  # optional FK to a Phone record for the primary phone
-	domain_id = models.IntegerField(blank=True, null=True)  # optional FK to a Domain record for the primary domain
+		help_text="The person at the sales rep who looks after this customer")
+	address_id = models.IntegerField(blank=True, null=True,
+		help_text="The primary address record; the address shown is read from it. Follows the primary contact")  # optional FK to an Address record for the primary address
+	email = models.EmailField(blank=True, null=True,
+		help_text="Primary email address. Copied from the primary contact when there is one: change it on the contact")  # optional primary email (could be denormalized from emails aspect)
+	email_id = models.IntegerField(blank=True, null=True,
+		help_text="The primary email record. Follows the primary contact")  # optional FK to an Email record for the primary email
+	phone_id = models.IntegerField(blank=True, null=True,
+		help_text="The primary phone record; the phone shown is read from it. Follows the primary contact")  # optional FK to a Phone record for the primary phone
+	domain_id = models.IntegerField(blank=True, null=True,
+		help_text="The primary web domain record; the domain shown is read from it. Follows the primary contact")  # optional FK to a Domain record for the primary domain
 	# address_full, phone, domain removed — read from FK pointer records (PJPV)
-	price_level = models.CharField(max_length=30, blank=True, null=True)  # e.g. retail, wholesale; optional for future use
-	terms = models.CharField(max_length=30, blank=True, null=True)  # a Term ida (N30, 2pct10N30, COD); empty = company default
+	price_level = models.CharField(max_length=30, blank=True, null=True,
+		help_text="Which price this customer pays: retail, wholesale, distributor or sample. Blank means list price")  # e.g. retail, wholesale; optional for future use
+	terms = models.CharField(max_length=30, blank=True, null=True,
+		help_text="Payment terms code, such as N30, COD or 2pct10N30. Copied to new documents; blank means the company default")  # a Term ida (N30, 2pct10N30, COD); empty = company default
 	# status — inherited from CoreModel
 
 	def build_company_snapshot(self, contact=None) -> dict:
@@ -175,34 +185,46 @@ class OrgBase(StandardLinksMixin, RelationshipStatsMixin, StatsMixin, BaseModel)
 
 	# Aspect JSONB fields -------------------------------------------------
 	# denormalized hybrid of table data into a flatter structure
-	contacts = models.JSONField(default=default_contacts)
-	addresses = models.JSONField(default=default_addresses)
-	domains = models.JSONField(default=default_domains)
-	phones = models.JSONField(default=default_phones)
-	emails = models.JSONField(default=default_emails)
-	docs = models.JSONField(default=default_docs)
-	connections = models.JSONField(default=default_connections)
+	contacts = models.JSONField(default=default_contacts,
+		help_text="List of people at this organization. WebClerk does not fill it in; the people shown come from the contact records linked to it")
+	addresses = models.JSONField(default=default_addresses,
+		help_text="Addresses for new documents: prime, bill to and ship to")
+	domains = models.JSONField(default=default_domains,
+		help_text="List of web domains of this organization. WebClerk does not fill it in; domain_id names the primary one")
+	phones = models.JSONField(default=default_phones,
+		help_text="Phone numbers for new documents: prime, bill to and ship to")
+	emails = models.JSONField(default=default_emails,
+		help_text="Email addresses for new documents: prime, bill to and ship to")
+	docs = models.JSONField(default=default_docs,
+		help_text="List of files kept with this organization. WebClerk does not fill it in")
+	connections = models.JSONField(default=default_connections,
+		help_text="Names the outside services this organization uses. Never a password. WebClerk does not fill it in")
 	
-	relations = models.JSONField(default=default_relations)
-	financial = models.JSONField(default=default_financial)
-	config = models.JSONField(default=default_data)
-	metrics = models.JSONField(default=default_metrics)
-	gl_accounts = models.JSONField(default=default_gl_accounts)
+	relations = models.JSONField(default=default_relations,
+		help_text="Other organizations this one belongs to, owns or is connected with. WebClerk does not fill it in")
+	financial = models.JSONField(default=default_financial,
+		help_text="Balances, credit, aging, sales and standing choices. Most figures are set by the system; the credit limit and tax exemption are typed")
+	config = models.JSONField(default=default_data,
+		help_text="This organization's own settings, such as what its new documents start with")
+	metrics = models.JSONField(default=default_metrics,
+		help_text="Sales, payment and contact figures worked out from this organization's documents. Set by the system")
+	gl_accounts = models.JSONField(default=default_gl_accounts,
+		help_text="Ledger accounts for this organization. Each must be in the chart of accounts")
 
 	# Tax — propagates to quotes, orders, invoices
 	tax_jurisdiction = models.ForeignKey(
 		'accounts.TaxJurisdiction', on_delete=models.SET_NULL,
 		null=True, blank=True, db_column='tax_jurisdiction_id',
 		related_name='orgs',
-		help_text="Default tax jurisdiction for this org — drives tax rate on transactions")
+		help_text="The place whose sales tax rate new documents use. When blank, the ship-to ZIP code is used")
 	tax_exempt_code = models.CharField(
 		max_length=80, blank=True, default='',
 		db_index=True,
-		help_text="Empty=taxable. Certificate number=exempt. 'DoTax'=force taxable override.")
+		help_text="Blank means taxable. An exemption certificate number means no sales tax. DoTax means charge tax as usual")
 	# Where the org came from, the same list as a contact's (Bill, 2026-11-07: every org, for
 	# consistency); a document takes it from its party like terms (party_fill).
 	source_name = models.CharField(max_length=80, blank=True, default='', db_index=True,
-		help_text="How this org originated: referral, website, trade show, … (the contact's list)")
+		help_text="How we came to know them, such as referral, website or trade show. Copied to new documents")
 
 	class Meta:
 		indexes = [

@@ -7,6 +7,7 @@ class OrderLine(BaseSellLineModel):
         "transactions.Order",
         related_name="lines",
         on_delete=models.CASCADE,
+        help_text="The order this line is on",
     )
 
     def __str__(self):

@@ -34,7 +34,8 @@ class StatsMixin(models.Model):
     """
 
     feature_flags = {"stats"}
-    stats = models.JSONField(default=default_stats, blank=True)
+    stats = models.JSONField(default=default_stats, blank=True,
+        help_text="Running counts and totals of sales, purchases, returns and service calls. WebClerk does not fill it in")
 
     class Meta:
         abstract = True

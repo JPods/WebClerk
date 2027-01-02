@@ -176,88 +176,109 @@ class TransactionBaseModel(HardDeleteOnly, LinesFollowLevel, BaseModel):
     # total and balance removed — read from totals JSON envelope (PJPV)
     # Functional indexes on totals->>'total' and totals->>'balance' handle queries.
     # Counter for the next line_number to assign to new lines (increments by 10)
-    line_increment = models.IntegerField(default=10)
+    line_increment = models.IntegerField(default=10,
+        help_text="Number the next new line will get. WebClerk counts up by 10 to leave room between lines")
     # status — inherited from CoreModel
-    priority = models.CharField(max_length=32, blank=True, null=True)
-    dt_needed = models.BigIntegerField(blank=True, null=True, db_index=True, help_text="Date needed (UTC epoch ms) — when customer needs the order")
-    ship_via = models.CharField(max_length=50, blank=True, null=True, help_text="Carrier/shipping method (US Postal, UPS, FedEx, etc.)")
+    priority = models.CharField(max_length=32, blank=True, null=True,
+        help_text="How urgent the document is: low, medium, high or urgent. Starts from the customer or vendor and can be changed")
+    dt_needed = models.BigIntegerField(blank=True, null=True, db_index=True, help_text="When the goods or work are needed, UTC milliseconds")
+    ship_via = models.CharField(max_length=50, blank=True, null=True, help_text="How the goods are to be shipped, such as UPS or FedEx. Starts from the customer or vendor and can be changed")
     # Commission orders routed by manufacturer (refs.links.manufacturer[].commission_based=True)
-    is_commission = models.BooleanField(default=False, db_index=True, help_text="Order placed by manufacturer for commission")
+    is_commission = models.BooleanField(default=False, db_index=True, help_text="Marks a document placed by a manufacturer on which the company earns commission")
     # FK-first: proper ForeignKey references to OrgBase and Contact.
     # db_column keeps same column name so existing data is preserved.
     customer = models.ForeignKey(
         'orgs.OrgBase', on_delete=models.SET_NULL,
         blank=True, null=True, db_index=True,
         db_column='customer_id', related_name='%(class)s_as_customer',
+        help_text="The customer the document is for",
     )
 
     manufacturer = models.ForeignKey(
         'orgs.OrgBase', on_delete=models.SET_NULL,
         blank=True, null=True, db_index=True,
         db_column='manufacturer_id', related_name='%(class)s_as_manufacturer',
+        help_text="The manufacturer the document concerns, if any",
     )
     vendor = models.ForeignKey(
         'orgs.OrgBase', on_delete=models.SET_NULL,
         blank=True, null=True, db_index=True,
         db_column='vendor_id', related_name='%(class)s_as_vendor',
+        help_text="The vendor the document is with",
     )
     # parent_id is polymorphic (parent_model discriminator) — keep as integer
-    parent_id = models.BigIntegerField(blank=True, null=True, db_index=True, help_text="ID of the parent transaction")
-    parent_model = models.CharField(max_length=20, choices=PARENT_MODEL_CHOICES, blank=True, null=True, db_index=True, help_text="Model of the parent transaction")
+    parent_id = models.BigIntegerField(blank=True, null=True, db_index=True, help_text="Record number of the document this one was made from")
+    parent_model = models.CharField(max_length=20, choices=PARENT_MODEL_CHOICES, blank=True, null=True, db_index=True, help_text="Kind of document this one was made from, such as quote or order")
 
     contact = models.ForeignKey(
         'core.Contact', on_delete=models.SET_NULL,
         blank=True, null=True,
         db_column='contact_id', related_name='%(class)s_as_contact',
+        help_text="The person at the customer or vendor this document is for",
     )
-    attention = models.CharField(max_length=255, blank=True, null=True)  # scalar index for search
+    attention = models.CharField(max_length=255, blank=True, null=True,
+        help_text="Name of the person this document is addressed to. Starts from the customer or vendor and can be changed")  # scalar index for search
 
     # Denormalized counterparty snapshot — company identity (from OrgBase) + contact
     # (their contact details are in the party block — readme 109 P4). Populated on save via
     # _populate_company_snapshot(). Schema: TransactionParty (transaction_envelopes.py).
     company = models.JSONField(default=dict, blank=True,
-        help_text="Counterparty snapshot: {id, ida, name, contact_id, attention, full_address, phone, email, domain, is_individual}")
+        help_text="Who the document is with: record number, account code, name, and whether it is a person. Copied by WebClerk on save")
 
     # Party-keyed communication aspects (bill_to / ship_to) — PJPV source of truth
-    addresses = models.JSONField(default=dict, blank=True)
-    emails = models.JSONField(default=dict, blank=True)
-    phones = models.JSONField(default=dict, blank=True)
+    addresses = models.JSONField(default=dict, blank=True,
+        help_text="Bill-to and ship-to addresses on this document. Changing them here does not change the customer or vendor")
+    emails = models.JSONField(default=dict, blank=True, help_text="Bill-to and ship-to email addresses on this document")
+    phones = models.JSONField(default=dict, blank=True, help_text="Bill-to and ship-to phone numbers on this document")
 
-    price_level = models.CharField(max_length=30, blank=True, default='retail')
-    terms = models.CharField(max_length=30, blank=True, null=True)  # a Term ida (N30, 2pct10N30, COD); empty = company default
+    price_level = models.CharField(max_length=30, blank=True, default='retail',
+        help_text="Price level used to price the lines: retail, wholesale, distributor or sample. Starts from the customer")
+    terms = models.CharField(max_length=30, blank=True, null=True,
+        help_text="Code of the payment terms, such as N30 or COD. Empty uses the company's usual terms")  # a Term ida (N30, 2pct10N30, COD); empty = company default
 
-    conditions_id = models.IntegerField(blank=True, null=True)
-    conditions_description = models.CharField(max_length=255, blank=True, null=True)
+    conditions_id = models.IntegerField(blank=True, null=True,
+        help_text="Record number of the conditions of sale. WebClerk copies it to documents made from this one and does nothing else with it")
+    conditions_description = models.CharField(max_length=255, blank=True, null=True,
+        help_text="Conditions of the document, printed on it")
 
     # Journalizing lock — 0 means editable, non-zero epoch ms means locked (GL has this data)
     dt_journaled = models.BigIntegerField(default=0, db_index=True,
-        help_text="UTC epoch ms when journalized to GL. 0=editable, non-zero=locked.")
+        help_text="When the document was posted to the ledger, UTC milliseconds. 0 means not posted; once posted, its money cannot be changed")
 
-    cost = models.JSONField(default=dict, blank=True, null=True)  # new: { sell:{...}, cost:{...}, margin:{...} }
+    cost = models.JSONField(default=dict, blank=True, null=True,
+        help_text="Cost figures for the whole document. WebClerk does not fill them in: the cost is in totals")  # new: { sell:{...}, cost:{...}, margin:{...} }
     # Header-level cached totals for quick filtering and reporting. Persisted so
     # services that compute totals can save results for queries and UI display.
-    totals = models.JSONField(default=default_totals, blank=True, null=True)
+    totals = models.JSONField(default=default_totals, blank=True, null=True,
+        help_text="What the document adds up to: goods, discount, tax, shipping, total, cash and balance. WebClerk works it out from the lines")
     # Document-level inputs the totals engine spreads over the lines by amount:
     # discount_percent, discount_amount, shipping, other (landed costs).
-    allocations = models.JSONField(default=dict, blank=True, null=True)
-    finance = models.JSONField(default=dict, blank=True, null=True)
-    commission = models.JSONField(default=dict, blank=True, null=True)
-    flow = models.JSONField(default=dict, blank=True, null=True)
-    source = models.JSONField(default=dict, blank=True, null=True)
+    allocations = models.JSONField(default=dict, blank=True, null=True,
+        help_text="Discounts and charges entered for the whole document, which WebClerk divides over the lines")
+    finance = models.JSONField(default=dict, blank=True, null=True,
+        help_text="Tax area, tax rate and exchange rate for the document")
+    commission = models.JSONField(default=dict, blank=True, null=True,
+        help_text="Commission on the document: who earns it and how much. WebClerk works it out from the lines")
+    flow = models.JSONField(default=dict, blank=True, null=True,
+        help_text="Documents split off or made for production from this one. See parent for the document it was made from")
+    source = models.JSONField(default=dict, blank=True, null=True,
+        help_text="Details of where the sale came from. WebClerk does not fill them in: see source name")
     # Simple source attribution — one dropdown value, low friction for users.
     # Dropdown options come from bootstrap select list 'source_attribution'.
     # The .source JSON above carries rich campaign data for sophisticated tracking.
     source_name = models.CharField(max_length=80, blank=True, default='', db_index=True,
-        help_text="How this transaction originated: Facebook, Referral, Walk-in, Trade Show, etc.")
+        help_text="What brought the sale, such as Referral, Walk-in, Trade Show or the name of a campaign")
     # pulled from .refs to track related entities without FK constraints; updated by Celery tasks on save
-    actions = models.JSONField(default=dict, blank=True, null=True)
+    actions = models.JSONField(default=dict, blank=True, null=True,
+        help_text="A note of the next step on the document. WebClerk does not fill it in; to-dos are Action records")
     # What happened to this record: cash applications, adjustments, and anything else a
     # person did to it. Appended by the pending applier in the same apply that moves the
     # money, never rewritten — the ledger is the water level, these are what moved it
     # (Bill, 2026-09-20: "We can have .events... the current event form is ledger records").
     events = models.JSONField(default=list, blank=True,
-        help_text="Append-only record of what happened to this document")
-    shipping = models.JSONField(default=default_shipping, blank=True, null=True)
+        help_text="What happened to this document, oldest first. WebClerk adds to it; no one edits it")
+    shipping = models.JSONField(default=default_shipping, blank=True, null=True,
+        help_text="How the goods are shipped: carrier, service, where to and how far along")
 
     # FK columns that must be NULL (not 0) when empty.  Zero would violate
     # the foreign-key constraint; negative values are never valid.

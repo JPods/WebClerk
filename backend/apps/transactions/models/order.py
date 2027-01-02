@@ -11,9 +11,9 @@ class Order(TransactionBaseModel):
     # cascade into the records it was assigned to. rep_id carries the assignment and
     # attention_rep the person at that rep, the way attention names the person at the org.
     rep_id = models.BigIntegerField(null=True, blank=True, db_index=True,
-        help_text="Rep org credited with this document")
+        help_text="Record number of the rep who gets credit for this order")
     attention_rep = models.CharField(max_length=255, blank=True, null=True,
-        help_text="The person at the rep")
+        help_text="Name of the person at the rep")
 
     class Meta:
         db_table = "orders"

@@ -37,13 +37,15 @@ class CreditedLine(BaseModel):
     (credit_memo.py) and read by line_door.credited_lines: what brings the goods back at the sale's cost
     (Bill, Q884) and what counts how much of the line has been credited. A line that credits none has no
     ``credits``; a copy of the line does not keep it (record_clone)."""
-    invoice_id: Optional[int] = None          # the invoice credited
-    invoice_line_id: Optional[int] = None     # its line
+    invoice_id: Optional[int] = Field(None, description="Record number of the invoice credited.")          # the invoice credited
+    invoice_line_id: Optional[int] = Field(None, description="Record number of the invoice line credited.")     # its line
 
 
 class InvoiceLineRefs(RefsBase):
-    credits: Optional[CreditedLine] = None
-    tags: list[str] = Field(default_factory=list)
-    keywords: list[str] = Field(default_factory=list)
-    contacts: list[LineContact] = Field(default_factory=list)   # readme 109 P6
-    source: Optional[SourceRef] = None
+    credits: Optional[CreditedLine] = Field(None, description="On a credit memo, the invoice line this line credits.")
+    tags: list[str] = Field(default_factory=list, description="Words your company puts on this line to group and find it.")
+    keywords: list[str] = Field(default_factory=list,
+        description="Words WebClerk searches to find this line. Written by WebClerk.")
+    contacts: list[LineContact] = Field(default_factory=list,
+        description="People named on this line, each with what they are to it.")   # readme 109 P6
+    source: Optional[SourceRef] = Field(None, description="The record this line was made from.")

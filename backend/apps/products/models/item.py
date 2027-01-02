@@ -293,55 +293,62 @@ class Item(StatsMixin, BaseModel):
     KIND_BUNDLE = "bundle"
     KIND_CHOICES = ITEM_KIND_CHOICES
 
-    name = models.CharField(max_length=160, db_index=True)
+    name = models.CharField(max_length=160, db_index=True,
+        help_text="Short name of the item, used in lists and searches")
     # SKU & QR codes are NOT globally unique (external systems may reuse); kept for search/reference only.
-    sku = models.CharField(max_length=80, blank=True, null=True)
-    qr_code = models.CharField(max_length=255, blank=True, null=True)
-    kind = models.CharField(max_length=20, choices=KIND_CHOICES, default=KIND_PHYSICAL, db_index=True)
-    uom = models.CharField(max_length=20, blank=True, help_text="Unit of measure (EA, HR, KG, etc)")
-    base_uom = models.CharField(max_length=20, blank=True, help_text="Canonical base unit for conversions when uom varies")
-    description = models.TextField(blank=True)
-    gls = models.JSONField(default=dict, blank=True, help_text="General ledger account mappings: {inventory, cogs, revenue, variance}")
+    sku = models.CharField(max_length=80, blank=True, null=True,
+        help_text="Stock keeping unit: your product code. No two items may have the same one, ignoring capitals")
+    qr_code = models.CharField(max_length=255, blank=True, null=True,
+        help_text="The code on the item's label. Scanning it finds the item")
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, default=KIND_PHYSICAL, db_index=True,
+        help_text="What the item is: physical for goods, service for work, bundle for a set")
+    uom = models.CharField(max_length=20, blank=True, help_text="Unit the item is counted and sold in, such as EA, HR or KG")
+    base_uom = models.CharField(max_length=20, blank=True, help_text="Basic unit that uom converts to, such as EA. The two must be of the same kind, such as both weights")
+    description = models.TextField(blank=True,
+        help_text="What the item is, in plain text")
+    gls = models.JSONField(default=dict, blank=True, help_text="Ledger accounts this item posts to: revenue, cost of goods sold, inventory, purchase and variance. Blanks are filled in on save")
         #     #"gl_cost" VARCHAR(255),
         #     #"gl_inventory" VARCHAR(255),
         #     #"gl_sales" VARCHAR(255),
-    flags = models.JSONField(default=default_flags, blank=True, help_text="Operational flags cluster; replaces legacy boolean columns")
-    price = models.JSONField(default=price_default_factory, blank=True, help_text="Pricing information dict; see default_price() schema")
+    flags = models.JSONField(default=default_flags, blank=True, help_text="Yes or no choices about how the item is handled, such as serial numbers and whether stock is kept")
+    price = models.JSONField(default=price_default_factory, blank=True, help_text="What we sell the item for: price by level, and lower prices for larger quantities")
     #"price_average_sale" DOUBLE PRECISION,
     #"price_manufacturer_suggested" DOUBLE PRECISION
     # retail, wholesale, education, distributor, etc...,
-    cost = models.JSONField(default=cost_default_factory, blank=True, help_text="Cost information dict; see default_cost() schema")
+    cost = models.JSONField(default=cost_default_factory, blank=True, help_text="What the item costs us: standard, last, average and landed cost")
     #average, last_inship, landed, etc...
-    tax_code = models.JSONField(default=default_tax, blank=True, help_text="Tax metadata JSON; includes code/category/rate plus jurisdiction_params stub for localized product-type handling")
-    specification_id = models.BigIntegerField(("Specification ID"), null=True, blank=True)
-    catalog = models.JSONField("Catalog", default=default_catalog, blank=True, help_text="Catalog placement data; see default_catalog() schema")
+    tax_code = models.JSONField(default=default_tax, blank=True, help_text="Tax details noted for the item. For reference: sales tax is not worked out from them")
+    specification_id = models.BigIntegerField(("Specification ID"), null=True, blank=True,
+        help_text="The specification record for this item. Having one raises the item's health rating")
+    catalog = models.JSONField("Catalog", default=default_catalog, blank=True, help_text="How the item appears in a catalog or on the web: categories, attributes and web page text")
     # volumen of sales, number of items, 
     # number of returns, margins, margin velocity
-    quantity = models.JSONField(default=dict, blank=True, help_text="Inventory quantity status (on hand, allocated, available, on order)")
+    quantity = models.JSONField(default=dict, blank=True, help_text="Stock figures: on hand, available, on order and the reorder levels. Stock moves through documents and is not typed here")
     vendor = models.ForeignKey(
         'orgs.OrgBase', on_delete=models.SET_NULL,
         blank=True, null=True, db_index=True,
         db_column='vendor_id', related_name='items_as_vendor',
+        help_text="The vendor we usually buy this item from. Suggested purchases go to this vendor first",
     )
     manufacturer = models.ForeignKey(
         'orgs.OrgBase', on_delete=models.SET_NULL,
         blank=True, null=True, db_index=True,
         db_column='manufacturer_id', related_name='items_as_manufacturer',
+        help_text="The company that makes this item",
     )
-    row_version = models.IntegerField(default=0, db_index=True, help_text="Optimistic concurrency version (increments on each save)")
+    row_version = models.IntegerField(default=0, db_index=True, help_text="Number of times the item has been saved since it was created. Set by the system")
 
     # Margin velocity — too important to bury in JSON. Sortable, filterable, visible as a column.
     # margin_velocity = (margin_pct / 100) × annual_turns
     # Updated nightly by Alice via update_item_margin_velocity()
     margin_velocity = models.DecimalField(max_digits=12, decimal_places=4, default=0, db_index=True,
-        help_text="(margin% × turns/year) — higher = better use of capital. Alice computes nightly.")
+        help_text="How hard the money in this stock works: margin as a fraction times turns a year, so 40% at 5 turns is 2. Higher is better. WebClerk does not fill it in")
     margin_pct = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True,
-        help_text="Margin on list price at the company's cost basis (price_resolver.resolve_cost), "
-                  "set on save; unknown (null) without a price or a cost — never 0 for 'not computed'.")
+        help_text="Margin on the list price in percent: 40 is 40%. Worked out on each save; blank when there is no price or no cost")
     annual_turns = models.DecimalField(max_digits=10, decimal_places=2, default=0,
-        help_text="Units issued / avg on-hand, annualized")
+        help_text="Times a year the stock sells through: units issued in the past year divided by units on hand now. WebClerk does not fill it in")
     velocity_category = models.CharField(max_length=20, blank=True, default='',
-        db_index=True, help_text="dead-capital | volume-driver | star | normal")
+        db_index=True, help_text="dead-capital: margin over 50%, under 2 turns; volume-driver: under 10%, over 50 turns; star: over 20%, over 20 turns; else normal. WebClerk does not fill it in")
 
     # Properties for admin list_display
     @property

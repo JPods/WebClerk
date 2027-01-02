@@ -24,7 +24,8 @@ class RelationshipStatsMixin(models.Model):
     """
 
     feature_flags = {"relationship_stats"}
-    relationship_stats = models.JSONField(default=default_relationship_stats, blank=True)
+    relationship_stats = models.JSONField(default=default_relationship_stats, blank=True,
+        help_text="How many parents, children and other connections are listed in relations. Counted by the system")
 
     class Meta:
         abstract = True

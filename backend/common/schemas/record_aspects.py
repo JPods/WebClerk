@@ -16,31 +16,47 @@ from common.schemas.epoch_ms import EpochMs
 
 class ItemGls(BaseModel):
     """GL account per posting role."""
-    revenue: str = ''
-    cogs: str = ''
-    inventory: str = ''
-    purchase: str = ''
-    variance: str = ''
+    revenue: str = Field('',
+        description="Ledger account credited when this item is invoiced. When blank, a save fills in the company default.")
+    cogs: str = Field('',
+        description="Cost of goods sold: the ledger account charged with the item's cost when it is invoiced, and with stock adjustments.")
+    inventory: str = Field('',
+        description="Ledger account that holds the stock's value: goes up on a receipt, down on an invoice. When blank, a save fills in the default.")
+    purchase: str = Field('',
+        description="Accounts payable account for buying this item. When blank, a save fills in the company default. Receipts do not post by it.")
+    variance: str = Field('',
+        description="Ledger account for cost differences. When blank, a save fills in the company default. No posting reads it.")
 
 
 class ItemFlags(BaseModel):
     linked: bool = False
     pacing: bool = False
-    serialized: bool = False
-    not_tracked: bool = False
-    discountable: bool = False
+    serialized: bool = Field(False,
+        description="Each unit has its own serial number. A document line's quantity is then the count of the serial numbers on it.")
+    not_tracked: bool = Field(False,
+        description="No stock is kept, as for labor or freight: quantities do not move. Always on for time-tracking items.")
+    discountable: bool = Field(False,
+        description="Marks the item as one that may be discounted. A label only: prices do not check it.")
     tally_by_type: bool = False
-    print_suppressed: bool = False
-    back_order_allowed: bool = False
+    print_suppressed: bool = Field(False,
+        description="Marks the item to be left off printed documents. A label only: printing does not check it.")
+    back_order_allowed: bool = Field(False,
+        description="Marks the item as one that may be sold when out of stock. A label only: orders do not check it.")
 
 
 class ItemTaxCode(BaseModel):
-    code: str = ''
-    category: str = ''
-    rate: Optional[float] = None
-    jurisdiction: str = ''
-    jurisdiction_params: List[str] = Field(default_factory=list)
-    exemptions: List[str] = Field(default_factory=list)
+    code: str = Field('',
+        description="Tax code for the item, at most 120 characters. For reference: sales tax is not worked out from it.")
+    category: str = Field('',
+        description="Tax group the item belongs to. For reference: sales tax is not worked out from it.")
+    rate: Optional[float] = Field(None,
+        description="Tax rate noted for the item. For reference: a document uses its own rate, not this one.")
+    jurisdiction: str = Field('',
+        description="State, region or country this tax code is for. For reference only.")
+    jurisdiction_params: List[str] = Field(default_factory=list,
+        description="Extra details a tax authority asks for, one entry each. For reference only.")
+    exemptions: List[str] = Field(default_factory=list,
+        description="Reasons or groups for which the item is not taxed, one entry each. For reference only.")
 
 
 # ── Project ─────────────────────────────────────────────────────────────
@@ -197,22 +213,35 @@ class WarehouseCount(BaseModel):
 
 class MetricPeriod(BaseModel):
     """One period's aggregates. Periods are entries, not keys (Bill, 2026-09-18)."""
-    period: str = ''                         # e.g. 2026Q3, 2026-09
-    sales: float = 0
-    purchases: float = 0
-    margin: float = 0
-    orders: int = 0
-    invoices: int = 0
+    period: str = Field('',
+        description="The period the figures are for, such as 2026Q3 or 2026-09. WebClerk does not fill it in.")                         # e.g. 2026Q3, 2026-09
+    sales: float = Field(0,
+        description="Sales in the period, in money. WebClerk does not fill it in.")
+    purchases: float = Field(0,
+        description="Purchases in the period, in money. WebClerk does not fill it in.")
+    margin: float = Field(0,
+        description="Margin in the period, in money. WebClerk does not fill it in.")
+    orders: int = Field(0,
+        description="Number of orders in the period. WebClerk does not fill it in.")
+    invoices: int = Field(0,
+        description="Number of invoices in the period. WebClerk does not fill it in.")
 
 
 class MetricCounts(BaseModel):
-    orders: int = 0
-    invoices: int = 0
-    quotes: int = 0
-    purchases: int = 0
-    cash_entries: int = 0
+    orders: int = Field(0,
+        description="Number of orders. WebClerk does not fill it in.")
+    invoices: int = Field(0,
+        description="Number of invoices. WebClerk does not fill it in.")
+    quotes: int = Field(0,
+        description="Number of quotes. WebClerk does not fill it in.")
+    purchases: int = Field(0,
+        description="Number of purchase orders. WebClerk does not fill it in.")
+    cash_entries: int = Field(0,
+        description="Number of payments. WebClerk does not fill it in.")
 
 
 class PeriodMetrics(BaseModel):
-    counts: MetricCounts = Field(default_factory=MetricCounts)
-    periods: List[MetricPeriod] = Field(default_factory=list)
+    counts: MetricCounts = Field(default_factory=MetricCounts,
+        description="Number of documents of each kind. WebClerk does not fill it in.")
+    periods: List[MetricPeriod] = Field(default_factory=list,
+        description="Figures by period, such as this month, this year and last year. Set by the system.")
