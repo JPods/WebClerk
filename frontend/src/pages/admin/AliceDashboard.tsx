@@ -191,7 +191,7 @@ export default function AliceDashboard() {
     { tab: 'data-quality', label: 'Data Quality', desc: '10 tasks — phone, email, dedup, address, OCR' },
     { tab: 'import', label: 'Import Data', desc: 'File → Alice analysis → mapping → Athena → bundle' },
     { tab: 'library', label: 'Library', desc: 'File upload, Celery pipeline, cloud transfer' },
-    { tab: 'readmes', label: 'Readmes', desc: 'The documents this installation holds' },
+    { tab: 'reference', label: 'Reference', desc: 'Documents this installation holds, how to extend Alice, MCP guide' },
     { tab: 'parades', label: 'Parades', desc: 'Review all layouts: panel, form, detail, list, card' },
   ];
   const activeTab = tabs.some((t) => t.tab === chosenTab) ? chosenTab : 'coaching';     // an address may name a tab not offered
@@ -587,192 +587,12 @@ export default function AliceDashboard() {
         </div>
       )}
 
-      {/* ═══ Help Sections — Document records loaded on expand ═══ */}
-      <div className="mt-8 space-y-2">
-        <h3 className="text-sm font-bold text-gray-600 dark:text-gray-400 uppercase tracking-wider mb-2">Reference</h3>
-        <HeldDocuments />
-      </div>
-
-      {/* ═══ How to Extend Alice (legacy inline — will migrate to Document) ═══ */}
-      <div className="mt-8 border border-gray-200 dark:border-gray-700 rounded-lg p-5 bg-gray-50 dark:bg-gray-800">
-        <h3 className="text-sm font-bold text-blue-600 dark:text-blue-400 mb-3">How to Extend Alice</h3>
-        <div className="text-xs text-gray-600 dark:text-gray-400 space-y-2">
-          <p><strong>Add coaching tips:</strong> Add them to the model's definition (its wc:model Setting, config.help: tips and fields). Alice shows them when users work with that model, and WCHQ distributes them to connected instances.</p>
-          <p><strong>Submit training documents:</strong> Create Document records with target_model="system" and status="published". They appear in the Training tab.</p>
-          <p><strong>Create onboarding actions:</strong> Create Action records with project_name="Alice Onboarding". New users see these as their getting-started checklist.</p>
-          <p><strong>Teach Alice field behaviors:</strong> Update the field_access Setting for any model to add field_behaviors — Alice uses these to know which fields are emails (mailto), phones (tel), addresses (map), selects, lookups, etc.</p>
-          <p><strong>Improve column widths:</strong> Alice watches what column widths users set and refines her recommendations. The column_widths Setting (purpose="wc:ui") is synced from WCHQ.</p>
-          <p><strong>Configure her LLM:</strong> Use the LLM Config tab to set Alice's AI provider, model, endpoint, and system prompt. Local Ollama models work offline. Cloud providers (OpenAI, Anthropic) need API keys.</p>
-          <p><strong>Ask Alice questions:</strong> Use the "Ask Alice" input below. Questions are saved as pending items. Alice reviews and responds during her coaching cycle. Over time, she learns what users need help with.</p>
-          <p><strong>Capture console logs:</strong> Click "Start Capture" to log browser console output.{maySendConsole && ' Click "Send to Alice" to share errors and warnings. Alice uses this to identify common problems and coach proactively.'}</p>
-          <p><strong>Connect external APIs via MCP:</strong> Alice can connect to external services through MCP (Model Context Protocol) servers. See the MCP guide below.</p>
-        </div>
-      </div>
-
-      {/* ═══ MCP Server Guide ═══ */}
-      <div className="mt-4 border border-gray-200 dark:border-gray-700 rounded-lg p-5">
-        <details>
-          <summary className="text-sm font-bold text-purple-600 dark:text-purple-400 cursor-pointer">MCP Server Integration Guide — Connect External APIs to Alice</summary>
-          <div className="mt-4 text-xs text-gray-600 dark:text-gray-400 space-y-3">
-            <p>MCP (Model Context Protocol) lets Alice and Claude Code connect to external APIs as tool providers. Each MCP server exposes tools that the LLM can call — like querying a database, sending an email, or checking inventory from a third-party system.</p>
-
-            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">1. What is an MCP Server?</h4>
-            <p>An MCP server is a small program that speaks the MCP protocol (JSON-RPC over stdio or HTTP). It advertises tools (functions) that an LLM can call.</p>
-
-            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">2. How to Create an MCP Server for Your API</h4>
-            <pre className="bg-gray-100 dark:bg-gray-900 p-3 rounded text-[10px] overflow-auto">{`# my_api_mcp.py — MCP server for your external API
-import json, sys
-
-def handle_request(request):
-    method = request.get("method")
-
-    if method == "tools/list":
-        return {"tools": [
-            {"name": "check_shipping_rate",
-             "description": "Get shipping rate for a package",
-             "inputSchema": {
-                 "type": "object",
-                 "properties": {
-                     "weight_lbs": {"type": "number"},
-                     "zip_from": {"type": "string"},
-                     "zip_to": {"type": "string"},
-                 },
-                 "required": ["weight_lbs", "zip_from", "zip_to"]
-             }},
-        ]}
-
-    if method == "tools/call":
-        tool = request["params"]["name"]
-        args = request["params"]["arguments"]
-        if tool == "check_shipping_rate":
-            # Call your actual API here
-            rate = call_shipping_api(args["weight_lbs"],
-                                     args["zip_from"],
-                                     args["zip_to"])
-            return {"content": [{"type": "text",
-                                 "text": json.dumps(rate)}]}
-
-# Main loop — reads JSON-RPC from stdin, writes to stdout
-for line in sys.stdin:
-    request = json.loads(line)
-    response = handle_request(request)
-    response["id"] = request.get("id")
-    sys.stdout.write(json.dumps(response) + "\\n")
-    sys.stdout.flush()`}</pre>
-
-            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">3. Register in Claude Code Settings</h4>
-            <pre className="bg-gray-100 dark:bg-gray-900 p-3 rounded text-[10px] overflow-auto">{`// ~/.claude/settings.json
-{
-  "mcpServers": {
-    "shipping": {
-      "command": "python3",
-      "args": ["/path/to/my_api_mcp.py"],
-      "env": {"API_KEY": "your-key-here"}
-    }
-  }
-}`}</pre>
-
-            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">4. Common API Integrations</h4>
-            <div className="grid grid-cols-2 gap-2 mt-2">
-              <div className="border border-gray-200 dark:border-gray-700 rounded p-2">
-                <div className="font-semibold text-gray-700 dark:text-gray-300">Tax APIs</div>
-                <div className="text-[10px] text-gray-500">Avalara, TaxJar — calculate sales tax by jurisdiction. Create MCP server that wraps their REST API.</div>
-              </div>
-              <div className="border border-gray-200 dark:border-gray-700 rounded p-2">
-                <div className="font-semibold text-gray-700 dark:text-gray-300">Shipping APIs</div>
-                <div className="text-[10px] text-gray-500">UPS, FedEx, USPS — get rates, create labels, track packages. One MCP server per carrier or unified.</div>
-              </div>
-              <div className="border border-gray-200 dark:border-gray-700 rounded p-2">
-                <div className="font-semibold text-gray-700 dark:text-gray-300">Cash Gateways</div>
-                <div className="text-[10px] text-gray-500">Stripe, PayPal — process cash, check status. MCP server wraps their SDK.</div>
-              </div>
-              <div className="border border-gray-200 dark:border-gray-700 rounded p-2">
-                <div className="font-semibold text-gray-700 dark:text-gray-300">Time Tracking</div>
-                <div className="text-[10px] text-gray-500">Toggl, Harvest, Clockify — pull time entries for work orders. Replaces built-in time tracking (GAP-13).</div>
-              </div>
-              <div className="border border-gray-200 dark:border-gray-700 rounded p-2">
-                <div className="font-semibold text-gray-700 dark:text-gray-300">Email/SMS</div>
-                <div className="text-[10px] text-gray-500">SendGrid, Twilio — send notifications, order confirmations. MCP server wraps their API.</div>
-              </div>
-              <div className="border border-gray-200 dark:border-gray-700 rounded p-2">
-                <div className="font-semibold text-gray-700 dark:text-gray-300">Currency Rates</div>
-                <div className="text-[10px] text-gray-500">Open Exchange Rates, Fixer — live exchange rates for multi-currency transactions.</div>
-              </div>
-            </div>
-
-            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">5. Alice Using MCP Tools</h4>
-            <p>When Alice has her own LLM (configured in LLM Config tab), she can call MCP tools to:</p>
-            <ul className="list-disc pl-5 space-y-1">
-              <li>Check shipping rates before confirming an order</li>
-              <li>Calculate tax for a customer's jurisdiction</li>
-              <li>Pull time entries from Toggl for work order costing</li>
-              <li>Send order confirmation emails via SendGrid</li>
-              <li>Convert currency amounts using live exchange rates</li>
-              <li>Look up product data from vendor catalogs via DynamicCatalogs</li>
-            </ul>
-            <p className="mt-2">Each MCP server is a Connection record in WebClerk — syncable from WCHQ, auditable, and governed by the same RBAC rules as everything else.</p>
-
-            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">6. The Agent Architecture</h4>
-            <p>Each agent has a specific domain. They coordinate through MCP tools and wcapi notes — never by sharing database connections or bypassing the single gate.</p>
-            <pre className="bg-gray-100 dark:bg-gray-900 p-2 rounded text-[10px] overflow-auto mt-1">{`┌─────────────┐    MCP     ┌──────────────┐    MCP     ┌─────────────┐
-│  Claude Code │◄─────────►│    Allie     │◄─────────►│   Alice     │
-│  (dev tools) │           │ (cross-domain│           │ (commerce   │
-│              │           │  memory)     │           │  coaching)  │
-└──────────────┘           └──────────────┘           └──────┬──────┘
-                                                            │ wcapi
-                                                     ┌──────▼──────┐
-                                                     │  WebClerk   │
-                                                     │  Database   │
-                                                     └──────┬──────┘
-                                                            │ sync
-                                                     ┌──────▼──────┐
-                                                     │    WCHQ     │
-                                                     │  (cloud)    │
-                                                     └─────────────┘`}</pre>
-            <p className="mt-2">To add another agent, follow the same pattern. Each gets an MCP server, a facet for memory, and communicates through wcapi.</p>
-          </div>
-        </details>
-      </div>
-
-      {/* ═══ Ask Alice ═══ */}
-      <div className="mt-8 border-t border-gray-200 dark:border-gray-700 pt-4">
-        <div className="flex gap-2">
-          <input type="text" placeholder="Ask Alice anything..."
-            value={askText} onChange={(e) => setAskText(e.target.value)}
-            onKeyDown={async (e) => {
-              if (e.key === 'Enter' && askText.trim()) {
-                try {
-                  await askAlice(askText);
-                  setAskText('');
-                  alert('Question sent to Alice. She will respond in her next review.');
-                } catch { alert('Failed to send question.'); }
-              }
-            }}
-            className="flex-1 px-4 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
-          />
-          <button onClick={async () => {
-            if (!askText.trim()) return;
-            try {
-              await askAlice(askText);
-              setAskText('');
-              alert('Question sent to Alice.');
-            } catch { alert('Failed to send.'); }
-          }}
-            className="px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700">
-            Ask
-          </button>
-        </div>
-        <p className="text-[10px] text-gray-400 mt-1">Questions are saved as pending items. Alice reviews and responds during her next coaching cycle.</p>
-      </div>
-
       {/* ═══ Quiz ═══ */}
       {activeTab === 'quiz' && (
         <Suspense fallback={<div className="p-4 text-sm text-gray-500">Loading Quiz...</div>}>
           <AliceQuiz quizSets={quizSets} />
         </Suspense>
       )}
-
-
 
       {/* ═══ Library ═══ */}
       {activeTab === 'library' && (
@@ -971,17 +791,153 @@ for line in sys.stdin:
         </div>
       )}
 
-      {/* ═══ Readmes ═══ */}
-      {activeTab === 'readmes' && (
-        <div className="space-y-4">
-          <div className="p-3 bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-lg">
-            <p className="text-xs text-gray-600 dark:text-gray-400">
-              <strong>Documents.</strong> What this installation holds: click a title to read it.
-            </p>
-          </div>
-          <HeldDocuments />
+      {/* ═══ Reference: the one place for it; no tab repeats it (Bill, 2027-01-01) ═══ */}
+      {activeTab === 'reference' && (<>
+      <div className="space-y-2">
+        <HeldDocuments />
+      </div>
+
+      {/* ═══ How to Extend Alice (legacy inline — will migrate to Document) ═══ */}
+      <div className="mt-8 border border-gray-200 dark:border-gray-700 rounded-lg p-5 bg-gray-50 dark:bg-gray-800">
+        <h3 className="text-sm font-bold text-blue-600 dark:text-blue-400 mb-3">How to Extend Alice</h3>
+        <div className="text-xs text-gray-600 dark:text-gray-400 space-y-2">
+          <p><strong>Add coaching tips:</strong> Add them to the model's definition (its wc:model Setting, config.help: tips and fields). Alice shows them when users work with that model, and WCHQ distributes them to connected instances.</p>
+          <p><strong>Submit training documents:</strong> Create Document records with target_model="system" and status="published". They appear in the Training tab.</p>
+          <p><strong>Create onboarding actions:</strong> Create Action records with project_name="Alice Onboarding". New users see these as their getting-started checklist.</p>
+          <p><strong>Teach Alice field behaviors:</strong> Update the field_access Setting for any model to add field_behaviors — Alice uses these to know which fields are emails (mailto), phones (tel), addresses (map), selects, lookups, etc.</p>
+          <p><strong>Improve column widths:</strong> Alice watches what column widths users set and refines her recommendations. The column_widths Setting (purpose="wc:ui") is synced from WCHQ.</p>
+          <p><strong>Configure her LLM:</strong> Use the LLM Config tab to set Alice's AI provider, model, endpoint, and system prompt. Local Ollama models work offline. Cloud providers (OpenAI, Anthropic) need API keys.</p>
+          <p><strong>Ask Alice questions:</strong> Use the "Ask Alice" input below. Questions are saved as pending items. Alice reviews and responds during her coaching cycle. Over time, she learns what users need help with.</p>
+          <p><strong>Capture console logs:</strong> Click "Start Capture" to log browser console output.{maySendConsole && ' Click "Send to Alice" to share errors and warnings. Alice uses this to identify common problems and coach proactively.'}</p>
+          <p><strong>Connect external APIs via MCP:</strong> Alice can connect to external services through MCP (Model Context Protocol) servers. See the MCP guide below.</p>
         </div>
-      )}
+      </div>
+
+      {/* ═══ MCP Server Guide ═══ */}
+      <div className="mt-4 border border-gray-200 dark:border-gray-700 rounded-lg p-5">
+        <details>
+          <summary className="text-sm font-bold text-purple-600 dark:text-purple-400 cursor-pointer">MCP Server Integration Guide — Connect External APIs to Alice</summary>
+          <div className="mt-4 text-xs text-gray-600 dark:text-gray-400 space-y-3">
+            <p>MCP (Model Context Protocol) lets Alice and Claude Code connect to external APIs as tool providers. Each MCP server exposes tools that the LLM can call — like querying a database, sending an email, or checking inventory from a third-party system.</p>
+
+            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">1. What is an MCP Server?</h4>
+            <p>An MCP server is a small program that speaks the MCP protocol (JSON-RPC over stdio or HTTP). It advertises tools (functions) that an LLM can call.</p>
+
+            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">2. How to Create an MCP Server for Your API</h4>
+            <pre className="bg-gray-100 dark:bg-gray-900 p-3 rounded text-[10px] overflow-auto">{`# my_api_mcp.py — MCP server for your external API
+import json, sys
+
+def handle_request(request):
+    method = request.get("method")
+
+    if method == "tools/list":
+        return {"tools": [
+            {"name": "check_shipping_rate",
+             "description": "Get shipping rate for a package",
+             "inputSchema": {
+                 "type": "object",
+                 "properties": {
+                     "weight_lbs": {"type": "number"},
+                     "zip_from": {"type": "string"},
+                     "zip_to": {"type": "string"},
+                 },
+                 "required": ["weight_lbs", "zip_from", "zip_to"]
+             }},
+        ]}
+
+    if method == "tools/call":
+        tool = request["params"]["name"]
+        args = request["params"]["arguments"]
+        if tool == "check_shipping_rate":
+            # Call your actual API here
+            rate = call_shipping_api(args["weight_lbs"],
+                                     args["zip_from"],
+                                     args["zip_to"])
+            return {"content": [{"type": "text",
+                                 "text": json.dumps(rate)}]}
+
+# Main loop — reads JSON-RPC from stdin, writes to stdout
+for line in sys.stdin:
+    request = json.loads(line)
+    response = handle_request(request)
+    response["id"] = request.get("id")
+    sys.stdout.write(json.dumps(response) + "\\n")
+    sys.stdout.flush()`}</pre>
+
+            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">3. Register in Claude Code Settings</h4>
+            <pre className="bg-gray-100 dark:bg-gray-900 p-3 rounded text-[10px] overflow-auto">{`// ~/.claude/settings.json
+{
+  "mcpServers": {
+    "shipping": {
+      "command": "python3",
+      "args": ["/path/to/my_api_mcp.py"],
+      "env": {"API_KEY": "your-key-here"}
+    }
+  }
+}`}</pre>
+
+            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">4. Common API Integrations</h4>
+            <div className="grid grid-cols-2 gap-2 mt-2">
+              <div className="border border-gray-200 dark:border-gray-700 rounded p-2">
+                <div className="font-semibold text-gray-700 dark:text-gray-300">Tax APIs</div>
+                <div className="text-[10px] text-gray-500">Avalara, TaxJar — calculate sales tax by jurisdiction. Create MCP server that wraps their REST API.</div>
+              </div>
+              <div className="border border-gray-200 dark:border-gray-700 rounded p-2">
+                <div className="font-semibold text-gray-700 dark:text-gray-300">Shipping APIs</div>
+                <div className="text-[10px] text-gray-500">UPS, FedEx, USPS — get rates, create labels, track packages. One MCP server per carrier or unified.</div>
+              </div>
+              <div className="border border-gray-200 dark:border-gray-700 rounded p-2">
+                <div className="font-semibold text-gray-700 dark:text-gray-300">Cash Gateways</div>
+                <div className="text-[10px] text-gray-500">Stripe, PayPal — process cash, check status. MCP server wraps their SDK.</div>
+              </div>
+              <div className="border border-gray-200 dark:border-gray-700 rounded p-2">
+                <div className="font-semibold text-gray-700 dark:text-gray-300">Time Tracking</div>
+                <div className="text-[10px] text-gray-500">Toggl, Harvest, Clockify — pull time entries for work orders. Replaces built-in time tracking (GAP-13).</div>
+              </div>
+              <div className="border border-gray-200 dark:border-gray-700 rounded p-2">
+                <div className="font-semibold text-gray-700 dark:text-gray-300">Email/SMS</div>
+                <div className="text-[10px] text-gray-500">SendGrid, Twilio — send notifications, order confirmations. MCP server wraps their API.</div>
+              </div>
+              <div className="border border-gray-200 dark:border-gray-700 rounded p-2">
+                <div className="font-semibold text-gray-700 dark:text-gray-300">Currency Rates</div>
+                <div className="text-[10px] text-gray-500">Open Exchange Rates, Fixer — live exchange rates for multi-currency transactions.</div>
+              </div>
+            </div>
+
+            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">5. Alice Using MCP Tools</h4>
+            <p>When Alice has her own LLM (configured in LLM Config tab), she can call MCP tools to:</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Check shipping rates before confirming an order</li>
+              <li>Calculate tax for a customer's jurisdiction</li>
+              <li>Pull time entries from Toggl for work order costing</li>
+              <li>Send order confirmation emails via SendGrid</li>
+              <li>Convert currency amounts using live exchange rates</li>
+              <li>Look up product data from vendor catalogs via DynamicCatalogs</li>
+            </ul>
+            <p className="mt-2">Each MCP server is a Connection record in WebClerk — syncable from WCHQ, auditable, and governed by the same RBAC rules as everything else.</p>
+
+            <h4 className="font-bold text-gray-800 dark:text-gray-200 mt-4">6. The Agent Architecture</h4>
+            <p>Each agent has a specific domain. They coordinate through MCP tools and wcapi notes — never by sharing database connections or bypassing the single gate.</p>
+            <pre className="bg-gray-100 dark:bg-gray-900 p-2 rounded text-[10px] overflow-auto mt-1">{`┌─────────────┐    MCP     ┌──────────────┐    MCP     ┌─────────────┐
+│  Claude Code │◄─────────►│    Allie     │◄─────────►│   Alice     │
+│  (dev tools) │           │ (cross-domain│           │ (commerce   │
+│              │           │  memory)     │           │  coaching)  │
+└──────────────┘           └──────────────┘           └──────┬──────┘
+                                                            │ wcapi
+                                                     ┌──────▼──────┐
+                                                     │  WebClerk   │
+                                                     │  Database   │
+                                                     └──────┬──────┘
+                                                            │ sync
+                                                     ┌──────▼──────┐
+                                                     │    WCHQ     │
+                                                     │  (cloud)    │
+                                                     └─────────────┘`}</pre>
+            <p className="mt-2">To add another agent, follow the same pattern. Each gets an MCP server, a facet for memory, and communicates through wcapi.</p>
+          </div>
+        </details>
+      </div>
+      </>)}
 
       {/* ═══ Parades ═══ */}
       {activeTab === 'parades' && (
@@ -1014,6 +970,37 @@ for line in sys.stdin:
           </div>
         </div>
       )}
+
+      {/* ═══ Ask Alice ═══ */}
+      <div className="mt-8 border-t border-gray-200 dark:border-gray-700 pt-4">
+        <div className="flex gap-2">
+          <input type="text" placeholder="Ask Alice anything..."
+            value={askText} onChange={(e) => setAskText(e.target.value)}
+            onKeyDown={async (e) => {
+              if (e.key === 'Enter' && askText.trim()) {
+                try {
+                  await askAlice(askText);
+                  setAskText('');
+                  alert('Question sent to Alice. She will respond in her next review.');
+                } catch { alert('Failed to send question.'); }
+              }
+            }}
+            className="flex-1 px-4 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+          />
+          <button onClick={async () => {
+            if (!askText.trim()) return;
+            try {
+              await askAlice(askText);
+              setAskText('');
+              alert('Question sent to Alice.');
+            } catch { alert('Failed to send.'); }
+          }}
+            className="px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700">
+            Ask
+          </button>
+        </div>
+        <p className="text-[10px] text-gray-400 mt-1">Questions are saved as pending items. Alice reviews and responds during her next coaching cycle.</p>
+      </div>
     </div>
   );
 }

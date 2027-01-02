@@ -36,7 +36,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.mocked(localStorage.getItem).mockReset(); vi.unstubAllGlobals(); });
 
 it('opens a document by its own address', async () => {
-  await open();
+  await open('reference');
   fireEvent.click(await screen.findByText('Cash Application'));
   expect(await screen.findByText('Every dollar gets its own Cash record.')).toBeTruthy();
   expect(h.getRecord).toHaveBeenCalledWith('document', 13);
@@ -65,6 +65,23 @@ it('names and counts the same tabs in the Table of Contents as in the row of tab
   const names = within(contents).getAllByRole('button').map((b) => b.firstElementChild!.textContent);
   for (const name of names) expect(screen.getAllByRole('button').filter((b) => !contents.contains(b) && (b.textContent || '').replace(/ \(.*\)$/, '') === name)).toHaveLength(1);
   expect(within(contents).getByText(new RegExp(`^${names.length} tabs`))).toBeTruthy();
+});
+
+it('shows the reference on its own tab alone; on every other tab only Ask Alice follows what the tab is for', async () => {
+  as('admin');
+  await open();
+  const bar = screen.getByText('Table of Contents').closest('details')!.nextElementSibling as HTMLElement;
+  const reference = () => [screen.queryAllByText('Cash Application').length, screen.queryAllByText('How to Extend Alice').length,
+    screen.queryAllByText(/^MCP Server Integration Guide/).length];
+  for (const tab of within(bar).getAllByRole('button')) {
+    fireEvent.click(tab);
+    const name = tab.textContent!.replace(/ \(.*\)$/, '');
+    if (name === 'Reference') { await screen.findByText('Cash Application'); expect(reference()).toEqual([1, 1, 1]); }
+    else expect([name, reference()]).toEqual([name, [0, 0, 0]]);
+    const after = [...bar.parentElement!.children].slice([...bar.parentElement!.children].indexOf(bar) + 1);
+    expect(after[after.length - 1].querySelector('[placeholder="Ask Alice anything..."]')).not.toBeNull();
+    expect(after[0].querySelector('[placeholder="Ask Alice anything..."]')).toBeNull();
+  }
 });
 
 it('does not offer the guided spotlight or the import form', async () => {
