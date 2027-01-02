@@ -110,7 +110,7 @@ it('does not offer the guided spotlight or the import form', async () => {
   expect(screen.queryByText('Guided Spotlight')).toBeNull();
   cleanup();
   await open('import');
-  expect(screen.getByText('Import pipeline:')).toBeTruthy();
+  expect(screen.getByText('1. Two doors')).toBeTruthy();
   expect(screen.queryByText('Analyze')).toBeNull();
 });
 

@@ -28,6 +28,7 @@ import ValueLabel from '@/components/common/ValueLabel';
 import { priorityColor } from '@/apps/utils/shared/priority';
 import { useWindowManager } from '@/context/WindowManagerContext';
 
+import MapTab from './MapTab';
 import { readQuizSets, type QuizSet } from './quizSets';
 
 const AliceQuiz = React.lazy(() => import('./AliceQuiz'));
@@ -207,7 +208,7 @@ export default function AliceDashboard() {
     { tab: 'health', label: 'Health', desc: 'The system (browser errors, open actions) and the data (phones, addresses, duplicates)' },
     ...(mayEditAgents ? [{ tab: 'llm', label: 'LLM Config', desc: 'Each internal agent: model, endpoint, prompt' }] : []),
     ...(quizSets.length ? [{ tab: 'quiz', label: 'Quiz', desc: 'Commerce knowledge quiz from Alice' }] : []),
-    { tab: 'import', label: 'Import Data', desc: 'File → Alice analysis → mapping → Athena → bundle' },
+    { tab: 'import', label: 'Map', desc: 'The two doors into WebClerk, and how a file becomes a bundle' },
     { tab: 'library', label: 'Documents', desc: 'How to add files, how they are checked, where they are kept' },
     { tab: 'reference', label: 'Reference', desc: 'Documents this installation holds, how to extend Alice, MCP guide' },
     { tab: 'parades', label: 'Parades', desc: 'Review all layouts: panel, form, detail, list, card' },
@@ -687,15 +688,10 @@ export default function AliceDashboard() {
         </div>
       )}
 
-      {/* ═══ Import Data ═══ */}
+      {/* ═══ Map: the two doors, and from a file to a bundle ═══ */}
       {activeTab === 'import' && (
         <div className="space-y-4">
-          {/* ── How it works ── */}
-          <div className="p-3 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800 rounded-lg">
-            <p className="text-xs text-indigo-700 dark:text-indigo-300">
-              <strong>Import pipeline:</strong> Alice examines the data → maps columns using learned lessons → produces a bundle.json outside WC3 → Athena reviews for hidden harms → you sign off → bundle enters WC3 through the Connection sync pipeline. All transformation happens outside WC3. Alice gets smarter with each import via lessons stored on the Connection record.
-            </p>
-          </div>
+          <MapTab />
 
           {/* ── Lessons & instructions ── */}
           <details className="border border-gray-200 dark:border-gray-700 rounded-lg">
