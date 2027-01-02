@@ -84,6 +84,20 @@ it('shows the reference on its own tab alone; on every other tab only Ask Alice 
   }
 });
 
+it('lists every document the installation holds, however many, and says so when some did not come', async () => {
+  const held = Array.from({ length: 1201 }, (_, i) => ({ id: i + 1, name: `Document ${i + 1}` }));
+  const answer = h.getRecords.getMockImplementation()!;
+  let given = held;
+  h.getRecords.mockImplementation(async (model: string, params: any) => (model === 'document' && !params.target_model
+    ? { results: given.slice(params.offset, params.offset + params.limit), total: held.length } : answer(model, params)));
+  await open('reference');
+  expect(await screen.findByText('Document 1201')).toBeTruthy();
+  cleanup();
+  given = held.slice(0, 200);
+  await open('reference');
+  expect(await screen.findByText(/The documents were not loaded: read 200 of the list's 1201/)).toBeTruthy();
+});
+
 it('does not offer the guided spotlight or the import form', async () => {
   await open('training');
   expect(screen.queryByText('Guided Spotlight')).toBeNull();

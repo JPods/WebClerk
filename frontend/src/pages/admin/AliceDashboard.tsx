@@ -8,6 +8,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useState, Suspense } from 'react';
 import { getRecord, getRecords, mayEditRecord, saveRecord, createRecord } from '@/api/wcapi';
+import { everyRecord } from '@/api/everyRecord';
 import { createAliceNote } from '@/apps/support/services/aiApi';
 
 /** A question for Alice: an Alice to-do (Action) she reviews in her next coaching cycle; the
@@ -129,8 +130,8 @@ function HeldDocuments() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    getRecords('document', { status: 'published', ordering: 'name', limit: 200 })
-      .then((res: any) => setDocs(res?.results || []))
+    everyRecord('document', { status: 'published', ordering: 'name' })
+      .then(setDocs)
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, []);
 
