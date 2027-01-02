@@ -1,7 +1,7 @@
 /**
- * wcapiCommands: every command /wcapi/ answers, in plain words, for the Map tab of the Alice page.
+ * wcapiCommands: every command /wcapi/ answers, in plain words, for the Doors tab of the Alice page.
  *
- * MapTab.test.tsx reads the server's own list (core/services/verbs.py VERBS) and fails when a command is
+ * DoorsTab.test.tsx reads the server's own list (core/services/verbs.py VERBS) and fails when a command is
  * missing here or is no longer there. Each one's address and the models it is on: manage.py verb_map.
  */
 export const BASICS = [

@@ -1,5 +1,5 @@
 /**
- * MapTab: the Map tab of the Alice page (Bill, 2027-01-02): the two doors into WebClerk, and how a file
+ * DoorsTab: the Doors tab of the Alice page (Bill, 2027-01-02): the two doors into WebClerk, and how a file
  * becomes a bundle. Say only what the code does. Every link opens in its own browser window.
  */
 import { useEffect, useState } from 'react';
@@ -61,7 +61,7 @@ function Connections() {
   );
 }
 
-export default function MapTab() {
+export default function DoorsTab() {
   return (
     <div className="space-y-6 text-xs text-gray-600 dark:text-gray-400">
       <section className={BOX}>
@@ -83,6 +83,11 @@ export default function MapTab() {
           </details>
         ))}
         <p><Out to={`${READMES}architecture-03-wcapi-gateway`}>The wcapi guide</Out></p>
+        <p><strong>Example: Contact Paste.</strong> Paste names from an email or a spreadsheet. Your browser sorts them into columns, you correct them, and each person is saved through wcapi with their phones and address.</p>
+        <p className="flex flex-wrap gap-4">
+          <Out to="/tools/contact_paste.html">Contact Paste</Out>
+          <Out to="https://vimeo.com/1223438506">Video: adding contacts (3 minutes)</Out>
+        </p>
 
         <h4 className={DOOR}>Door 2: Connection and Bundle, many records at once</h4>
         <p>A <strong>Connection</strong> names an outside party and what it may do here. A <strong>Bundle</strong> is one delivery of records. This installation's Connections:</p>
@@ -103,6 +108,7 @@ export default function MapTab() {
         <p>A bundle can bring in: {IMPORTABLE.join(', ')}.</p>
 
         <h4 className={DOOR}>Example: contacts</h4>
+        <p>For a long list. For a few people, use Contact Paste (door 1).</p>
         <p>Put one person on each row, split the name, remove duplicates, and give each new person a uuid. To update someone already here, use the uuid they have here.</p>
         <pre className="bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded p-3 overflow-x-auto">{CONTACT_BUNDLE}</pre>
         <p className="flex flex-wrap gap-4">

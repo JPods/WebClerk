@@ -26,6 +26,7 @@ import re
 #: '/static/' only when Django itself serves static files (DEBUG).
 DOORS = (
     '/wcapi/',                       # the API: models, commands, sign-in, Connections' receive
+    '/tools/contact_paste.html',
     '/tools/journal_formatter.html',
     '/media/company/logos/',         # the company's own logos, nothing else under media
 )
@@ -38,6 +39,7 @@ WIRED_VIEWS = (
 #: Plain Django views, each looked at on 2026-12-02 (2026-11-29 for the first ten).
 FUNCTION_DOORS = (
     'media/company/logos/<str:name>',
+    'tools/contact_paste.html',      # a fixed page with no data in it; looked at 2027-01-02
     'tools/journal_formatter.html',
     'wcapi/_settings_health/',
     'wcapi/get/bundle_<str:name>.json',

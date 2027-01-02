@@ -28,7 +28,7 @@ import ValueLabel from '@/components/common/ValueLabel';
 import { priorityColor } from '@/apps/utils/shared/priority';
 import { useWindowManager } from '@/context/WindowManagerContext';
 
-import MapTab from './MapTab';
+import DoorsTab from './DoorsTab';
 import { readQuizSets, type QuizSet } from './quizSets';
 
 const AliceQuiz = React.lazy(() => import('./AliceQuiz'));
@@ -88,6 +88,7 @@ const FLOWCHARTS = [
     { name: 'Data Sync', file: 'wc3-sync', desc: 'Connection model: bundles, field maps, conflict resolution' },
   ]},
 ];
+const BIG_PICTURE = '/images/training/customer-centered-organization.jpg';
 const FLOWCHART_COUNT = FLOWCHARTS.reduce((n, section) => n + section.charts.length, 0);
 
 /** One Document of this installation; its text is fetched when it is opened. */
@@ -199,20 +200,21 @@ export default function AliceDashboard() {
   const llmConfig = aiAgents[aiIndex]?.config || null;
   const setLlmConfig = (config: any) =>
     setAiAgents((list) => list.map((a, i) => (i === aiIndex ? { ...a, config } : a)));
-  // The one list of tabs: the Table of Contents and the row of tabs are both drawn from it. One with `to` opens that page.
+  // The one list of tabs: the Table of Contents and the row of tabs are both drawn from it,
+  // in alphabetical order (Bill, 2027-01-02). One with `to` opens that page.
   const tabs: { tab: string; label: string; desc: string; to?: string }[] = [
     { tab: 'coaching', label: 'Coaching Tips', desc: 'Alice coaching tips per model' },
-    { tab: 'actions', label: 'My Actions', desc: 'Open actions assigned to you' },
+    { tab: 'actions', label: 'Basics', desc: 'Open actions assigned to you' },
     { tab: 'training', label: 'Flow', desc: `${FLOWCHART_COUNT} flowcharts + training documents` },
     { tab: 'flight-simulator', label: 'Flight Simulator', desc: 'Practice real transactions, step by step', to: '/flight-simulator' },
     { tab: 'health', label: 'Health', desc: 'The system (browser errors, open actions) and the data (phones, addresses, duplicates)' },
     ...(mayEditAgents ? [{ tab: 'llm', label: 'LLM Config', desc: 'Each internal agent: model, endpoint, prompt' }] : []),
     ...(quizSets.length ? [{ tab: 'quiz', label: 'Quiz', desc: 'Commerce knowledge quiz from Alice' }] : []),
-    { tab: 'import', label: 'Map', desc: 'The two doors into WebClerk, and how a file becomes a bundle' },
+    { tab: 'import', label: 'Doors', desc: 'The two doors into WebClerk, and how a file becomes a bundle' },
     { tab: 'library', label: 'Documents', desc: 'How to add files, how they are checked, where they are kept' },
     { tab: 'reference', label: 'Reference', desc: 'Documents this installation holds, how to extend Alice, MCP guide' },
     { tab: 'parades', label: 'Parades', desc: 'Review all layouts: panel, form, detail, list, card' },
-  ];
+  ].sort((a, b) => a.label.localeCompare(b.label));
   const activeTab = tabs.some((t) => t.tab === chosenTab && !t.to) ? chosenTab : 'coaching';     // an address may name a tab not offered
 
   // Load data
@@ -404,6 +406,12 @@ export default function AliceDashboard() {
               <span className="ml-2 text-xs text-indigo-500">{FLOWCHART_COUNT} charts — WC3/R25 complete system</span>
             </summary>
             <div className="p-4 border-t border-indigo-200 dark:border-indigo-800">
+              {/* The whole picture first (Bill, 2027-01-02). In public/images, so every install serves its own copy. */}
+              <a href={BIG_PICTURE} target="_blank" rel="noopener noreferrer" className="block mb-4 text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium">
+                The customer-centered organization ↗
+                <img src={BIG_PICTURE} alt="How WebClerk fits together: the customers' cloud of options, then proposals, orders, invoices and payments; projects in the middle; requisitions, purchases, receipts and items; then the ledgers and accounting"
+                     width={1760} height={1432} className="mt-1 w-full max-w-4xl h-auto rounded border border-gray-200 dark:border-gray-700" />
+              </a>
               {FLOWCHARTS.map((section) => (
                 <div key={section.title} className="mb-3">
                   <h4 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">{section.title}</h4>
@@ -691,7 +699,7 @@ export default function AliceDashboard() {
       {/* ═══ Map: the two doors, and from a file to a bundle ═══ */}
       {activeTab === 'import' && (
         <div className="space-y-4">
-          <MapTab />
+          <DoorsTab />
 
           {/* ── Lessons & instructions ── */}
           <details className="border border-gray-200 dark:border-gray-700 rounded-lg">

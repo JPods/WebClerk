@@ -1,11 +1,11 @@
-/** The Map tab of the Alice page: what it lists is what the server has. */
+/** The Doors tab of the Alice page: what it lists is what the server has. */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ everyRecord: vi.fn() }));
 vi.mock('@/api/everyRecord', () => ({ everyRecord: h.everyRecord }));
-import MapTab from './MapTab';
+import DoorsTab from './DoorsTab';
 import { BASICS, COMMAND_GROUPS, IMPORTABLE } from './wcapiCommands';
 
 const backend = (path: string) => readFileSync(resolve(__dirname, '../../../../backend/apps', path), 'utf8');
@@ -31,15 +31,16 @@ it('names the models a bundle may bring in, as the importer does', () => {
 });
 
 it('shows staged and active Connections, and opens every link in its own window', async () => {
-  render(<MapTab />);
+  render(<DoorsTab />);
   expect((await screen.findByRole('link', { name: /^UPS/ })).getAttribute('href')).toBe('/db/connection?id=65');
   expect(screen.getByText(/^Staged/).parentElement?.textContent).toContain('UPS');
   expect(screen.getByText('Active').parentElement?.textContent).toContain('WC_HQ Upstream');
+  expect(screen.getByRole('link', { name: /^Contact Paste/ }).getAttribute('href')).toBe('/tools/contact_paste.html');
   for (const link of screen.getAllByRole('link')) expect(link.getAttribute('target')).toBe('_blank');
 });
 
 it('says so when the Connections cannot be read', async () => {
   h.everyRecord.mockRejectedValue(new Error('403'));
-  render(<MapTab />);
+  render(<DoorsTab />);
   expect(await screen.findByText('The Connections were not loaded: 403')).toBeTruthy();
 });

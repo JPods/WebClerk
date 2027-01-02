@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Contact Paste — WebClerk</title>
+<style>
+  :root { --bg: #1a1a2e; --surface: #16213e; --border: #33415c; --accent: #e94560; --text: #eee; --muted: #aaa;
+          --chip: #1a6b3c; --guess: #6b5a1a; --warn: #ffb74d; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; background: var(--bg);
+         color: var(--text); min-height: 100vh; padding: 1rem; font-size: 0.9rem; }
+  h1 { font-size: 1.3rem; }
+  p { margin: 0.4rem 0; color: var(--muted); }
+  a { color: #8ab4f8; }
+  textarea { width: 100%; height: 9rem; background: var(--surface); color: var(--text); border: 1px solid var(--border);
+             border-radius: 4px; padding: 0.5rem; font-family: 'SF Mono', Consolas, monospace; font-size: 0.85rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.6rem 0; }
+  button { background: var(--accent); color: #fff; border: 0; padding: 0.4rem 1rem; border-radius: 4px; cursor: pointer; font-size: 0.85rem; }
+  button.plain { background: var(--border); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  #status { color: var(--warn); }
+  #grid { overflow-x: auto; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid var(--border); padding: 0.25rem; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.8rem; }
+  td.field { min-width: 6rem; height: 2rem; }
+  td.over { outline: 2px solid var(--accent); }
+  .chip { display: inline-block; background: var(--chip); border-radius: 3px; padding: 0.15rem 0.4rem; margin: 0.1rem; cursor: grab; }
+  .chip.guess { background: var(--guess); }
+  td input { width: 100%; min-width: 7rem; background: var(--surface); color: var(--text); border: 1px solid var(--accent); font-size: 0.85rem; padding: 0.15rem; }
+  .note { color: var(--warn); font-size: 0.8rem; }
+  .saved { color: #7ddc9b; }
+</style>
+</head>
+<body>
+<h1>Contact Paste</h1>
+<p>Paste, check, correct, then save. Your text is sorted here in your browser. Nothing is sent until you look for matches or save.</p>
+<textarea id="paste" aria-label="Text to sort" placeholder="One person per line, people separated by blank lines, or rows copied from a spreadsheet with its heading row."></textarea>
+<div class="bar">
+  <button id="sort">Sort</button>
+  <button id="clear" class="plain">Clear</button>
+  <span id="status" role="status"></span>
+</div>
+<div id="results" hidden>
+  <p>Check that each row is one person. Drag a piece to the right column, or double-click a cell to type. Yellow is a guess. What stays under "left over" is not saved.</p>
+  <div id="grid"></div>
+  <div class="bar">
+    <button id="save">Save to WebClerk</button>
+  </div>
+  <p>Save uses your own sign-in and your role's permissions: the contact, then its phones and address.</p>
+</div>
+
+<script>
+// Everything is sorted in this page: the server reads no pasted text (WebClerk parses no file). Text from the paste or
+// from the server is only ever set as textContent or a value, never as HTML.
+const COLUMNS = [
+  ['name_prefix', 'prefix'], ['name_first', 'first'], ['name_last', 'last'], ['name_suffix', 'suffix'], ['title', 'title'],
+  ['company', 'company'], ['department', 'dept'], ['email', 'email'], ['phone', 'phone'], ['phone2', 'phone2'],
+  ['address1', 'address'], ['address2', 'addr2'], ['city', 'city'], ['state', 'st'], ['zip', 'zip'], ['country', 'country']];
+const CONTACT = ['name_prefix', 'name_first', 'name_last', 'name_suffix', 'title', 'company', 'department', 'email'];
+const ADDRESS = ['address1', 'address2', 'city', 'state', 'zip', 'country'];
+const words = (s) => new Set(s.split(' '));
+const STATES = words('al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc');
+const STREETS = words('st street ave avenue blvd boulevard dr drive rd road ln lane way ct court pl place cir circle pkwy parkway ter terrace hwy highway');
+const PREFIXES = words('mr mrs ms dr miss prof rev');
+const SUFFIXES = words('jr sr ii iii iv esq phd md dds dvm');
+const PARTICLES = words('van von der den de la del di da du le st');
+const COMPANIES = words('inc llc ltd corp corporation company co lp plc gmbh pllc llp foundation association assoc group partners holdings enterprises services');
+const TITLES = words('ceo cfo cto coo cio cmo president vp director manager supervisor coordinator engineer developer designer analyst architect consultant specialist associate assistant administrator executive officer founder owner principal chairman chairwoman secretary treasurer buyer');
+const DEPARTMENTS = new Set(['sales', 'marketing', 'engineering', 'finance', 'accounting', 'human resources', 'it', 'operations',
+  'legal', 'purchasing', 'procurement', 'logistics', 'shipping', 'customer service', 'support', 'research']);
+const LABELS = { phone: 'phone', ph: 'phone', tel: 'phone', telephone: 'phone', cell: 'phone', mobile: 'phone', work: 'phone', home: 'phone',
+  office: 'phone', direct: 'phone', email: 'email', 'e-mail': 'email', address: 'address1', addr: 'address1', company: 'company',
+  title: 'title', dept: 'department', department: 'department', name: 'name' };
+const SHORT = { o: 'phone', m: 'phone', c: 'phone', t: 'phone', p: 'phone', d: 'phone', e: 'email' };      // only before a phone or an email
+const HEADINGS = { ...LABELS, prefix: 'name_prefix', first: 'name_first', 'first name': 'name_first', firstname: 'name_first', 'given name': 'name_first',
+  last: 'name_last', 'last name': 'name_last', lastname: 'name_last', surname: 'name_last', 'family name': 'name_last', suffix: 'name_suffix',
+  'full name': 'name', 'display name': 'name', 'job title': 'title', organization: 'company', 'company name': 'company',
+  'email address': 'email', 'e-mail address': 'email', 'phone number': 'phone', 'mobile phone': 'phone', 'cell phone': 'phone',
+  'mobile number': 'phone', phone2: 'phone2', 'phone 2': 'phone2', address1: 'address1', 'address 1': 'address1', street: 'address1',
+  'street address': 'address1', address2: 'address2', 'address 2': 'address2', 'street 2': 'address2', city: 'city', state: 'state',
+  st: 'state', province: 'state', zip: 'zip', 'zip code': 'zip', 'postal code': 'zip', postcode: 'zip', country: 'country', 'country/region': 'country' };
+const PROVINCES = words('ab bc mb nb nl ns nt nu on pe qc sk yt');
+const MAIL = "[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}";
+const EMAIL = new RegExp(`^${MAIL}$`);
+const PHONE = /^(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}(?:\s*(?:x|ext\.?)\s*\d+)?$/i;
+const ZIP = /^\d{5}(?:-\d{4})?$/;
+const POSTCODE = /^(?:[A-Z]\d[A-Z]\s?\d[A-Z]\d|[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2})$/;                    // Canada, United Kingdom
+const PLACE = /^(?:(.+?),?\s+)?([A-Z]{2})\s+(\d{5}(?:-\d{4})?|[A-Z]\d[A-Z]\s?\d[A-Z]\d)$/;                // City, ST ZIP
+const bare = (w) => w.toLowerCase().replace(/[.,]/g, '');
+const isPhone = (t) => PHONE.test(t) || (/^\+[\d\s().-]+$/.test(t) && /^\d{7,15}$/.test(t.replace(/\D/g, '')));
+const isPlace = (t) => { const m = t.match(PLACE); return m && (STATES.has(m[2].toLowerCase()) || PROVINCES.has(m[2].toLowerCase())) ? m : null; };
+/** Country names, as the browser knows them, to the two letters WebClerk keeps. */
+const COUNTRIES = new Map([['usa', 'US'], ['u.s.a.', 'US'], ['u.s.', 'US'], ['uk', 'GB'], ['england', 'GB'], ['scotland', 'GB'], ['wales', 'GB']]);
+{
+  const named = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  for (const a of letters) for (const b of letters) {
+    const name = named.of(a + b);
+    if (name && !COUNTRIES.has(name.toLowerCase())) COUNTRIES.set(name.toLowerCase(), a + b);
+  }
+}
+
+/** A person's name in parts, or null. "Lee, Ann" is last, first. */
+function splitName(text) {
+  const turned = text.match(/^([^,]+),\s*([^,]+)$/);
+  if (turned && !SUFFIXES.has(bare(turned[2]))) {
+    if (/[\d@]/.test(text) || COMPANIES.has(bare(turned[2]))) return null;
+    return { name_first: turned[2].trim(), name_last: turned[1].trim() };
+  }
+  const parts = text.replace(/,/g, ' ').split(/\s+/).filter(Boolean);
+  const out = {};
+  if (parts.length > 1 && PREFIXES.has(bare(parts[0]))) out.name_prefix = parts.shift();
+  if (parts.length > 1 && SUFFIXES.has(bare(parts[parts.length - 1]))) out.name_suffix = parts.pop();
+  if (parts.length < 2 || parts.length > 5 || parts.some((w) => /[\d@:]/.test(w))) return null;
+  let at = parts.length - 1;
+  while (at > 1 && PARTICLES.has(bare(parts[at - 1]))) at -= 1;
+  return { ...out, name_first: parts.slice(0, at).join(' '), name_last: parts.slice(at).join(' ') };
+}
+
+/** [field, sure] for one piece of text, or null. `has` says which fields the row already holds. */
+function classify(text, has) {
+  const low = text.toLowerCase(), all = text.split(/\s+/), last = bare(all[all.length - 1]);
+  if (EMAIL.test(text)) return ['email', true];
+  if (isPhone(text)) return ['phone', true];
+  if (ZIP.test(text) || POSTCODE.test(text)) return ['zip', true];
+  if (/^[A-Z]{2}$/.test(text) && STATES.has(low)) return ['state', true];
+  if (PREFIXES.has(bare(text))) return ['name_prefix', true];
+  if (SUFFIXES.has(bare(text))) return ['name_suffix', true];
+  if (/^(suite|ste|apt|unit)\b/i.test(text) || /^#\s*\d/.test(text)) return ['address2', true];
+  if (/^\d/.test(text) && all.length > 1) return ['address1', all.some((w) => STREETS.has(bare(w)))];
+  if (/^p\.?\s?o\.?\s+box\b/i.test(text)) return ['address1', true];
+  if (/^(usa|us|united states|uk|united kingdom)$/i.test(text) || ((has.address1 || has.zip) && COUNTRIES.has(low))) return ['country', true];
+  if (all.length > 1 && COMPANIES.has(last)) return ['company', true];
+  if (DEPARTMENTS.has(low)) return ['department', true];
+  if (all.length < 6 && all.some((w) => TITLES.has(bare(w)))) return ['title', all.length < 4];
+  if (has.address1 && !has.city && /^[A-Za-z .'-]+$/.test(text)) return ['city', false];
+  return null;
+}
+
+/** Put a value in the row, or under "left over" when its column is taken; `named` is its heading there. */
+function place(row, field, text, sure, named) {
+  if (field === 'name') {
+    const name = splitName(text);
+    if (!name) field = 'name_first';
+    else { Object.entries(name).forEach(([f, v]) => place(row, f, v, sure, named)); return; }
+  }
+  if (field === 'phone' && row.cells.phone) field = 'phone2';
+  if (field === 'country') text = COUNTRIES.get(text.toLowerCase()) || text;
+  if (field === 'email') text = text.toLowerCase();
+  if (!field || row.cells[field]) row.left.push(named ? `${named}: ${text}` : text);
+  else row.cells[field] = { text, sure };
+}
+
+const newRow = () => ({ cells: {}, left: [] });
+
+function readPiece(row, piece) {
+  const said = piece.match(/^([A-Za-z-]+)\s*:\s*(.+)$/);
+  if (said) {
+    const word = said[1].toLowerCase(), value = said[2].trim();
+    const short = SHORT[word] && (SHORT[word] === 'email' ? EMAIL.test(value) : isPhone(value)) ? SHORT[word] : undefined;
+    return place(row, LABELS[word] || short, LABELS[word] || short ? value : piece, true);
+  }
+  const at = isPlace(piece);
+  if (at) {
+    if (at[1]) place(row, 'city', at[1], true);
+    place(row, 'state', at[2], true);
+    return place(row, 'zip', at[3], true);
+  }
+  const abroad = row.cells.address1 && piece.match(/^(\d{4,5})\s+([^\d]+)$/);                            // 10115 Berlin
+  if (abroad) { place(row, 'zip', abroad[1], false); return place(row, 'city', abroad[2], false); }
+  const found = classify(piece, row.cells);
+  if (found) return place(row, found[0], piece, found[1]);
+  if (!row.cells.name_first && !row.cells.name_last && splitName(piece)) return place(row, 'name', piece, false);
+  if (!row.cells.company && row.cells.name_last && !/\d/.test(piece)) return place(row, 'company', piece, false);
+  return place(row, null, piece);
+}
+
+/** The whole text as a table: a quoted cell may hold the mark or a line break. */
+function cellsOf(text, mark) {
+  const table = [[]]; let cell = '', quoted = false;
+  const keep = () => { table[table.length - 1].push(cell.replace(/\s*\n\s*/g, ', ').trim()); cell = ''; };
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (text[i + 1] === '"') { cell += '"'; i += 1; }
+      else quoted = false;
+    } else if (c === '"' && !cell.trim()) { quoted = true; cell = ''; }
+    else if (c === mark) keep();
+    else if (c === '\n') { keep(); table.push([]); }
+    else cell += c;
+  }
+  keep();
+  return table.filter((r) => r.some(Boolean));
+}
+
+function headingOf(text) {
+  const h = text.toLowerCase().replace(/[_:]/g, ' ').replace(/\s+/g, ' ').trim();
+  return HEADINGS[h] || HEADINGS[h.replace(/^(business|work|home|primary|mailing|main)\s+/, '')];
+}
+
+/** Rows under a heading line of at least two columns we know, or null. An unknown column goes to "left over", named. */
+function readTable(text) {
+  for (const mark of ['\t', ',', ';', '|']) {
+    const [heads, ...lines] = cellsOf(text, mark);
+    const fields = heads.map(headingOf);
+    if (!lines.length || fields.filter(Boolean).length < 2) continue;
+    return lines.map((cells) => {
+      const row = newRow();
+      cells.forEach((value, i) => { if (value) place(row, fields[i], value, true, heads[i]); });
+      return row;
+    });
+  }
+  return null;
+}
+
+/** One line in pieces. A quoted piece keeps its commas; "City, ST ZIP" and a name given in two parts are put together. */
+function piecesOf(line) {
+  const pieces = line.replace(/"([^"]*)"/g, (_, q) => q.replace(/,/g, '\u0001')).split(/[|\t,;•]/)
+    .map((p) => p.replace(/\u0001/g, ',').trim()).filter(Boolean);
+  for (let i = 0; i < pieces.length - 1; i += 1) {
+    if (isPlace(pieces[i + 1]) && !isPlace(pieces[i + 1])[1] && /^[A-Za-z .'-]+$/.test(pieces[i])) pieces.splice(i, 2, `${pieces[i]}, ${pieces[i + 1]}`);
+  }
+  const word = (p) => p && /^[^\s\d@:,]+$/.test(p) && !classify(p, {});
+  if (word(pieces[0]) && word(pieces[1])) {                 // "Lee, Ann" is last, first; "Ann,Lee" and two columns are first, last
+    const turned = /^\s*[^\s,]+,\s/.test(line);
+    pieces.splice(0, 2, turned ? `${pieces[0]}, ${pieces[1]}` : `${pieces[1]}, ${pieces[0]}`);
+  }
+  return pieces;
+}
+
+const isName = (piece) => !classify(piece, {}) && !isPlace(piece) && !!splitName(piece);
+const reaches = (pieces) => pieces.some((p) => EMAIL.test(p) || isPhone(p));
+
+/** One block of lines (no blank line in it) as people, each a list of lines in pieces. */
+function peopleIn(lines) {
+  if (lines.length > 1 && (lines.every((l) => isName(l[0]) && (l.length > 1 || l[0].includes(','))) || lines.every((l) => l.some((p) => EMAIL.test(p))))) {
+    return lines.map((l) => [l]);                           // one person per line
+  }
+  const people = [[]]; let named = false, reached = false;
+  lines.forEach((line, i) => {
+    const name = isName(line[0]);
+    if (name && named && reached && lines.slice(i).some(reaches)) { people.push([]); reached = false; }
+    named = named || name;
+    reached = reached || reaches(line);
+    people[people.length - 1].push(line);
+  });
+  return people;
+}
+
+function sortText(text) {
+  const clean = text.replace(/\r\n?/g, '\n');
+  if (!clean.trim()) return [];
+  const table = readTable(clean.replace(/^\s*\n/, ''));
+  if (table) return table;
+  const apart = clean
+    .replace(new RegExp(`(?:"([^"\\n]*)"|([^<>;,"\\n]*?))[ \\t]*<(${MAIL})>([ \\t]*[;,][ \\t]*)?`, 'g'),       // Ann Lee <ann@x.com>; ...
+      (_, quoted, name, mail, more) => `${quoted ? `"${quoted}"` : name}\t${mail}${more ? '\n' : ''}`)
+    .replace(new RegExp(`([^:\\s,;|])[ \\t]+(${MAIL})(?=\\s|$)`, 'g'), '$1\t$2');
+  const people = [];
+  for (const block of apart.split(/\n[ \t]*\n/)) {
+    const lines = block.split('\n').map(piecesOf).filter((l) => l.length);
+    if (!lines.length) continue;
+    const found = peopleIn(lines);
+    const before = people[people.length - 1];
+    // A block with no name of its own goes on with the person above, unless both have an email or a phone.
+    const own = lines.some((l) => l.some((p) => isName(p) || /^name\s*:/i.test(p)));
+    if (before && !own && found.length === 1 && !(before.some(reaches) && lines.some(reaches))) before.push(...found[0]);
+    else people.push(...found);
+  }
+  return people.map((lines) => {
+    const row = newRow();
+    lines.forEach((pieces) => pieces.forEach((p) => readPiece(row, p)));
+    return row;
+  });
+}
+
+const valueOf = (row, field) => (row.cells[field] ? row.cells[field].text : '');
+const pick = (row, fields) => Object.fromEntries(fields.filter((f) => valueOf(row, f)).map((f) => [f, valueOf(row, f)]));
+
+/** Rows of this paste that look like the same person: same email, or same first and last name. */
+function repeats(rows) {
+  const seen = new Map();
+  return rows.map((row, i) => {
+    const keys = [valueOf(row, 'email').toLowerCase()];
+    if (valueOf(row, 'name_last')) keys.push(`${valueOf(row, 'name_first')} ${valueOf(row, 'name_last')}`.toLowerCase());
+    const before = keys.filter(Boolean).map((k) => seen.get(k)).find((n) => n !== undefined);
+    keys.filter(Boolean).forEach((k) => { if (!seen.has(k)) seen.set(k, i); });
+    return before;
+  });
+}
+
+// ── WebClerk, through wcapi, as the person signed in to this browser ──
+let token = null;
+async function signIn() {
+  const r = await fetch('/wcapi/token_refresh/', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok || !body.data || !body.data.access) throw new Error('You are not signed in. Sign in to WebClerk in this browser, then try again.');
+  token = body.data.access;
+}
+/** A save is signed as the app signs it (frontend/src/utils/athenaToken.ts), over the exact text sent. */
+async function signature(text) {
+  const key = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).athena_key;
+  if (!key || !crypto.subtle) return {};
+  const bytes = (t) => new TextEncoder().encode(t);
+  const sign = await crypto.subtle.importKey('raw', bytes(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const made = new Uint8Array(await crypto.subtle.sign('HMAC', sign, bytes(text)));
+  return { 'X-Athena-Validated': Array.from(made, (b) => b.toString(16).padStart(2, '0')).join('') };
+}
+async function call(method, path, body) {
+  const text = body ? JSON.stringify(body) : undefined;
+  for (let again = 0; ; again += 1) {
+    if (!token) await signIn();
+    const r = await fetch(path, { method, credentials: 'same-origin', body: text,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(text ? await signature(text) : {}) } });
+    if (r.status === 401 && !again) { token = null; continue; }
+    const said = await r.json().catch(() => ({}));
+    if (!r.ok || said.status !== 'success') throw new Error(said.message || `WebClerk answered ${r.status}`);
+    return said.data;
+  }
+}
+/** A record is made empty, then saved with its values. Its id is kept on the row, so a second try never makes another.
+ *  What the server says it did not save, or changed, is kept to be shown. */
+async function store(row, slot, model, values) {
+  let at = row.made && row.made[slot];
+  if (at && at.done) return at.id;
+  if (!at) {
+    at = { id: (await call('POST', `/wcapi/${model}/`, {})).id };
+    row.made = { ...row.made, [slot]: at };
+  }
+  const said = await call('PUT', `/wcapi/${model}/${at.id}/`, values);
+  row.notes = [...(row.notes || []), ...[].concat((said && said.messages) || []).map((m) => (typeof m === 'string' ? m : m.message || JSON.stringify(m)))];
+  at.done = true;
+  return at.id;
+}
+/** Contacts here with this email (`same: 'email'`: no two contacts share one), else with this name. */
+async function findHere(row) {
+  const own = row.made && row.made.contact ? row.made.contact.id : null;
+  const ask = async (query) => ((await call('GET', `/wcapi/contact/?${new URLSearchParams({ ...query, limit: 5 })}`)).results || []).filter((c) => c.id !== own);
+  if (valueOf(row, 'email')) {
+    const found = await ask({ email__iexact: valueOf(row, 'email') });
+    if (found.length) return { same: 'email', found };
+  }
+  if (!valueOf(row, 'name_first') || !valueOf(row, 'name_last')) return { found: [] };
+  return { same: 'name', found: await ask({ name_first__iexact: valueOf(row, 'name_first'), name_last__iexact: valueOf(row, 'name_last') }) };
+}
+async function saveRow(row) {
+  const contact = pick(row, CONTACT);
+  if (!contact.name_first && !contact.name_last && !contact.company && !contact.email) throw new Error('No name, company or email to save.');
+  if (valueOf(row, 'country') && !/^[A-Za-z]{2}$/.test(valueOf(row, 'country'))) throw new Error('Not saved: country takes two letters, such as US or CA.');
+  if (!(row.made && row.made.contact && row.made.contact.done)) {
+    const { same, found } = await findHere(row);
+    if (found.length && (same === 'email' || !row.anyway)) {
+      Object.assign(row, { here: found, same });
+      throw new Error(same === 'email' ? 'Not saved: someone here already has this email. To add another person, change or clear the email.'
+        : 'Not saved: this person may already be here.');
+    }
+  }
+  const id = await store(row, 'contact', 'contact', contact).catch((err) => {
+    throw /integrity/i.test(err.message) ? new Error('Not saved: another contact probably has this email. Change or clear it, then save again.') : err;
+  });
+  for (const f of ['phone', 'phone2']) if (valueOf(row, f)) await store(row, f, 'phone', { contact_id: id, number: valueOf(row, f) });
+  const address = pick(row, ADDRESS);
+  if (Object.keys(address).length) await store(row, 'address', 'address', { contact_id: id, ...address });
+  row.saved = id;
+}
+
+// ── The page ──
+const $ = (id) => document.getElementById(id);
+let rows = [], held = null, busy = false;
+function el(tag, props, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+}
+/** The row now says something else: what was found for it, and "add as another person", no longer hold. */
+const changed = (row) => Object.assign(row, { here: [], anyway: false, error: '' });
+/** Rows about to go that are partly in WebClerk: the person is asked first. */
+function mayDrop(some) {
+  const part = some.filter((r) => r.made && !r.saved).map((r) => Object.entries(r.made).map(([slot, at]) => `${slot} ${at.id}`).join(', '));
+  return !part.length || window.confirm(`Partly saved: ${part.join('; ')}. Those records stay in WebClerk if you go on. Go on?`);
+}
+/** Move a piece. What was in the target column goes to "left over". */
+function move(from, to) {
+  const source = rows[from.row], target = rows[to.row];
+  if (from.row === to.row && from.field === to.field) return;
+  const text = from.field === null ? source.left.splice(from.at, 1)[0] : valueOf(source, from.field);
+  changed(source); changed(target);
+  if (from.field !== null) delete source.cells[from.field];
+  if (to.field === null) target.left.push(text);
+  else {
+    if (target.cells[to.field]) target.left.push(target.cells[to.field].text);
+    target.cells[to.field] = { text, sure: true };
+  }
+}
+function chip(text, sure, from, locked) {
+  const c = el('span', { className: sure ? 'chip' : 'chip guess', textContent: text, draggable: !locked });
+  c.addEventListener('dragstart', (e) => { held = from; e.dataTransfer.setData('text/plain', text); });
+  return c;
+}
+function dropAt(td, to) {
+  td.addEventListener('dragover', (e) => { e.preventDefault(); td.classList.add('over'); });
+  td.addEventListener('dragleave', () => td.classList.remove('over'));
+  td.addEventListener('drop', (e) => { e.preventDefault(); if (held) { move(held, to); held = null; draw(); } });
+}
+function edit(td, row, field) {
+  const input = el('input', { value: valueOf(row, field) });
+  let over = false;
+  const done = (keep) => {
+    if (over) return;
+    over = true;
+    const text = input.value.trim();
+    if (keep && text !== valueOf(row, field)) changed(row);
+    if (keep && text) row.cells[field] = { text, sure: true };
+    else if (keep) delete row.cells[field];
+    draw();
+  };
+  input.addEventListener('blur', () => done(true));
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+  td.replaceChildren(input);
+  input.focus();
+}
+function noteCell(row, i, twin) {
+  const td = el('td', {});
+  for (const note of row.notes || []) td.append(el('div', { className: 'note', textContent: note }));
+  if (row.saved) {
+    td.append(el('a', { href: `/contact/${row.saved}`, target: '_blank', rel: 'noopener', className: 'saved', textContent: `saved: contact ${row.saved} ↗` }));
+    return td;
+  }
+  if (twin !== undefined) td.append(el('div', { className: 'note', textContent: `same person as row ${twin + 1}?` }));
+  if (row.error) td.append(el('div', { className: 'note', textContent: row.error }));
+  for (const c of row.here || []) {
+    td.append(el('div', {}, el('a', { href: `/contact/${c.id}`, target: '_blank', rel: 'noopener',
+      textContent: `${[c.name_first, c.name_last].filter(Boolean).join(' ') || c.email || c.id} ↗` })));
+  }
+  if ((row.here || []).length && row.same === 'name') {
+    const tick = el('input', { type: 'checkbox', checked: !!row.anyway, disabled: busy });
+    tick.addEventListener('change', () => { row.anyway = tick.checked; });
+    td.append(el('label', {}, tick, ' add as another person'));
+  }
+  const drop = el('button', { className: 'plain', textContent: 'Remove', disabled: busy });
+  drop.addEventListener('click', () => { if (mayDrop([row])) { rows.splice(i, 1); draw(); } });
+  td.append(drop);
+  return td;
+}
+function draw() {
+  const twins = repeats(rows);
+  const head = el('tr', {}, el('th', { textContent: 'row' }), ...COLUMNS.map(([, label]) => el('th', { textContent: label })),
+    el('th', { textContent: 'left over' }), el('th', { textContent: 'result' }));
+  const body = rows.map((row, i) => {
+    const tr = el('tr', {}, el('td', { textContent: i + 1 }));
+    const locked = busy || !!row.made;              // part of it is in WebClerk: only what is not yet saved is corrected here
+    for (const [field] of COLUMNS) {
+      const td = el('td', { className: 'field' });
+      const cell = row.cells[field];
+      if (cell) td.append(chip(cell.text, cell.sure, { row: i, field }, locked));
+      if (!locked || (!busy && !row.saved && !row.made[ADDRESS.includes(field) ? 'address' : CONTACT.includes(field) ? 'contact' : field]?.done)) {
+        td.addEventListener('dblclick', () => edit(td, row, field));
+      }
+      if (!locked) dropAt(td, { row: i, field });
+      tr.append(td);
+    }
+    const left = el('td', { className: 'field' });
+    row.left.forEach((text, at) => left.append(chip(text, false, { row: i, field: null, at }, locked)));
+    if (!locked) dropAt(left, { row: i, field: null });
+    tr.append(left, noteCell(row, i, twins[i]));
+    return tr;
+  });
+  $('grid').replaceChildren(el('table', {}, el('thead', {}, head), el('tbody', {}, ...body)));
+  $('results').hidden = !rows.length;
+}
+$('sort').addEventListener('click', () => {
+  if (!mayDrop(rows)) return;
+  rows = sortText($('paste').value);
+  $('status').textContent = rows.length ? `${rows.length} found. Check every row before saving.` : 'Nothing to sort.';
+  draw();
+});
+$('clear').addEventListener('click', () => { if (!mayDrop(rows)) return; rows = []; $('paste').value = ''; $('status').textContent = ''; draw(); });
+$('save').addEventListener('click', async () => {
+  const wait = (on) => { busy = on; for (const id of ['save', 'sort', 'clear']) $(id).disabled = on; draw(); };
+  wait(true);
+  try {
+    await signIn();
+    for (const row of rows.filter((r) => !r.saved)) {
+      $('status').textContent = `Saving ${rows.indexOf(row) + 1} of ${rows.length}...`;
+      row.error = ''; row.here = [];
+      try { await saveRow(row); } catch (err) { row.error = err.message; }
+    }
+    const saved = rows.filter((r) => r.saved).length;
+    $('status').textContent = `${saved} saved` + (saved < rows.length ? `, ${rows.length - saved} not saved: see the result column.` : '.');
+  } catch (err) { $('status').textContent = err.message; }
+  wait(false);
+});
+</script>
+</body>
+</html>

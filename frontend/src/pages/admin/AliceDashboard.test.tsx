@@ -62,6 +62,7 @@ it('names the same tabs in the Table of Contents as in the row of tabs', async (
   await open();
   const contents = screen.getByText('Table of Contents').closest('details')!;
   const names = within(contents).getAllByRole('button').map((b) => b.firstElementChild!.textContent);
+  expect(names).toEqual([...names].sort());
   for (const name of names) expect(screen.getAllByRole('button').filter((b) => !contents.contains(b) && b.textContent === name)).toHaveLength(1);
   const pages = within(contents).getAllByRole('link');
   expect(within(contents).getByText(new RegExp(`^${names.length + pages.length} tabs`))).toBeTruthy();
@@ -105,6 +106,15 @@ it('lists every document the installation holds, however many, and says so when 
   expect(await screen.findByText(/The documents were not loaded: read 200 of the list's 1201/)).toBeTruthy();
 });
 
+it('shows the whole picture above the flowcharts, from a file this install carries', async () => {
+  await open('training');
+  const picture = screen.getByRole('img', { name: /^How WebClerk fits together/ });
+  const src = picture.getAttribute('src')!;
+  expect(existsSync(resolve(__dirname, '../../../public', `.${src}`))).toBe(true);
+  expect(picture.closest('a')?.getAttribute('href')).toBe(src);
+  expect(picture.compareDocumentPosition(screen.getByText('Master Commerce Flow')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 it('does not offer the guided spotlight or the import form', async () => {
   await open('training');
   expect(screen.queryByText('Guided Spotlight')).toBeNull();
@@ -124,7 +134,7 @@ it('asks the server for this person\'s open Actions, and counts all of them, not
   expect(asked).toMatchObject({ assigned_to__contains: '[{"id":1}]', exclude__status__in: 'complete,canceled' });
   expect(asked).not.toHaveProperty('kanban_column');
   expect(screen.getByText('The first 1 of 31, highest priority first.')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'My Actions' })).toBeTruthy();     // the tabs carry no counts (Bill, 2027-01-02)
+  expect(screen.getByRole('button', { name: 'Basics' })).toBeTruthy();     // the tabs carry no counts (Bill, 2027-01-02)
 });
 
 describe('the Documents tab', () => {

@@ -45,6 +45,11 @@ urlpatterns = [
         open(os.path.join(settings.BASE_DIR, 'tools', 'journal_formatter.html'), 'rb'),
         content_type='text/html',
     )), name='journal-formatter'),
+    # Contact Paste (Bill, 2027-01-02): sorts pasted text in the browser, saves through wcapi as the person signed in.
+    path('tools/contact_paste.html', rate_limited('public_file')(lambda r: FileResponse(
+        open(os.path.join(settings.BASE_DIR, 'tools', 'contact_paste.html'), 'rb'),
+        content_type='text/html',
+    )), name='contact-paste'),
 
     # Django admin: only when the owner has switched it on (settings.ADMIN_ENABLED).
     *([path('admin/', admin.site.urls)] if settings.ADMIN_ENABLED else []),
