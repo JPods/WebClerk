@@ -15,7 +15,7 @@ vi.mock('react-redux', async (real) => ({ ...(await real<object>()), useDispatch
 import AppSidebar from './AppSidebar';
 
 const REP_MENU = ['Dashboard', 'Products', 'Transactions', 'Orgs', 'Kanban', 'Gantt'];
-const STAFF_ONLY = ['Administration', 'databrowser', 'JSON', 'Inventory Adjustment', 'My Week'];
+const STAFF_ONLY = ['Admin', 'databrowser', 'JSON', 'Inventory Adjustment', 'My Week'];
 beforeEach(() => { localStorage.clear(); });
 afterEach(cleanup);
 

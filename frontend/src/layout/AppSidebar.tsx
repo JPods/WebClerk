@@ -150,7 +150,7 @@ const DISPLAY_NAMES: Record<string, string> = {
   support: "Support",
   operations: "Operations",
   agenda: "Agenda",
-  administration: "Administration",
+  administration: "Admin",
   databrowser: "databrowser",
   json: "JSON",
   alice: "Alice",
