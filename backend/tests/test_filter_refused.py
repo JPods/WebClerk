@@ -101,3 +101,31 @@ def test_a_database_view_refuses_the_rest(client, view, key, value, code):
     reply = client.get('/wcapi/_view/', {'view': 'filter_probe', key: value})
     assert reply.status_code == 400, reply.content
     assert reply.json()['error']['code'] == code and reply.json()['message']
+
+
+def test_a_persons_open_actions_are_those_they_are_among_the_people_of(client):
+    """Alice's My Actions (2027-01-01) showed the first 20 of everyone's Backlog."""
+    from apps.core.models import Action
+    me, other = (Contact.objects.create(email=f'{n}@f.test', name_first=n) for n in ('Me', 'Other'))
+
+    def action(title, people, status='open'):
+        return Action.objects.create(action={'en': title}, status=status, assigned_to=[{'id': p.pk} for p in people]).pk
+
+    first, second, no_status = action('1', [me]), action('2', [other, me]), action('3', [me], None)
+    action('4', [other])
+    action('5', [me], 'complete')
+    action('6', [me], 'canceled')
+    action('7', [])
+    got = client.get('/wcapi/action/', {'assigned_to__contains': f'[{{"id": {me.pk}}}]',
+                                        'exclude__status__in': 'complete,canceled', 'limit': 2}).json()['data']
+    assert got['total'] == 3 and len(got['results']) == 2
+    every = client.get('/wcapi/action/', {'assigned_to__contains': f'[{{"id": {me.pk}}}]',
+                                          'exclude__status__in': 'complete,canceled'}).json()['data']['results']
+    assert {r['id'] for r in every} == {first, second, no_status}
+
+
+@pytest.mark.parametrize('value', ['', '[]', '{}', '8', 'Ann', '[{"id": '])
+def test_a_json_column_contains_a_list_or_an_object_and_nothing_else(client, value):
+    reply = client.get('/wcapi/action/', {'assigned_to__contains': value})
+    assert reply.status_code == 400, reply.content
+    assert reply.json()['error']['code'] == 'unknown_filter'

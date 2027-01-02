@@ -107,6 +107,19 @@ it('does not offer the guided spotlight or the import form', async () => {
   expect(screen.queryByText('Analyze')).toBeNull();
 });
 
+it('asks the server for this person\'s open Actions, and counts all of them, not the ones shown', async () => {
+  const read = h.getRecords.getMockImplementation()!;
+  h.getRecords.mockImplementation(async (model: string, params: any) => (model === 'action'
+    ? { results: [{ id: 5, action: { en: 'Call Ann' }, priority: 1 }], total: 31 } : read(model, params)));
+  await open('actions');
+  expect(await screen.findByText('Call Ann')).toBeTruthy();
+  const [, asked] = h.getRecords.mock.calls.find(([model]) => model === 'action')!;
+  expect(asked).toMatchObject({ assigned_to__contains: '[{"id":1}]', exclude__status__in: 'complete,canceled' });
+  expect(asked).not.toHaveProperty('kanban_column');
+  expect(screen.getByText('The first 1 of 31, highest priority first.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'My Actions (31)' })).toBeTruthy();
+});
+
 describe('the Quiz tab', () => {
   it('is not offered with no questions, whatever the address asks for', async () => {
     h.quizzes = [{ id: 4, name: 'alice-employee-qa-empty', config: { questions: [] } }];

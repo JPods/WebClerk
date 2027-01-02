@@ -51,6 +51,26 @@ def _json_scalar(value: Any) -> Any:
     return parsed if isinstance(parsed, (int, float, bool)) else value
 
 
+def _contained(value: Any) -> Any:
+    """The list or object a JSON column is to contain, as sent: assigned_to__contains=[{"id": 8}].
+    None when it is neither, or is empty: everything contains an empty one."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    return value if isinstance(value, (list, dict)) and value else None
+
+
+def _leaves_named(value: Any, path: str) -> Set[str]:
+    """The dotted leaves a contained value compares. An element of a list shares the list's path."""
+    if isinstance(value, dict) and value:
+        return set().union(*(_leaves_named(v, f'{path}.{k}') for k, v in value.items()))
+    if isinstance(value, list) and value:
+        return set().union(*(_leaves_named(v, path) for v in value))
+    return {path}
+
+
 class UnknownFilterError(ValueError):
     """A query filter names a field or lookup the model does not have.
 
@@ -673,6 +693,7 @@ class WCAPIGetView(APIView):
         - Field equality: ?status=active&priority=high
         - Field comparisons: ?created_after=2025-01-01&amount__gte=100
         - Negation: ?status__ne=canceled
+        - A JSON list or object that holds this: ?assigned_to__contains=[{"id": 8}]
         - What a dashboard's planned or no-journal count counted: ?held_count=planned (held_counts.LIST_WORD)
         - The open documents, as every figure counts them: ?open_documents=true (validate_status.OPEN_WORD)
         
@@ -769,6 +790,18 @@ class WCAPIGetView(APIView):
                         lookup_type, path = parts[-1], parts[:-1]
                     else:
                         lookup_type, path = 'exact', parts
+                    if lookup_type == 'contains' and not path:
+                        # The whole column contains this: assigned_to__contains=[{"id": 8}], an
+                        # Action's people with contact 8 among them, in any place.
+                        held = _contained(value)
+                        if held is None:
+                            unknown.append(asked)
+                        elif not all(self._may_choose_by(model_key, ModelCls, leaf, criteria)
+                                     for leaf in _leaves_named(held, field_base)):
+                            hidden.append(asked)
+                        else:
+                            add(key, held)
+                        continue
                     if not path or not all(JSON_KEY.match(part) for part in path):
                         unknown.append(asked)
                         continue

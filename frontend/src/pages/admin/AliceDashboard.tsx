@@ -148,11 +148,15 @@ function HeldDocuments() {
   );
 }
 
+const ACTIONS_SHOWN = 20;
+
 export default function AliceDashboard() {
   const { user } = useAppSelector((s) => s.auth);
   const { ensureWindow } = useWindowManager();
   const [coaching, setCoaching] = useState<any>(null);
   const [actions, setActions] = useState<any[]>([]);
+  /** How many there are; `actions` holds the first of them. */
+  const [actionTotal, setActionTotal] = useState(0);
   const [trainingDocs, setTrainingDocs] = useState<any[]>([]);
   const [consoleEntries, setConsoleEntries] = useState<ConsoleEntry[]>([]);
   const [consoleSummary, setConsoleSummary] = useState<any>(null);
@@ -184,7 +188,7 @@ export default function AliceDashboard() {
   const tabs: { tab: string; label: string; desc: string; count?: number }[] = [
     { tab: 'coaching', label: 'Coaching Tips', desc: 'Alice coaching tips per model', count: coaching?.length },
     { tab: 'console', label: 'Console', desc: `Browser console capture${maySendConsole ? ' + send to Alice' : ''}`, count: consoleSummary?.errors + consoleSummary?.warns },
-    { tab: 'actions', label: 'My Actions', desc: 'Open actions assigned to you', count: actions.length },
+    { tab: 'actions', label: 'My Actions', desc: 'Open actions assigned to you', count: actionTotal },
     { tab: 'training', label: 'Training', desc: `${FLOWCHART_COUNT} flowcharts + training documents`, count: trainingDocs.length },
     { tab: 'health', label: 'System Health', desc: 'Console health, open actions, training progress' },
     ...(mayEditAgents ? [{ tab: 'llm', label: 'LLM Config', desc: 'Each internal agent: model, endpoint, prompt' }] : []),
@@ -208,9 +212,13 @@ export default function AliceDashboard() {
           config: { tips: m.config?.help?.tips || [], field_help: m.config?.help?.fields },
         })));
 
-        // User's actions (open, assigned to them)
-        const aRes = await getRecords('action', { kanban_column: 'Backlog', ordering: 'priority', limit: 20 }) as any;
-        setActions(aRes?.results || []);
+        // This person's open Actions: they are among the people assigned, and it is neither complete nor canceled.
+        if (user?.id) {
+          const aRes = await getRecords('action', { assigned_to__contains: JSON.stringify([{ id: Number(user.id) }]),
+            exclude__status__in: 'complete,canceled', ordering: 'priority', limit: ACTIONS_SHOWN });
+          setActions(aRes?.results || []);
+          setActionTotal(aRes?.total || 0);
+        }
 
         // Training documents
         const tRes = await getRecords('document', { target_model: 'system', status: 'published', ordering: 'name', limit: 20 }) as any;
@@ -402,7 +410,8 @@ export default function AliceDashboard() {
       {/* ═══ Actions ═══ */}
       {activeTab === 'actions' && (
         <div>
-          {actions.length === 0 && <p className="text-sm text-gray-500">No open actions.</p>}
+          {actions.length === 0 && <p className="text-sm text-gray-500">No open actions are assigned to you.</p>}
+          {actionTotal > actions.length && <p className="text-xs text-gray-500 mb-2">The first {actions.length} of {actionTotal}, highest priority first.</p>}
           <div className="space-y-2">
             {actions.map((action: any) => (
               <div key={action.id} className="flex items-center gap-3 p-3 border border-gray-200 dark:border-gray-700 rounded-lg">
@@ -495,8 +504,8 @@ export default function AliceDashboard() {
             </div>
           </div>
           <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-            <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Open Actions</h3>
-            <div className="text-2xl font-bold text-blue-600">{actions.length}</div>
+            <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">My Open Actions</h3>
+            <div className="text-2xl font-bold text-blue-600">{actionTotal}</div>
             <div className="text-xs text-gray-500">assigned to you</div>
           </div>
           <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">

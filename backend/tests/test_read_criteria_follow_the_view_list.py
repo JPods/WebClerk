@@ -67,6 +67,10 @@ def test_the_customer_list_does_not_show_what_these_tests_hide(world):
 
 
 @pytest.mark.parametrize('criteria', [
+    {'totals__contains': '{"cost": 4}'},
+    {'totals__contains': '{"total": 10, "cost": 4}'},
+    {'exclude__totals__contains': '{"cost": 4}'},
+    {'refs__contains': '{"keywords": ["plum"]}'},
     {'terms': 'COD'},
     {'terms__startswith': 'C'},
     {'exclude__terms': 'COD'},
