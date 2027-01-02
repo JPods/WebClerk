@@ -1,0 +1,9 @@
+/* ZoneTooltip: what an element says of itself (data-help). The tooltip is dark on both themes. */
+.zone-tooltip-help {
+  max-width: 320px;
+  margin-bottom: 4px;
+  color: #e0e0e0;
+  font-family: system-ui, sans-serif;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -15,6 +15,7 @@
  * Setting purpose='ui_webclerk' → config.zone_tooltip_ms
  */
 import { useEffect, useState, useCallback, useRef } from 'react';
+import './ZoneTooltip.css';
 
 const DEFAULT_DURATION_MS = 3000;
 
@@ -146,7 +147,7 @@ export default function ZoneTooltip() {
         <div style={{ color: '#dcdcaa', fontWeight: 700 }}>{zone.fieldPath}</div>
       )}
       {zone.help && !copied && (
-        <div style={{ color: '#e0e0e0', fontFamily: 'system-ui, sans-serif', maxWidth: 320, marginBottom: 4 }}>{zone.help}</div>
+        <div className="zone-tooltip-help">{zone.help}</div>
       )}
       <div style={{ color: copied ? '#4ade80' : '#9cdcfe', fontWeight: zone.fieldPath ? 400 : 700 }}>
         {copied ? 'Copied!' : zone.name}

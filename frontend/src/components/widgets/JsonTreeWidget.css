@@ -1,0 +1,2 @@
+/* JsonTree: a field's name that Shift+hover explains (ZoneTooltip). The colors stay the tree's own, light or dark. */
+.json-tree-explained { cursor: help; }

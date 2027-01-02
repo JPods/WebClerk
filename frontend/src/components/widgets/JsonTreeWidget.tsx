@@ -13,6 +13,7 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import type { WidgetProps } from './types';
 import { JsonEditor } from './JsonEditor';
+import './JsonTreeWidget.css';
 
 // ═══════════════════════════════════════════════════════════════════════
 // Helpers
@@ -159,13 +160,14 @@ interface NodeProps {
   onRemove: (path: (string | number)[]) => void;
   onAddKey: (path: (string | number)[], key: string, type: string) => void;
   isArrayItem: boolean;
+  explain?: (path: (string | number)[]) => string;
   theme: { text: string; textMuted: string; border: string; surfaceAlt: string; inputBg: string };
 }
 
 function TreeNode({
   keyName, value, path, depth, maxDepth, expanded, editing, adding,
   readOnly, onToggle, onEdit, onAdd, onChange, onRemove, onAddKey,
-  isArrayItem, theme: th,
+  isArrayItem, explain, theme: th,
 }: NodeProps) {
   const pathStr = path.join('.');
   const container = isContainer(value);
@@ -191,7 +193,10 @@ function TreeNode({
     </button>
   ) : <span style={{ width: 16, flexShrink: 0 }} />;
 
-  const keyLabel = <span style={{ fontSize: 11, fontFamily: 'monospace', color: isArrayItem ? th.textMuted : th.text, flexShrink: 0 }}>
+  // Shift+hover on a name shows what the field is (ZoneTooltip). A name with no explanation is as it was.
+  const says = explain?.(path);
+  const keyLabel = <span {...(says ? { className: 'json-tree-explained', 'data-help': says, 'data-field-path': pathStr } : {})}
+    style={{ fontSize: 11, fontFamily: 'monospace', color: isArrayItem ? th.textMuted : th.text, flexShrink: 0 }}>
     {isArrayItem ? `[${keyName}]` : String(keyName)}
   </span>;
 
@@ -236,7 +241,7 @@ function TreeNode({
             depth={depth + 1} maxDepth={maxDepth} expanded={expanded} editing={editing}
             adding={adding} readOnly={readOnly} onToggle={onToggle} onEdit={onEdit}
             onAdd={onAdd} onChange={onChange} onRemove={onRemove} onAddKey={onAddKey}
-            isArrayItem={isArr} theme={th} />
+            isArrayItem={isArr} explain={explain} theme={th} />
         ))}
         {isAdding && <AddKeyDialog isArray={Array.isArray(value)}
           onAdd={(key, type) => { onAddKey(path, key, type); onAdd(null); }}
@@ -272,11 +277,13 @@ export interface JsonTreeProps {
   style?: React.CSSProperties;
   /** The open paths, held by the page, for trees that open and close together. Without it the tree holds its own. */
   openPaths?: [Set<string>, React.Dispatch<React.SetStateAction<Set<string>>>];
+  /** What the field at a path is, for Shift+hover on its name; '' where there is nothing to say. */
+  explain?: (path: (string | number)[]) => string;
 }
 
 export function JsonTree({
   data, onChange, readOnly = false, defaultExpanded = false,
-  maxDepth = 10, maxHeight = 384, label, onLabelClick, theme, style, openPaths,
+  maxDepth = 10, maxHeight = 384, label, onLabelClick, theme, style, openPaths, explain,
 }: JsonTreeProps) {
   const safeData = data ?? {};
   const th = theme || { text: '#212529', textMuted: '#6c757d', border: '#dee2e6', surfaceAlt: '#f8f9fa', inputBg: '#fff' };
@@ -372,7 +379,7 @@ export function JsonTree({
                 expanded={expanded} editing={editing} adding={adding} readOnly={readOnly}
                 onToggle={handleToggle} onEdit={setEditing} onAdd={setAdding}
                 onChange={handleChange} onRemove={handleRemove} onAddKey={handleAddKey}
-                isArrayItem={isArr} theme={th} />
+                isArrayItem={isArr} explain={explain} theme={th} />
             ))}
             {adding === '' && <AddKeyDialog isArray={Array.isArray(safeData)}
               onAdd={(key, type) => { handleAddKey([], key, type); setAdding(null); }}

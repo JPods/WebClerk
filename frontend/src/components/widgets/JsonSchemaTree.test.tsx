@@ -9,6 +9,7 @@ import { JsonSchemaTree, shapeOf } from './JsonSchemaTree';
 const FOUND = {
   model: 'order', label: 'Order', example: {}, undefined: ['events'], withheld: 2,
   columns: [{ name: 'status', type: 'CharField', description: 'Where it stands' }],
+  help: { refs: 'Other records it belongs with', events: 'What happened to it' } as Record<string, string>,
   schema: { refs: { type: 'object', properties: { links: { $ref: '#/$defs/Links' } },
     $defs: { Links: { type: 'object', description: 'Who it is for', properties: {
       customer: { anyOf: [{ $ref: '#/$defs/Ref' }, { type: 'null' }] }, tags: { type: 'array', items: { type: 'string' } } } },
@@ -29,6 +30,14 @@ it('copies the dot-path of a column, a nested leaf and a field with no definitio
   expect(screen.getByText('Copied: events')).toBeTruthy();
   expect(screen.getByText('JSON, no definition')).toBeTruthy();
   expect(screen.getByText(/your role does not view them: 2/)).toBeTruthy();
+});
+
+it('says what the model says of a JSON field, with or without a definition', async () => {
+  api.getModelJson.mockResolvedValue(FOUND);
+  render(<JsonSchemaTree modelName="order" />);
+  expect(await screen.findByText('— Other records it belongs with')).toBeTruthy();
+  expect(screen.getByText('— What happened to it')).toBeTruthy();
+  expect(screen.getByText('— Who it is for')).toBeTruthy();
 });
 
 it('says what the server answered when the model is refused', async () => {

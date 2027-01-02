@@ -42,6 +42,41 @@ export function inDefinedOrder(record: Values, found: ModelJson): { values: Valu
   return { values, extra: [...extra] };
 }
 
+/** What the definition says of the field at a path: in the Example and the record by the field's own path, in the Schema
+ *  by the path through the JSON Schema. A list's position names no field: what is in it is the list's item class.
+ *  Only the field's own words, never its class's. */
+export function explainer(found: ModelJson, view: 'example' | 'schema') {
+  type Path = (string | number)[];
+  if (view === 'schema') {
+    return (path: Path): string => {
+      if (path.length === 1) return found.help[path[0]] || '';
+      if (path[path.length - 2] !== 'properties') return '';
+      // ".properties" names fields only where it is the schema's own word, not a field that is called properties.
+      let node: unknown = found.schema;
+      let names = true;                              // the keys here are names, not the schema's words
+      for (const key of path.slice(0, -1)) {
+        node = (node as Record<string | number, unknown> | undefined)?.[key];
+        names = !names && (key === 'properties' || key === '$defs');
+      }
+      return (names && (node as Record<string, JsonSchema> | undefined)?.[path[path.length - 1]]?.description) || '';
+    };
+  }
+  return (path: Path): string => {
+    if (typeof path[path.length - 1] === 'number') return '';
+    const [field, ...under] = path.filter((key) => typeof key === 'string') as string[];
+    if (!under.length) return found.help[field] || '';
+    let node = found.schema[field];
+    let defs = node?.$defs || {};
+    for (const key of under) {
+      if (!node) return '';
+      const shape = shapeOf(node, defs);
+      node = shape.children[key];
+      defs = shape.defs;
+    }
+    return node?.description || '';
+  };
+}
+
 const THEME = {
   text: 'var(--jt-text)', textMuted: 'var(--jt-text-muted)', border: 'var(--jt-border)',
   surfaceAlt: 'var(--jt-surface-alt)', inputBg: 'var(--jt-input-bg)',
@@ -52,8 +87,8 @@ const Names = ({ label, names }: { label: string; names: string[] }) => (names.l
   ? <details><summary>{label}: {names.length}</summary>{names.join(', ')}</details> : null);
 
 /** One side: its name, a Copy of all of it, and the tree, which only opens and closes, the other side with it. */
-function Side({ title, note, data, openPaths, children }: {
-  title: string; note?: ReactNode; data?: Values; openPaths: JsonTreeProps['openPaths']; children?: ReactNode;
+function Side({ title, note, data, openPaths, explain, children }: {
+  title: string; note?: ReactNode; data?: Values; openPaths: JsonTreeProps['openPaths']; explain?: JsonTreeProps['explain']; children?: ReactNode;
 }) {
   const [copied, setCopied] = useState(false);
   const copy = () => {
@@ -69,7 +104,7 @@ function Side({ title, note, data, openPaths, children }: {
       </div>
       <div className="jt-side-note">{note}</div>
       <div className="jt-tree-body">
-        {data ? <JsonTree data={data} readOnly openPaths={openPaths} maxDepth={40} maxHeight="none" theme={THEME} /> : children}
+        {data ? <JsonTree data={data} readOnly openPaths={openPaths} maxDepth={40} maxHeight="none" theme={THEME} explain={explain} /> : children}
       </div>
     </section>
   );
@@ -97,6 +132,7 @@ export function JsonModelView({ model, id, onShown, onFound, onPick, onLeave }: 
   const [read, setRead] = useState<Read>({ of: '' });
   const openPaths = useState(() => new Set<string>());
   const closeAll = openPaths[1];
+  const [explainView, explainRecord] = useMemo(() => (found ? [explainer(found, view), explainer(found, 'example')] : []), [found, view]);
   useEffect(() => { closeAll(new Set()); }, [model, closeAll]);
   const shown = useRef('');                         // the newest record, already read when the address takes its id
   const tell = useRef(onFound);
@@ -151,14 +187,14 @@ export function JsonModelView({ model, id, onShown, onFound, onPick, onLeave }: 
         <button className="jt-btn" onClick={onLeave} title="Back to the editor, with what was in it">No model</button>
       </div>
       <div className="jt-compare">
-        <Side key={`${model}/${view}`} title={`${model} — ${view}`} data={found?.[view]} openPaths={openPaths}
+        <Side key={`${model}/${view}`} title={`${model} — ${view}`} data={found?.[view]} openPaths={openPaths} explain={explainView}
           note={found && <>
             <Names label="No definition" names={found.undefined} />
             {found.withheld > 0 && <div>Left out, your role does not view them: {found.withheld}</div>}
           </>}>
           {error ? <div className="jt-tree-empty" role="alert">{model} did not load: {error}</div> : <div className="jt-tree-empty">Loading...</div>}
         </Side>
-        <Side key={`record/${model}/${record?.id}`} data={ordered?.values} openPaths={openPaths}
+        <Side key={`record/${model}/${record?.id}`} data={ordered?.values} openPaths={openPaths} explain={explainRecord}
           title={record ? `${idaAndTitle(record)} (id ${record.id})` : 'Record'}
           note={ordered && <Names label="Not in the definition" names={ordered.extra} />}>
           {refused ? <div className="jt-tree-empty" role="alert">The record did not load: {refused}</div>

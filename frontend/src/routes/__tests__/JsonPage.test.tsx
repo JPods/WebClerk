@@ -25,12 +25,14 @@ import { AppWrapper } from '@/components/common/PageMeta';
 import Router from '../Router';
 
 const person = (id: number, role = 'admin', is_portal = false) => ({ id, email: `${id}@x.test`, name_first: `n${id}`, role, roles: [role], is_staff: !is_portal, is_portal });
-const definition = (model: string) => ({ model, label: model, example: { totals: { total: 0, tax: 0 }, refs: { links: {} } }, undefined: ['events'], withheld: 0, columns: [],
+const definition = (model: string) => ({ model, label: model, example: { totals: { total: 0, tax: 0 }, refs: { links: {} }, parts: [{ unit: 0 }] }, undefined: ['events'], withheld: 0, columns: [],
+  help: { totals: 'What the document adds up to', events: 'What happened to it' },
   schema: { totals: { type: 'object', properties: { total: { type: 'number', description: `what the ${model} comes to` }, tax: { type: 'number' } } },
-    refs: { type: 'object', properties: { links: { type: 'object' } } } } });
+    refs: { type: 'object', description: 'the class speaking', properties: { links: { type: 'object' } } },
+    parts: { type: 'array', items: { $ref: '#/$defs/Part' }, $defs: { Part: { type: 'object', description: 'the class speaking', properties: { unit: { type: 'number', description: 'Price of one unit.' } } } } } } });
 /** As Postgres hands JSON back: its own key order, and a key no definition names. */
 const ORDERS: Record<string, any> = {
-  168: { id: 168, ida: 'SO-168', attention: 'Dana Conrad', dt_created: Date.UTC(2026, 11, 30, 18), status: 'open', events: [], refs: { links: {} }, totals: { tax: 7, old: 'left over', total: 107 } },
+  168: { id: 168, ida: 'SO-168', attention: 'Dana Conrad', dt_created: Date.UTC(2026, 11, 30, 18), status: 'open', events: [], refs: { links: {} }, parts: [{ unit: 5 }, { unit: 6 }], totals: { tax: 7, old: 'left over', total: 107 } },
   12: { id: 12, ida: 'SO-12', attention: 'Dana Conrad', dt_created: Date.UTC(2026, 10, 2, 18), status: 'open', events: [], refs: { links: {} }, totals: { tax: 1, total: 11 } },
 };
 /** As the server finds them: an id by id__in alone, a word in the ida or the name, else the newest. */
@@ -311,6 +313,69 @@ it('a field opens and closes on both sides; another record keeps it open, anothe
   fireEvent.click(chevron(left, 'totals'));
   await pick('term');
   expect(keys(await side(/^term — example/))).toEqual(['totals', 'refs']);
+});
+
+// ── What a field is, on Shift+hover (Q939) ──
+const LONG = 'what the order comes to';
+const hover = (el: Element, shiftKey = true) => {
+  fireEvent.keyUp(document, { key: 'Shift' });                            // the last one closes
+  fireEvent.mouseMove(el, { shiftKey });
+  return document.querySelector('.zone-tooltip-help')?.textContent ?? null;
+};
+const name = (el: HTMLElement, text: string, nth = 0) => [...el.querySelectorAll('.jt-tree-body .json-tree-rows span')].filter((n) => n.textContent === text)[nth];
+
+it('Shift+hover on a name says what the field is, on both sides and in the Schema, inside a list too', async () => {
+  await open('/json-tree?model=order&id=168');
+  const right = await side(/^SO-168, /);
+  const left = await side(/^order — example/);
+  fireEvent.click(within(left).getByText('Expand'));
+  for (const where of [left, right]) {
+    expect(hover(name(where, 'total'))).toBe(LONG);
+    expect(hover(name(where, 'totals'))).toBe('What the document adds up to');
+  }
+  expect(hover(name(right, 'events'))).toBe('What happened to it');         // no definition, and the model still says
+  fireEvent.click(within(right).getByText('Expand'));
+  expect(hover(name(left, 'unit'))).toBe('Price of one unit.');
+  expect(hover(name(right, 'unit', 1))).toBe('Price of one unit.');         // the list's second entry
+  expect(hover(name(right, 'total'), false)).toBeNull();                    // without Shift, nothing
+  fireEvent.click(screen.getByText('Schema'));
+  const schema = await side(/^order — schema/);
+  fireEvent.click(within(schema).getByText('Expand'));
+  expect(hover(name(schema, 'total'))).toBe(LONG);
+  expect(hover(name(schema, 'unit'))).toBe('Price of one unit.');
+  expect(hover(name(schema, 'totals'))).toBe('What the document adds up to');
+});
+
+it('a field with no explanation shows none, and neither does what its class says of itself', async () => {
+  await open('/json-tree?model=order&id=168');
+  const right = await side(/^SO-168, /);
+  await side(/^order — example/);
+  fireEvent.click(within(right).getByText('Expand'));
+  for (const text of ['tax', 'old', 'refs', 'parts', 'links', '[0]']) {
+    expect(hover(name(right, text)), text).toBeNull();
+    expect(screen.queryByText('click to copy'), text).toBeNull();           // no empty box
+    expect(name(right, text).hasAttribute('data-help'), text).toBe(false);
+  }
+  fireEvent.click(screen.getByText('Schema'));
+  const schema = await side(/^order — schema/);
+  fireEvent.click(within(schema).getByText('Expand'));
+  for (const text of ['properties', 'type', 'description', 'Part', 'refs', 'tax']) expect(hover(name(schema, text)), text).toBeNull();
+});
+
+it('the explanation goes when Shift is let go', async () => {
+  await open('/json-tree?model=order&id=168');
+  const right = await side(/^SO-168, /);
+  await side(/^order — example/);
+  expect(hover(name(right, 'totals'))).toBe('What the document adds up to');
+  fireEvent.keyUp(document, { key: 'Shift' });
+  expect(document.querySelector('.zone-tooltip-help')).toBeNull();
+});
+
+it('a visitor\'s tree has no explanations', async () => {
+  signedOut(); at('/json-tree?json=%7B%22totals%22%3A%7B%22total%22%3A1%7D%7D');
+  render(<App />);
+  await editor();
+  expect(document.querySelector('[data-help], .json-tree-explained')).toBeNull();
 });
 
 it('a row of the record search leads with the ida, then the name and the date; a name, a number or the id finds it', async () => {

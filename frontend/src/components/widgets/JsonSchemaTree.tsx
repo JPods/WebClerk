@@ -59,13 +59,15 @@ const Branch: React.FC<{ name: string; type?: string; description?: string; star
     );
   };
 
-const SchemaNode: React.FC<{ name: string; path: string; node: JsonSchema; defs: Defs; depth: number; onCopy: (path: string) => void }> =
-  ({ name, path, node, defs, depth, onCopy }) => {
+/** `says`: what the model says the whole field is for, before what its class says of itself. */
+const SchemaNode: React.FC<{ name: string; path: string; node: JsonSchema; defs: Defs; depth: number; says?: string; onCopy: (path: string) => void }> =
+  ({ name, path, node, defs, depth, says, onCopy }) => {
     const shape = shapeOf(node, defs);
+    const description = says || shape.description;
     const under = Object.entries(shape.children);
-    if (!under.length) return <Leaf name={name} path={path} type={shape.type} description={shape.description} onCopy={onCopy} />;
+    if (!under.length) return <Leaf name={name} path={path} type={shape.type} description={description} onCopy={onCopy} />;
     return (
-      <Branch name={name} type={shape.type} description={shape.description} startOpen={depth < 2}>
+      <Branch name={name} type={shape.type} description={description} startOpen={depth < 2}>
         {() => under.map(([key, child]) => (
           <SchemaNode key={key} name={key} path={`${path}.${key}`} node={child} defs={shape.defs} depth={depth + 1} onCopy={onCopy} />
         ))}
@@ -93,11 +95,11 @@ export const JsonSchemaTree: React.FC<{ modelName: string }> = ({ modelName }) =
         {() => found.columns.map((c) => <Leaf key={c.name} name={c.name} path={c.name} type={c.type} description={c.description} onCopy={copy} />)}
       </Branch>
       {Object.entries(found.schema).map(([field, node]) => (
-        <SchemaNode key={field} name={field} path={field} node={node} defs={node.$defs || {}} depth={0} onCopy={copy} />
+        <SchemaNode key={field} name={field} path={field} node={node} defs={node.$defs || {}} depth={0} says={found.help[field]} onCopy={copy} />
       ))}
       {found.withheld > 0 && <div className="jst-note">JSON fields left out because your role does not view them: {found.withheld}</div>}
       {found.undefined.map((field) => (
-        <Leaf key={field} name={field} path={field} type="JSON, no definition" onCopy={copy} />
+        <Leaf key={field} name={field} path={field} type="JSON, no definition" description={found.help[field]} onCopy={copy} />
       ))}
     </div>
   );

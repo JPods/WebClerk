@@ -330,6 +330,8 @@ export interface ModelJson {
   withheld: number;
   /** The fields that are not JSON, as Django declares them. */
   columns: { name: string; type: string; description: string }[];
+  /** What each JSON field is for, as the model declares it; a field that says nothing is not in it. */
+  help: Record<string, string>;
 }
 
 export interface JsonSchema {
