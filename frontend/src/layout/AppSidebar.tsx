@@ -275,8 +275,8 @@ const AppSidebar: React.FC = () => {
   const cancelEdit = () => setEditingSection(null);
 
   const handleSectionClick = (section: 'models' | 'dashboards', e: React.MouseEvent) => {
-    // Option+Cmd+click (Mac) or Alt+Ctrl+click (Win) opens editor
-    if (e.altKey && (e.metaKey || e.ctrlKey)) {
+    // Cmd+click (Mac) or Ctrl+click (Windows) opens the picker, with or without Option (Bill, 2027-01-02)
+    if (e.metaKey || e.ctrlKey) {
       e.preventDefault();
       setEditingSection(prev => prev === section ? null : section);
     }
@@ -426,7 +426,7 @@ const AppSidebar: React.FC = () => {
       <h2 className="mb-1 mt-4 px-3 text-[10px] uppercase tracking-widest font-semibold cursor-default"
         style={{ color: editingSection === section ? 'var(--wc-nav-text-active)' : 'var(--wc-nav-section)' }}
         onClick={(e) => handleSectionClick(section, e)}
-        title="Option+Cmd+click to configure">
+        title="Cmd+click (Ctrl+click on Windows) to choose what is listed">
         {text}
         {editingSection === section && <span className="ml-1 text-[9px] normal-case tracking-normal" style={{ color: 'var(--wc-nav-text-muted, var(--wc-nav-text))' }}>editing</span>}
       </h2>
