@@ -189,7 +189,7 @@ export default function AliceDashboard() {
     { tab: 'coaching', label: 'Coaching Tips', desc: 'Alice coaching tips per model', count: coaching?.length },
     { tab: 'console', label: 'Console', desc: `Browser console capture${maySendConsole ? ' + send to Alice' : ''}`, count: consoleSummary?.errors + consoleSummary?.warns },
     { tab: 'actions', label: 'My Actions', desc: 'Open actions assigned to you', count: actionTotal },
-    { tab: 'training', label: 'Training', desc: `${FLOWCHART_COUNT} flowcharts + training documents`, count: trainingDocs.length },
+    { tab: 'training', label: 'Flow', desc: `${FLOWCHART_COUNT} flowcharts + training documents`, count: trainingDocs.length },
     { tab: 'health', label: 'System Health', desc: 'Console health, open actions, training progress' },
     ...(mayEditAgents ? [{ tab: 'llm', label: 'LLM Config', desc: 'Each internal agent: model, endpoint, prompt' }] : []),
     ...(quizSets.length ? [{ tab: 'quiz', label: 'Quiz', desc: 'Commerce knowledge quiz from Alice' }] : []),
@@ -433,7 +433,7 @@ export default function AliceDashboard() {
         </div>
       )}
 
-      {/* ═══ Training ═══ */}
+      {/* ═══ Flow (flowcharts + training documents) ═══ */}
       {activeTab === 'training' && (
         <div className="space-y-4">
           {/* ── Flowcharts ── */}
@@ -812,7 +812,7 @@ export default function AliceDashboard() {
         <h3 className="text-sm font-bold text-blue-600 dark:text-blue-400 mb-3">How to Extend Alice</h3>
         <div className="text-xs text-gray-600 dark:text-gray-400 space-y-2">
           <p><strong>Add coaching tips:</strong> Add them to the model's definition (its wc:model Setting, config.help: tips and fields). Alice shows them when users work with that model, and WCHQ distributes them to connected instances.</p>
-          <p><strong>Submit training documents:</strong> Create Document records with target_model="system" and status="published". They appear in the Training tab.</p>
+          <p><strong>Submit training documents:</strong> Create Document records with target_model="system" and status="published". They appear in the Flow tab.</p>
           <p><strong>Create onboarding actions:</strong> Create Action records with project_name="Alice Onboarding". New users see these as their getting-started checklist.</p>
           <p><strong>Teach Alice field behaviors:</strong> Update the field_access Setting for any model to add field_behaviors — Alice uses these to know which fields are emails (mailto), phones (tel), addresses (map), selects, lookups, etc.</p>
           <p><strong>Improve column widths:</strong> Alice watches what column widths users set and refines her recommendations. The column_widths Setting (purpose="wc:ui") is synced from WCHQ.</p>
