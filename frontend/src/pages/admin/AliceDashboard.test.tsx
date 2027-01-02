@@ -59,11 +59,11 @@ it('lists the charts this release ships, each once, and counts them from the lis
   expect(screen.getByText(`${charts.length} flowcharts + training documents`)).toBeTruthy();
 });
 
-it('names and counts the same tabs in the Table of Contents as in the row of tabs', async () => {
+it('names the same tabs in the Table of Contents as in the row of tabs', async () => {
   await open();
   const contents = screen.getByText('Table of Contents').closest('details')!;
   const names = within(contents).getAllByRole('button').map((b) => b.firstElementChild!.textContent);
-  for (const name of names) expect(screen.getAllByRole('button').filter((b) => !contents.contains(b) && (b.textContent || '').replace(/ \(.*\)$/, '') === name)).toHaveLength(1);
+  for (const name of names) expect(screen.getAllByRole('button').filter((b) => !contents.contains(b) && b.textContent === name)).toHaveLength(1);
   expect(within(contents).getByText(new RegExp(`^${names.length} tabs`))).toBeTruthy();
 });
 
@@ -117,7 +117,7 @@ it('asks the server for this person\'s open Actions, and counts all of them, not
   expect(asked).toMatchObject({ assigned_to__contains: '[{"id":1}]', exclude__status__in: 'complete,canceled' });
   expect(asked).not.toHaveProperty('kanban_column');
   expect(screen.getByText('The first 1 of 31, highest priority first.')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'My Actions (31)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'My Actions' })).toBeTruthy();     // the tabs carry no counts (Bill, 2027-01-02)
 });
 
 describe('the Documents tab', () => {

@@ -130,7 +130,7 @@ const DOCUMENT_STEPS = [
   { name: 'Checks', desc: 'a virus scan when the scanner is running, programs refused, images rebuilt, PDFs that carry code refused. A file that no check could cover waits.' },
   { name: 'Approval', desc: 'Athena reviews what passed, every 15 minutes, and clears or rejects it. No person clears a file.' },
   { name: 'Local storage', desc: 'a cleared file moves to permanent storage in the data folder and can be opened by those who may see its Document.' },
-  { name: 'Cloud storage', desc: 'not available yet.' },
+  { name: 'Cloud storage', desc: 'not available yet; planned for 3.1, with check-out of files for use away from the cloud.' },
 ];
 
 /** The published Documents this installation holds, by name. No document is named in code. */
@@ -194,11 +194,11 @@ export default function AliceDashboard() {
   const maySendConsole = consoleCapture.mayReport();
 
   // The one list of tabs: the Table of Contents and the row of tabs are both drawn from it.
-  const tabs: { tab: string; label: string; desc: string; count?: number }[] = [
-    { tab: 'coaching', label: 'Coaching Tips', desc: 'Alice coaching tips per model', count: coaching?.length },
-    { tab: 'console', label: 'Console', desc: `Browser console capture${maySendConsole ? ' + send to Alice' : ''}`, count: consoleSummary?.errors + consoleSummary?.warns },
-    { tab: 'actions', label: 'My Actions', desc: 'Open actions assigned to you', count: actionTotal },
-    { tab: 'training', label: 'Flow', desc: `${FLOWCHART_COUNT} flowcharts + training documents`, count: trainingDocs.length },
+  const tabs: { tab: string; label: string; desc: string }[] = [
+    { tab: 'coaching', label: 'Coaching Tips', desc: 'Alice coaching tips per model' },
+    { tab: 'console', label: 'Console', desc: `Browser console capture${maySendConsole ? ' + send to Alice' : ''}` },
+    { tab: 'actions', label: 'My Actions', desc: 'Open actions assigned to you' },
+    { tab: 'training', label: 'Flow', desc: `${FLOWCHART_COUNT} flowcharts + training documents` },
     { tab: 'health', label: 'System Health', desc: 'Console health, open actions, training progress' },
     ...(mayEditAgents ? [{ tab: 'llm', label: 'LLM Config', desc: 'Each internal agent: model, endpoint, prompt' }] : []),
     ...(quizSets.length ? [{ tab: 'quiz', label: 'Quiz', desc: 'Commerce knowledge quiz from Alice' }] : []),
@@ -272,7 +272,7 @@ export default function AliceDashboard() {
     else { consoleCapture.start(); setCaptureActive(true); }
   }, [captureActive]);
 
-  const tabBtn = (tab: string, label: string, count?: number) => (
+  const tabBtn = (tab: string, label: string) => (
     <button key={tab}
       onClick={() => setActiveTab(tab)}
       className={`px-4 py-2 text-xs font-medium border-b-2 -mb-px transition ${
@@ -281,7 +281,7 @@ export default function AliceDashboard() {
           : 'border-transparent text-gray-500 hover:text-gray-700'
       }`}
     >
-      {label}{count !== undefined ? ` (${count})` : ''}
+      {label}
     </button>
   );
 
@@ -336,7 +336,7 @@ export default function AliceDashboard() {
 
       {/* Tabs */}
       <div className="flex border-b border-gray-200 dark:border-gray-700 mb-6">
-        {tabs.map((t) => tabBtn(t.tab, t.label, t.count))}
+        {tabs.map((t) => tabBtn(t.tab, t.label))}
       </div>
 
       {/* Tab content */}
